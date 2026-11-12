@@ -41,6 +41,9 @@ from .priority import PRIORITY_JOB_ID, PRIORITY_SECONDS, PriorityManager
 from .reconciler import RECONCILE_JOB_ID, RECONCILE_SECONDS, Reconciler
 from .safefetch import SafeFetcher
 from .scheduler import AppScheduler
+from .search import REGISTRY as SEARCH_REGISTRY
+from .search import AdapterContext
+from .search.service import SearchService
 from .server_defaults import ServerDefaults
 from .storage import StorageSampler
 from .subscription_poller import POLL_JOB_ID, POLL_JOB_SECONDS, SubscriptionPoller
@@ -125,9 +128,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.youtube_worker_thread.start()
     # Podcast episodes (#34): the same kind of queue and worker thread. Feeds and files are
     # fetched through SafeFetcher (public addresses only, through the VPN proxy).
-    app.state.podcast_feeds = PodcastFeedClient(
-        SafeFetcher(settings.podcast_proxy, blocked_networks=settings.fetch_blocked_networks)
+    fetcher = SafeFetcher(settings.podcast_proxy, blocked_networks=settings.fetch_blocked_networks)
+    app.state.podcast_feeds = PodcastFeedClient(fetcher)
+    # The search page (#86): the sources are fixed in code (ytp.search.REGISTRY); their requests
+    # go out through the same fetcher as the podcasts, i.e. public addresses only, through the VPN.
+    app.state.search = SearchService(
+        SEARCH_REGISTRY,
+        settings,
+        lambda: app.state.db,
+        AdapterContext(settings=settings, fetcher=fetcher),
     )
+    logger.info("search sources", extra={"enabled": app.state.search.enabled_names()})
     app.state.podcast_worker = None
     app.state.podcast_worker_thread = None
     if app.state.db is not None:
@@ -329,6 +340,7 @@ def create_app(
     app.state.defaults = ServerDefaults(lambda: app.state.db, resolved)
     app.state.poller = None
     app.state.podcast_feeds = None
+    app.state.search = None  # set in the lifespan (#86)
     app.state.podcast_worker = None
     app.state.podcast_poller = None
     app.state.backlog_feeder = None

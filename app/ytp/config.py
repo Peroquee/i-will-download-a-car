@@ -20,6 +20,7 @@ from urllib.parse import urlparse
 
 from . import accounts, passwords, resolution
 from .egress import parse_networks
+from .search import names as search_source_names
 
 LOG_LEVELS = ("CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG")
 
@@ -101,6 +102,16 @@ class Settings:
     # i.e. the home network's own global IPv6 prefixes. Semi-secret like HOME_PUBLIC_IP: never in
     # repr/str or a log line, only the count (see `summary`).
     fetch_blocked_networks: tuple = field(default=(), repr=False)
+    # The search page (#86): the sources switched on at start, names from ytp.search.REGISTRY
+    # only (an unknown name stops the app). EMPTY = every source that is on by default (YouTube
+    # is not). An admin's switch in the app wins over this and survives a restart.
+    search_sources: tuple[str, ...] = ()
+    # The biggest file a direct download from a search result may be, in GB (#86, #91).
+    search_direct_max_gb: int = 90
+
+    @property
+    def search_direct_max_bytes(self) -> int:
+        return self.search_direct_max_gb * 1_000_000_000
 
     @property
     def qbit_configured(self) -> bool:
@@ -142,6 +153,8 @@ class Settings:
             ),
             "admin_user": self.admin_user,
             "admin_bootstrap": bool(self.admin_password_hash),
+            "search_sources": list(self.search_sources) or "default",
+            "search_direct_max_gb": self.search_direct_max_gb,
         }
 
     @classmethod
@@ -315,6 +328,26 @@ class Settings:
             except ValueError as exc:  # names the entry's position, never its value
                 problems.append(f"{name}: {exc}")
 
+        search_sources: list[str] = []
+        known = search_source_names()
+        for raw_name in text("SEARCH_SOURCES").split(","):
+            name = raw_name.strip()
+            if not name:
+                continue
+            if name not in known:
+                problems.append(
+                    f"SEARCH_SOURCES names {name!r}, which is not a search source of this app"
+                    + (f" (known: {', '.join(known)})" if known else " (none is built in yet)")
+                )
+            elif name not in search_sources:
+                search_sources.append(name)
+        raw_max_gb = text("SEARCH_DIRECT_MAX_GB", "90")
+        direct_max_gb = 90
+        if raw_max_gb.isdigit() and 1 <= int(raw_max_gb) <= 2000:
+            direct_max_gb = int(raw_max_gb)
+        else:
+            problems.append("SEARCH_DIRECT_MAX_GB must be a number of GB between 1 and 2000")
+
         if problems:
             raise ConfigError(problems)
         return cls(
@@ -345,6 +378,8 @@ class Settings:
             internet_check_host=check_host,
             internet_check_port=check_port,
             fetch_blocked_networks=tuple(blocked),
+            search_sources=tuple(search_sources),
+            search_direct_max_gb=direct_max_gb,
         )
 
 

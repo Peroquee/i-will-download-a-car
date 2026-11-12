@@ -1,0 +1,151 @@
+"""No search source ships without its paperwork (issue #87, rules in #86).
+
+Every adapter module is registered, every registry entry has every field filled and a fixtures
+folder, and the spec refuses sloppy values. Sources are a reviewed code change: there is no
+runtime way to add one, so this is where the review is pinned.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import importlib
+import pkgutil
+from pathlib import Path
+
+import pytest
+
+from ytp import search
+from ytp.search import adapters
+from ytp.search.base import KINDS, TARGETS, SearchResult, SourceSpec
+
+ROOT = Path(__file__).resolve().parents[2]
+FIXTURES = ROOT / "tests" / "fixtures" / "search"
+
+pytestmark = pytest.mark.security
+
+
+def adapter_modules() -> list[str]:
+    found = (info.name for info in pkgutil.iter_modules(adapters.__path__))
+    return sorted(name for name in found if not name.startswith("_"))
+
+
+def test_the_module_scan_finds_modules():
+    """The scan itself must work, or an empty folder would pass every check below."""
+    found = sorted(info.name for info in pkgutil.iter_modules(search.__path__))
+    assert {"base", "service", "adapters"} <= set(found)
+
+
+def test_every_adapter_module_is_registered():
+    registered = set(search.names())
+    for module_name in adapter_modules():
+        module = importlib.import_module(f"ytp.search.adapters.{module_name}")
+        spec = getattr(module, "SPEC", None)
+        assert isinstance(spec, SourceSpec), f"adapters/{module_name}.py has no SPEC"
+        assert spec.name in registered, f"adapters/{module_name}.py ({spec.name}) is not registered"
+
+
+def test_every_registered_source_has_an_adapter_module_and_a_fixtures_folder():
+    modules = set(adapter_modules())
+    for entry in search.REGISTRY:
+        name = entry.spec.name
+        assert name in modules, f"{name} is registered but has no adapters/{name}.py"
+        folder = FIXTURES / name
+        assert folder.is_dir(), f"{name} has no fixtures folder {folder}"
+        assert any(p.is_file() for p in folder.iterdir()), f"{folder} is empty"
+
+
+@pytest.mark.parametrize("entry", search.REGISTRY, ids=lambda e: e.spec.name)
+def test_every_registry_entry_has_its_paperwork(entry):
+    spec = entry.spec
+    for item in dataclasses.fields(SourceSpec):
+        value = getattr(spec, item.name)
+        if isinstance(value, bool):
+            continue
+        assert value not in ("", (), None, 0), f"{spec.name}: {item.name} is empty"
+    for url in (spec.homepage, spec.api_docs, spec.terms_url):
+        assert url.startswith("https://"), f"{spec.name}: {url} is not an https address"
+    assert "youtube-premium" in spec.user_agent, "the user agent names this project"
+    assert spec.rate_limit_per_second <= 5, "no source is asked more than 5 times a second"
+    assert callable(entry.factory)
+
+
+def test_registered_names_are_unique():
+    names = search.names()
+    assert len(names) == len(set(names))
+    assert search.find("nobody_has_this_name") is None
+
+
+# --- the spec itself refuses sloppy values ----------------
+
+
+def good_spec(**overrides) -> SourceSpec:
+    values = {
+        "name": "test_source",
+        "label": "Test",
+        "homepage": "https://example.org/",
+        "api_docs": "https://example.org/api",
+        "legal_basis": "made up",
+        "terms_url": "https://example.org/terms",
+        "rate_limit_per_second": 1.0,
+        "user_agent": "youtube-premium tests",
+        "allowed_hosts": ("example.org",),
+        "kinds": ("direct",),
+        "default_target": "movies",
+    }
+    values.update(overrides)
+    return SourceSpec(**values)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"name": "Bad Name"},
+        {"name": "bad-name"},
+        {"kinds": ("ftp",)},
+        {"kinds": ()},
+        {"default_target": "anywhere"},
+        {"rate_limit_per_second": 0},
+        {"allowed_hosts": ("Example.org",)},
+        {"allowed_hosts": ("example.org/path",)},
+        {"allowed_hosts": ("example.org:443",)},
+        {"allowed_hosts": ("",)},
+    ],
+)
+def test_a_sloppy_spec_is_refused(overrides):
+    with pytest.raises(ValueError, match=r"."):
+        good_spec(**overrides)
+
+
+def test_allowed_hosts_match_the_host_and_its_subdomains_only():
+    spec = good_spec(allowed_hosts=("example.org", "cdn.example"))
+    assert spec.allows_host("example.org")
+    assert spec.allows_host("EXAMPLE.ORG.")
+    assert spec.allows_host("dl.example.org")
+    assert spec.allows_host("a.b.cdn.example")
+    assert not spec.allows_host("example.org.evil.net")
+    assert not spec.allows_host("notexample.org")
+    assert not spec.allows_host("example.com")
+    assert not spec.allows_host("")
+
+
+def test_the_public_view_holds_no_internals():
+    view = good_spec().public_view(enabled=True)
+    assert view == {
+        "name": "test_source",
+        "label": "Test",
+        "homepage": "https://example.org/",
+        "enabled": True,
+        "kinds": ["direct"],
+        "allowed_hosts": ["example.org"],
+        "default_target": "movies",
+    }
+    assert "user_agent" not in view
+
+
+def test_a_result_and_a_plan_refuse_unknown_kinds_and_targets():
+    assert set(KINDS) == {"torrent", "direct", "youtube"}
+    assert "movies" in TARGETS
+    with pytest.raises(ValueError, match="kind must be"):
+        SearchResult(source="s", item_id="i", title="t", kind="stream")
+    with pytest.raises(ValueError, match="suggested_target"):
+        SearchResult(source="s", item_id="i", title="t", suggested_target="elsewhere")
