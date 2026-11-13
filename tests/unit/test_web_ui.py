@@ -1718,30 +1718,58 @@ def test_the_search_payload_carries_the_source_and_item_id_never_a_url():
 
 @needs_node
 @pytest.mark.parametrize(
-    ("target", "values", "expected"),
+    ("hit", "target", "values", "expected"),
     [
-        ("movies", {"title": "X"}, {"title": "X"}),
-        ("series", {"title": "Show", "season": "1-3", "episode": ""},
+        ({"kind": "torrent"}, "movies", {"title": "X"}, {"title": "X"}),
+        ({"kind": "torrent"}, "series", {"title": "Show", "season": "1-3", "episode": ""},
          {"title": "Show", "season": "1-3"}),
-        ("series", {"title": "Show", "season": "2", "episode": "4"},
-         {"title": "Show", "season": "2", "episode": 4}),
-        ("audiobooks", {"author": "A", "title": "B"}, {"author": "A", "title": "B"}),
-        ("music", {"artist": "A", "album": "B"}, {"artist": "A", "album": "B"}),
-        ("video", {"channel": "C", "title": "T"}, {"channel": "C", "title": "T"}),
-        ("video", {"channel": "", "title": "T"}, {"title": "T"}),
+        ({"kind": "direct"}, "series", {"title": "Show", "season": "2", "episode": "4"},
+         {"title": "Show", "season": 2, "episode": 4}),
+        ({"kind": "torrent"}, "audiobooks", {"author": "A", "title": "B"},
+         {"author": "A", "title": "B"}),
+        ({"kind": "direct"}, "music", {"artist": "A", "album": "B"},
+         {"artist": "A", "album": "B"}),
+        ({"kind": "youtube"}, "music", {"channel": "A", "title": "Track", "album": "B"},
+         {"channel": "A", "title": "Track", "album": "B"}),
+        ({"kind": "direct"}, "video", {"channel": "C", "title": "T"},
+         {"channel": "C", "title": "T"}),
+        ({"kind": "direct"}, "video", {"channel": "", "title": "T"}, {"title": "T"}),
     ],
 )  # fmt: skip
-def test_the_search_metadata_fits_the_target(target, values, expected):
-    assert run_node(f"L.searchMetadata({json.dumps(target)}, {json.dumps(values)})") == expected
+def test_the_search_metadata_fits_the_target(hit, target, values, expected):
+    assert (
+        run_node(f"L.searchMetadata({json.dumps(hit)}, {json.dumps(target)}, {json.dumps(values)})")
+        == expected
+    )
 
 
 @needs_node
-def test_the_search_required_fields_are_the_servers_required_ones():
-    assert run_node("L.searchRequired('movies')") == ["title", "year"]
-    assert run_node("L.searchRequired('series')") == ["title", "season"]
-    assert run_node("L.searchRequired('audiobooks')") == ["author", "title"]
-    assert run_node("L.searchRequired('music')") == ["artist", "album"]
-    assert run_node("L.searchRequired('video')") == ["channel", "title"]
+def test_the_search_required_fields_and_targets_follow_the_plan_kind():
+    assert run_node("L.searchRequired({kind:'torrent'}, 'movies')") == ["title", "year"]
+    assert run_node("L.searchRequired({kind:'torrent'}, 'series')") == ["title", "season"]
+    assert run_node("L.searchRequired({kind:'direct'}, 'series')") == [
+        "title",
+        "season",
+        "episode",
+    ]
+    assert run_node("L.searchRequired({kind:'torrent'}, 'audiobooks')") == ["author", "title"]
+    assert run_node("L.searchRequired({kind:'direct'}, 'music')") == ["artist", "album"]
+    assert run_node("L.searchRequired({kind:'youtube'}, 'music')") == ["channel", "title"]
+    assert run_node("L.searchRequired({kind:'direct'}, 'video')") == ["channel", "title"]
+    assert run_node("L.searchTargets('torrent')") == [
+        "movies",
+        "series",
+        "audiobooks",
+        "music",
+    ]
+    assert run_node("L.searchTargets('youtube')") == ["video", "music"]
+    assert run_node("L.searchTargets('direct')") == [
+        "movies",
+        "series",
+        "audiobooks",
+        "music",
+        "video",
+    ]
     assert run_node("L.SEARCH_TARGETS") == [
         "movies",
         "series",
@@ -1749,6 +1777,20 @@ def test_the_search_required_fields_are_the_servers_required_ones():
         "music",
         "video",
     ]
+
+
+@needs_node
+def test_a_direct_series_needs_exactly_one_numeric_season_and_an_episode():
+    ok = {"title": "Show", "season": "2", "episode": "4"}
+    assert run_node(f"L.searchProblem({{kind:'direct'}}, 'series', {json.dumps(ok)})") is None
+    for bad in (
+        {"title": "Show", "season": "1-3", "episode": "4"},
+        {"title": "Show", "season": "2", "episode": "0"},
+        {"title": "Show", "season": "", "episode": "4"},
+    ):
+        assert (
+            run_node(f"L.searchProblem({{kind:'direct'}}, 'series', {json.dumps(bad)})") is not None
+        )
 
 
 @needs_node

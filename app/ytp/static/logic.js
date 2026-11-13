@@ -469,8 +469,18 @@
   /* ---------------------------------------------------------------- the search page (#95) */
 
   /* The targets the search page offers for a hit, in that order. `video` is the YouTube
-     library's folder (and the library a plain video file lands in). */
+     library's folder (and the library a plain video file lands in). The server restricts the
+     targets per plan kind (`search_download.py`); showing the others only produces 422s. */
   var SEARCH_TARGETS = ["movies", "series", "audiobooks", "music", "video"];
+  var TARGETS_BY_KIND = {
+    torrent: ["movies", "series", "audiobooks", "music"],
+    direct: ["movies", "series", "audiobooks", "music", "video"],
+    youtube: ["video", "music"],
+  };
+
+  function searchTargets(kind) {
+    return (TARGETS_BY_KIND[kind] || SEARCH_TARGETS).slice();
+  }
 
   function cleanHost(host) {
     return String(host == null ? "" : host).trim().toLowerCase().replace(/\.$/, "");
@@ -501,9 +511,20 @@
     return String(values && values[key] != null ? values[key] : "").trim();
   }
 
-  /* The fields a target needs before `/api/search/download` can take it. The keys are the
-     input names on the page; the labels are the existing `field.*` / `yt.*` texts. */
-  function searchFields(target) {
+  /* The fields a hit needs before `/api/search/download` can take it. The keys are the input
+     names on the page; the labels are the existing `field.*` / `yt.*` texts.
+
+     The target's meaning depends on the plan kind:
+     - a YouTube "music" track uses the YouTube handoff's `channel`/`title`/`album` metadata
+       (the same names as the existing YouTube form), not a torrent's artist/album;
+     - a direct series is one episode: exactly one season number and an episode number;
+     - a torrent series may be a season pack, so its season is free text and the episode is
+       optional. */
+  function searchFields(hit, target) {
+    var kind = hit && hit.kind;
+    if (target === "music" && kind === "youtube") {
+      return [["channel", "field.artist"], ["title", "yt.title"], ["album", "field.album"]];
+    }
     return {
       movies: [["title", "field.title"], ["year", "field.year"]],
       series: [["title", "field.show"], ["season", "field.season"], ["episode", "field.episode"]],
@@ -513,20 +534,51 @@
     }[target] || [];
   }
 
-  /* Which of those fields are required. `episode` is optional (a season pack, like the form). */
-  function searchRequired(target) {
-    return searchFields(target).map(function (field) { return field[0]; })
-      .filter(function (key) { return key !== "episode"; });
+  /* Which of those fields are required. A torrent season pack may leave the episode empty;
+     a direct download names exactly one episode, and a YouTube music track may omit the album
+     (the server defaults it to the title). */
+  function searchRequired(hit, target) {
+    var kind = hit && hit.kind;
+    var keys = searchFields(hit, target).map(function (field) { return field[0]; });
+    if (kind === "direct" && target === "series") return keys;
+    if (kind === "youtube" && target === "music") {
+      return keys.filter(function (key) { return key !== "album"; });
+    }
+    return keys.filter(function (key) { return key !== "episode"; });
+  }
+
+  /* A client-side problem the simple "is it empty" check cannot see. Returns an i18n key or
+     null. The server stays the judge; this only keeps obvious 422s out of the round trip. */
+  function searchProblem(hit, target, values) {
+    if (hit && hit.kind === "direct" && target === "series") {
+      var season = searchValue(values, "season");
+      var episode = searchValue(values, "episode");
+      if (!/^\d+$/.test(season) || Number(season) > 9999) return "search.season_single";
+      if (!/^\d+$/.test(episode) || Number(episode) < 1 || Number(episode) > 9999) {
+        return "search.episode_number";
+      }
+    }
+    return null;
   }
 
   /* The `metadata` object of POST /api/search/download for one target, from the values the
      prefilled fields hold. Empty fields stay out (the server then says which one is missing). */
-  function searchMetadata(target, values) {
+  function searchMetadata(hit, target, values) {
     var text = function (key) { return searchValue(values, key); };
     var meta = {};
+    if (target === "music" && hit && hit.kind === "youtube") {
+      if (text("channel")) meta.channel = text("channel");
+      if (text("title")) meta.title = text("title");
+      if (text("album")) meta.album = text("album");
+      return meta;
+    }
     if (target === "movies") {
       if (text("title")) meta.title = text("title");
       if (text("year")) meta.year = toNumber(text("year"));
+    } else if (target === "series" && hit && hit.kind === "direct") {
+      if (text("title")) meta.title = text("title");
+      if (text("season")) meta.season = toNumber(text("season"));
+      if (text("episode")) meta.episode = toNumber(text("episode"));
     } else if (target === "series") {
       if (text("title")) meta.title = text("title");
       if (text("season")) meta.season = text("season");
@@ -551,7 +603,7 @@
       source: String(hit && hit.source ? hit.source : ""),
       item_id: String(hit && hit.item_id ? hit.item_id : ""),
       target: target,
-      metadata: searchMetadata(target, values),
+      metadata: searchMetadata(hit, target, values),
     };
   }
 
@@ -599,6 +651,8 @@
     clientErrors: clientErrors,
     serverErrors: serverErrors,
     SEARCH_TARGETS: SEARCH_TARGETS,
+    searchTargets: searchTargets,
+    searchProblem: searchProblem,
     searchLink: searchLink,
     searchFields: searchFields,
     searchRequired: searchRequired,

@@ -77,6 +77,11 @@
         return;
       }
       error.textContent = "";
+      if (!sources || sources.length === 0) {
+        error.textContent = t("search.no_sources");
+        renderedSources = true;
+        return;
+      }
       (sources || []).forEach(function (source) {
         var label = el(
           "label", "checkbox search-source" + (source.enabled ? "" : " search-source-disabled")
@@ -134,7 +139,7 @@
       var values = {};
       var suggested = hit.suggested_metadata && typeof hit.suggested_metadata === "object"
         ? hit.suggested_metadata : {};
-      L.searchFields(target).forEach(function (field) {
+      L.searchFields(hit, target).forEach(function (field) {
         var key = field[0];
         var value = suggested[key];
         if (value == null && key === "title") value = hit.title;
@@ -151,11 +156,11 @@
     }
 
     /* The prefilled fields of one target, opened by the Download button. */
-    function buildEditor(editor, hit, target, hitId, onConfirm) {
+    function buildEditor(editor, hit, target, hitId, trigger, onConfirm) {
       editor.textContent = "";
       var values = metadataValues(hit, target);
       var inputs = [];
-      L.searchFields(target).forEach(function (field) {
+      L.searchFields(hit, target).forEach(function (field) {
         var key = field[0];
         var id = "search-field-" + hitId + "-" + key;
         var label = el("label", "field", t(field[1]));
@@ -166,6 +171,17 @@
         input.setAttribute("maxlength", "200");
         input.setAttribute("autocomplete", "off");
         input.value = values[key] || "";
+        /* Enter in the editor means "download this", not "run the search form again". */
+        input.addEventListener("keydown", function (event) {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            onConfirm(inputs, confirm);
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            editor.hidden = true;
+            if (trigger && typeof trigger.focus === "function") trigger.focus();
+          }
+        });
         editor.appendChild(label);
         editor.appendChild(input);
         inputs.push({ key: key, input: input });
@@ -175,6 +191,7 @@
       cancel.type = "button";
       cancel.addEventListener("click", function () {
         editor.hidden = true;
+        if (trigger && typeof trigger.focus === "function") trigger.focus();
       });
       var confirm = el("button", "primary search-confirm", t("search.download"));
       confirm.type = "button";
@@ -189,7 +206,7 @@
     function downloadHit(hit, target, editor, resultNode, inputs, button) {
       var values = {};
       inputs.forEach(function (field) { values[field.key] = field.input.value; });
-      var missing = L.searchRequired(target).filter(function (key) {
+      var missing = L.searchRequired(hit, target).filter(function (key) {
         return String(values[key] == null ? "" : values[key]).trim() === "";
       });
       if (missing.length) {
@@ -197,6 +214,12 @@
         resultNode.className = "result search-hit-result bad";
         var first = inputs.filter(function (field) { return field.key === missing[0]; })[0];
         if (first && typeof first.input.focus === "function") first.input.focus();
+        return;
+      }
+      var problem = L.searchProblem(hit, target, values);
+      if (problem) {
+        resultNode.textContent = t(problem);
+        resultNode.className = "result search-hit-result bad";
         return;
       }
       button.disabled = true;
@@ -207,7 +230,13 @@
         button.disabled = false;
         if (reply.status === 200 || reply.status === 201) {
           var id = reply.data && reply.data.id != null ? reply.data.id : "?";
-          resultNode.textContent = t("search.queued", { id: id });
+          if (reply.data && reply.data.duplicate === true) {
+            var stored = reply.data.target ? t(targetOptionKey(reply.data.target)) : "?";
+            var state = reply.data.status ? t("status." + reply.data.status) : "?";
+            resultNode.textContent = t("search.duplicate", { id: id, target: stored, status: state });
+          } else {
+            resultNode.textContent = t("search.queued", { id: id });
+          }
           resultNode.className = "result search-hit-result ok";
           if (typeof ctx.refreshJobs === "function") ctx.refreshJobs();
           return;
@@ -256,13 +285,14 @@
       var select = el("select");
       select.id = targetId;
       select.className = "search-target";
-      L.SEARCH_TARGETS.forEach(function (target) {
+      var targets = L.searchTargets(hit.kind);
+      targets.forEach(function (target) {
         var option = el("option", null, t(targetOptionKey(target)));
         option.value = target;
         select.appendChild(option);
       });
-      var suggested = L.SEARCH_TARGETS.indexOf(hit.suggested_target) >= 0
-        ? hit.suggested_target : "movies";
+      var suggested = targets.indexOf(hit.suggested_target) >= 0
+        ? hit.suggested_target : targets[0];
       select.value = suggested;
       var button = el("button", "primary search-download", t("search.download"));
       button.type = "button";
@@ -272,7 +302,7 @@
       resultNode.setAttribute("role", "status");
       resultNode.setAttribute("aria-live", "polite");
       button.addEventListener("click", function () {
-        buildEditor(editor, hit, select.value, hitId, function (fields, confirm) {
+        buildEditor(editor, hit, select.value, hitId, button, function (fields, confirm) {
           downloadHit(hit, select.value, editor, resultNode, fields, confirm);
         });
       });
@@ -337,7 +367,9 @@
       }
       var names = checkedNames();
       if (!names.length) {
-        setStatus("search.no_source", null, "bad");
+        setStatus(
+          sources && sources.length === 0 ? "search.no_sources" : "search.no_source", null, "bad"
+        );
         return;
       }
       var list = $("search-results");
