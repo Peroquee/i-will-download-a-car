@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
+from ytp.metadata import sanitize_name
 from ytp.safefetch import Fetched
 from ytp.search import REGISTRY, AdapterContext, find
 from ytp.search.adapters import internet_archive as ia
@@ -349,7 +350,9 @@ EXPECTED = [
 
 def expected_result(entry: tuple) -> dict:
     identifier, title, size, licence, kind, target, author, year = entry
-    metadata = {"title": title}
+    # The display title may contain a slash; the metadata form gets a Name (the download
+    # endpoint validates it), so the suggested prefill is sanitized.
+    metadata = {"title": sanitize_name(title, identifier)}
     if author is not None:
         metadata["author"] = author
     if year is not None:
@@ -517,6 +520,18 @@ def test_a_multi_file_item_resolves_to_its_archive_torrent():
     ((url, kwargs),) = fetcher.calls
     assert url == f"https://archive.org/metadata/{TORRENT_ID}"
     assert kwargs["user_agent"] == ia.SPEC.user_agent
+
+
+def test_several_media_files_without_an_archive_torrent_are_refused():
+    answer = {
+        "metadata": {"title": "Two files, no archive torrent"},
+        "files": [
+            {"name": "one.mp4", "format": "h.264"},
+            {"name": "two.mp4", "format": "h.264"},
+        ],
+    }
+    with pytest.raises(SourceError, match="no Archive BitTorrent"):
+        ia._plan(answer, "an-item")
 
 
 def test_a_single_video_file_resolves_to_a_direct_download():

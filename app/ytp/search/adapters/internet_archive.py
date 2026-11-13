@@ -32,6 +32,8 @@ import re
 from typing import Any
 from urllib.parse import quote, urlencode, urlsplit
 
+from ... import __version__
+from ...metadata import sanitize_name
 from ...safefetch import FetchError, check_url
 from ..base import (
     DownloadPlan,
@@ -47,7 +49,7 @@ LABEL = "Internet Archive"
 HOMEPAGE = "https://archive.org"
 API_DOCS = "https://archive.org/developers/"
 TERMS_URL = "https://archive.org/about/terms.php"
-USER_AGENT = "youtube-premium/0.1.0 (+https://github.com/Peroquee/i-will-download-a-car)"
+USER_AGENT = f"youtube-premium/{__version__} (+https://github.com/Peroquee/i-will-download-a-car)"
 UNKNOWN_LICENCE = "Lizenz unbekannt"
 
 SEARCH_URL = "https://archive.org/advancedsearch.php"
@@ -267,9 +269,13 @@ def _result(doc: object) -> SearchResult | None:
         return None
     creator = _first_text(doc.get("creator"), MAX_CREATOR)
     date = _first_text(doc.get("date"), 100)
-    metadata: dict[str, Any] = {"title": title}
+    # The metadata form validates a Name (<=200 characters, no slash/control characters); do
+    # not prefill it with something the download endpoint would refuse.
+    metadata: dict[str, Any] = {"title": sanitize_name(title, identifier)}
     if creator:
-        metadata["author"] = creator
+        author = sanitize_name(creator, "")
+        if author:
+            metadata["author"] = author
     year = _year(date)
     if year is not None:
         metadata["year"] = year
@@ -366,13 +372,7 @@ def _file_size(file: dict[str, Any]) -> int | None:
 def _plan_title(value: object, fallback: str) -> str:
     """A title that can become one folder/file name (no slash, at most 200 characters)."""
     title = _text(value, MAX_TITLE)
-    if not title:
-        return fallback
-    cleaned = "".join("-" if char in "/\\" else char for char in title)
-    cleaned = " ".join(cleaned.split())[:200].strip()
-    if not cleaned or set(cleaned) <= {"."}:
-        return fallback
-    return cleaned
+    return sanitize_name(title, fallback) if title else fallback
 
 
 def _plan(payload: object, identifier: str) -> DownloadPlan:
@@ -401,8 +401,14 @@ def _plan(payload: object, identifier: str) -> DownloadPlan:
 
     if len(media) > 1:
         # Several content files (originals and/or derivatives): the Archive BitTorrent is the
-        # canonical way to fetch the whole item. The URL is conventional and built from the
-        # validated identifier; the item's own "Archive BitTorrent" entry says it exists.
+        # canonical way to fetch the whole item. Only use it when the metadata lists it; a
+        # conventional URL for an item without one would be a 404 handed to qBittorrent.
+        if not any(
+            _format(file) == "archive bittorrent"
+            or _file_name(file).lower().endswith("_archive.torrent")
+            for file in files
+        ):
+            raise SourceError("the item has several files but no Archive BitTorrent")
         url = _checked_url(f"{DOWNLOAD_URL}{identifier}/{identifier}_archive.torrent")
         return DownloadPlan(
             kind="torrent",
