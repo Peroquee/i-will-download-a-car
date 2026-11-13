@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import itertools
 import logging
+import math
 import threading
 import time
 from collections import OrderedDict
@@ -93,6 +94,8 @@ def search_options(proxy: str, socket_timeout: float) -> dict[str, Any]:
         "extract_flat": "in_playlist",
         "noplaylist": False,
         "allowed_extractors": list(ALLOWED_EXTRACTORS),
+        # The source's honest User-Agent (the shared fetcher's UA is not used by yt-dlp).
+        "useragent": SPEC.user_agent,
     }
 
 
@@ -195,6 +198,7 @@ class YoutubeSearch:
                 int(duration)
                 if isinstance(duration, (int, float))
                 and not isinstance(duration, bool)
+                and math.isfinite(duration)
                 and duration > 0
                 else None
             )

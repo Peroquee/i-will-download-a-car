@@ -169,10 +169,18 @@ def test_the_options_are_the_channel_lister_ones_plus_the_search_extractor():
     assert options["extract_flat"] == "in_playlist"
     assert options["noplaylist"] is False
     assert options["allowed_extractors"] == ["youtube", "youtube:search"]
+    assert options["useragent"] == SPEC.user_agent, "the source's honest UA reaches yt-dlp"
     assert options["proxy"] == "http://gluetun:8888"
     assert options["socket_timeout"] == pytest.approx(yt_adapter.SOCKET_TIMEOUT)
     assert options["skip_download"] is True
     assert options["cachedir"] is False
+
+
+def test_a_non_finite_duration_is_dropped_instead_of_raising():
+    results = YoutubeSearch._to_results(
+        [{"id": "aqz-KE-bpKQ", "title": "x", "duration": float("inf")}], 1
+    )
+    assert results[0].duration_s is None
 
 
 def test_without_a_proxy_no_proxy_option_is_passed():
