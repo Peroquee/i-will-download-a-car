@@ -101,7 +101,10 @@ def _no_real_channel_listing(monkeypatch: pytest.MonkeyPatch, request: pytest.Fi
     def refuse(url, options, limit):
         raise OSError("tests do not list channels on YouTube")
 
-    with contextlib.suppress(ModuleNotFoundError):  # a job without the app's packages: no app
+    # The integration job runs without the app's packages. Importing the module then fails
+    # inside config -> search -> an adapter -> pydantic; pytest's monkeypatch wraps that
+    # ModuleNotFoundError in an ImportError, so suppress both (ImportError covers the first).
+    with contextlib.suppress(ImportError):  # a job without the app's packages: no app
         monkeypatch.setattr("ytp.channel_videos._list_with_ytdlp", refuse)
 
 
