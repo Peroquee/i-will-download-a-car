@@ -30,6 +30,7 @@
     var showDismissed = false;   // list the failed jobs this account dismissed as well
     var finishedLimit = 10;      // finished downloads shown before "Show 50"
     var busy = {};               // "ack:12", "ack-all", "retry:7", "dismiss:7" while a request runs
+    var priorityErrors = {};     // job id -> why switching its high priority failed (#85)
 
     function el(tag, className, text) {
       var node = document.createElement(tag);
@@ -163,7 +164,46 @@
       var line = parts.length ? parts.join(" · ")
         : t(job.status === "queued" ? "dash.waiting" : "dash.starting");
       li.appendChild(el("span", "job-percent", line));
+      /* Only queued and downloading rows may change their priority (an organizing one is a 409). */
+      if (job.status === "queued" || job.status === "downloading") {
+        li.appendChild(priorityButton(job));
+      }
+      if (priorityErrors[job.id]) li.appendChild(el("p", "job-error", priorityErrors[job.id]));
       return li;
+    }
+
+    /* Switch high priority on a queued or downloading job (#85). The button says the state with
+       `aria-pressed`; the row is re-read after the answer, so the badge and the queue follow. */
+    function priorityButton(job) {
+      var key = "priority:" + job.id;
+      var button = el("button", "ghost small priority-toggle", t("jobs.priority"));
+      button.type = "button";
+      button.disabled = !!busy[key];
+      button.setAttribute("aria-pressed", job.high_priority ? "true" : "false");
+      button.setAttribute("aria-label", t("jobs.priority") + ": " + job.label);
+      button.addEventListener("click", function () {
+        busy[key] = true;
+        delete priorityErrors[job.id];
+        renderDashboard();
+        ctx.request("PATCH", "/api/jobs/" + job.id + "/priority", {
+          high_priority: !job.high_priority
+        }).then(function (reply) {
+          delete busy[key];
+          if (reply.status === 200) return refreshDashboard();
+          priorityErrors[job.id] = priorityFailure(reply);
+          renderDashboard();
+        }).catch(function () {
+          delete busy[key];
+          priorityErrors[job.id] = t("jobs.priority_failed");
+          renderDashboard();
+        });
+      });
+      return button;
+    }
+
+    function priorityFailure(reply) {
+      var detail = reply.data && typeof reply.data.detail === "string" ? reply.data.detail : "";
+      return t("jobs.priority_failed") + (detail ? " " + detail : "");
     }
 
     /* "Ausblenden" / "Wieder einblenden": hides a failed job for this account (it stays, and can

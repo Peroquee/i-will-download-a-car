@@ -164,6 +164,13 @@ button.ghost {
   cursor: pointer;
 }
 button.small { min-height: 32px; padding: 4px 10px; font-size: 12px; }
+/* The high-priority switch keeps the 44 px touch target on a computer too (#85). */
+button.priority-toggle { min-height: 44px; min-width: 44px; }
+button.priority-toggle[aria-pressed="true"] {
+  background: var(--gold-soft);
+  border-color: var(--gold);
+  color: var(--gold);
+}
 /* On a computer the buttons are compact like GitLab's (#50); the rules above stay for phones,
    where the large touch targets are wanted. */
 @media (min-width: 521px) {

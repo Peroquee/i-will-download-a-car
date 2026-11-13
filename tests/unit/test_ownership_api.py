@@ -101,6 +101,30 @@ def test_the_owner_and_the_admin_can_retry(app_client, people):
     assert people.admin.post(f"/api/jobs/{job.id}/retry").status_code == 200
 
 
+def test_nobody_else_can_change_a_jobs_priority_and_cannot_tell_it_exists(app_client, people):
+    job = make_job(app_client, people.alice_id)
+    body = {"high_priority": True}
+    foreign = people.bob.patch(f"/api/jobs/{job.id}/priority", json=body)
+    missing = people.bob.patch("/api/jobs/987654/priority", json=body)
+    assert foreign.status_code == missing.status_code == 404
+    assert foreign.json() == missing.json()
+    assert jobs.get_job(db_of(app_client), job.id).priority == 0
+
+
+def test_the_owner_and_the_admin_can_change_a_jobs_priority(app_client, people):
+    job = make_job(app_client, people.alice_id)
+    assert (
+        people.alice.patch(f"/api/jobs/{job.id}/priority", json={"high_priority": True}).status_code
+        == 200
+    )
+    assert (
+        people.admin.patch(
+            f"/api/jobs/{job.id}/priority", json={"high_priority": False}
+        ).status_code
+        == 200
+    )
+
+
 def test_the_dashboard_shows_a_user_only_their_own_jobs(app_client, people):
     mine = make_job(app_client, people.alice_id, "aaaaaaaaaaa")
     theirs = make_job(app_client, people.bob_id, "bbbbbbbbbbb")

@@ -60,6 +60,19 @@ An Alert Can Be Marked As Read On The Alert Tab
     Click Button    xpath=(//li[contains(@class,'alert-item')]//button[normalize-space(.)='Mark as read'])[1]
     Wait Until Keyword Succeeds    10s    0.5s    Alert Buttons Decrease    ${count}
 
+The High Priority Of A Download Can Be Switched On And Off
+    Click Element    id:dash-tab-jobs
+    Wait Until Element Is Visible    id:dash-jobs-view
+    ${row}=    Set Variable    xpath=//li[contains(@class,'job')][contains(.,'Switchable Magnet')]
+    ${button}=    Set Variable    ${row}//button[contains(@class,'priority-toggle')]
+    Wait Until Element Is Visible    ${button}
+    Element Attribute Value Should Be    ${button}    aria-pressed    false
+    Click Button    ${button}
+    Wait Until Keyword Succeeds    15s    0.5s    Element Attribute Value Should Be    ${button}    aria-pressed    true
+    Element Should Contain    ${row}    High priority
+    Click Button    ${button}
+    Wait Until Keyword Succeeds    15s    0.5s    Element Attribute Value Should Be    ${button}    aria-pressed    false
+
 The Alert Strip Marks Everything As Read
     Wait Until Element Is Visible    id:alert-strip-ack
     Click Button    id:alert-strip-ack

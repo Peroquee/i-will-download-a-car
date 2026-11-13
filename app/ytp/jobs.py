@@ -82,8 +82,8 @@ def submit_job(
     One transaction; the unique index on (type, external_id) decides, so two simultaneous
     submissions create exactly one job.
 
-    `priority` (1 = high, #51) is stored for a NEW job only; changing the priority of an
-    existing job is deliberately not a feature. A retried failed job keeps its priority.
+    `priority` (1 = high, #51) is stored for a NEW job only; a queued or downloading job can
+    change its priority later with `set_priority` (#85). A retried failed job keeps its priority.
 
     * "created": a new row with status `queued`.
     * "requeued": it was there with status `failed`; it is queued again with the new metadata and
@@ -381,6 +381,21 @@ def get_source(db: Database, job_id: int) -> str | None:
 
 
 KEY_MAGNET_TRANSFERRING = "priority.magnet_transferring"
+
+
+def set_priority(db: Database, job_id: int, high: bool) -> bool:
+    """Switch the high-priority flag of an existing job (#85).
+
+    Only a queued or downloading job may change; a finished, failed or organizing one is left
+    alone (the route answers 409). The conditional UPDATE is the check, so a status that changes
+    between the route's read and this write still loses. Returns True when a row changed.
+    """
+    with db.transaction() as conn:
+        cursor = conn.execute(
+            "UPDATE jobs SET priority = ? WHERE id = ? AND status IN ('queued', 'downloading')",
+            (1 if high else 0, job_id),
+        )
+        return cursor.rowcount == 1
 
 
 def high_priority_magnet_hashes(db: Database) -> list[str]:

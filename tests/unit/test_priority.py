@@ -426,6 +426,83 @@ def test_without_a_watchdog_client_the_manager_resumes_as_before(db, fake):
     assert jobs.app_paused_hashes(db) == []
 
 
+# --- switching the priority of an existing job (#85) ---------------------------------------------
+
+
+def test_switching_high_priority_on_pauses_the_normal_torrents(db, fake):
+    """The manager reads the flag from the jobs table on its next tick; nothing cached."""
+    high = magnet_job(db, H1, status="downloading")
+    magnet_job(db, H2, status="downloading")
+    fake.torrents = [torrent(H1), torrent(H2)]
+    priority = manager(db, fake)
+    priority.tick()
+    assert fake.calls("torrents/stop") == [], "nothing is high priority yet"
+
+    assert jobs.set_priority(db, high.id, True) is True
+    priority.tick()
+
+    (pause,) = fake.calls("torrents/stop")
+    assert pause.form["hashes"] == [H2]
+    assert jobs.app_paused_hashes(db) == [H2]
+
+
+def test_switching_high_priority_off_resumes_only_what_the_app_paused(db, fake):
+    high = magnet_job(db, H1, priority=1, status="downloading")
+    magnet_job(db, H2, status="downloading")
+    magnet_job(db, H3, status="downloading")
+    fake.torrents = [torrent(H1), torrent(H2), torrent(H3, state="pausedDL")]  # H3: user's pause
+    priority = manager(db, fake)
+    priority.tick()
+    assert jobs.app_paused_hashes(db) == [H2], "only the running normal torrent is paused"
+
+    fake.torrents = [torrent(H1), torrent(H2, state="pausedDL"), torrent(H3, state="pausedDL")]
+    assert jobs.set_priority(db, high.id, False) is True
+    priority.tick()
+
+    (resume,) = fake.calls("torrents/start")
+    assert resume.form["hashes"] == [H2], "the app's own pause, and never the user's"
+    assert jobs.app_paused_hashes(db) == []
+
+
+def test_a_watchdog_pause_between_the_switch_offs_still_wins(db, fake):
+    """#66: the watchdog's pause policy owns the torrents even if the high job ends."""
+    high = magnet_job(db, H1, priority=1, status="downloading")
+    magnet_job(db, H2, status="downloading")
+    fake.torrents = [torrent(H1), torrent(H2)]
+    watchdog = FakeWatchdog({"state": "ok", "paused": False})
+    priority = manager(db, fake, watchdog)
+    priority.tick()
+    assert jobs.app_paused_hashes(db) == [H2]
+    with db.transaction() as conn:
+        conn.execute("UPDATE priority_paused SET paused_at = '2026-11-09T01:00:00.500Z'")
+
+    watchdog.status = {"state": "down", "paused": True, "since": "2026-11-09T01:00:05+00:00"}
+    assert jobs.set_priority(db, high.id, False) is True
+    priority.tick()
+
+    assert fake.calls("torrents/start") == []
+    assert jobs.app_paused_hashes(db) == [], "the watchdog's pause is not the app's to undo"
+
+
+def test_claim_next_queued_respects_a_priority_switched_on_later(db):
+    normal = youtube_job(db, "normal-video")
+    later = youtube_job(db, "later-high")
+    assert jobs.set_priority(db, later.id, True) is True
+
+    claimed = jobs.claim_next_queued(db, YOUTUBE_JOB_TYPE)
+
+    assert claimed is not None
+    assert claimed.id == later.id, "the priority switched on later wins over age"
+    assert normal.id != claimed.id
+
+
+def test_set_priority_leaves_a_finished_job_alone(db):
+    job = magnet_job(db, H1, status="done")
+
+    assert jobs.set_priority(db, job.id, True) is False
+    assert jobs.get_job(db, job.id).priority == 0
+
+
 # --- a watchdog pause during a high-priority download (#66) ---------------------------------------
 
 
