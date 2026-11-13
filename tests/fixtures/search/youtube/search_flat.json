@@ -1,0 +1,100 @@
+[
+  {
+    "_type": "url",
+    "ie_key": "Youtube",
+    "id": "-l8dz9v7J3M",
+    "url": "https://www.youtube.com/watch?v=-l8dz9v7J3M",
+    "title": "Big Buck Bunny",
+    "description": null,
+    "duration": 596,
+    "channel_id": "UC9ObzY2x5oGmN6dZ3rWvJ1A",
+    "channel": "Blender",
+    "channel_url": "https://www.youtube.com/channel/UC9ObzY2x5oGmN6dZ3rWvJ1A",
+    "uploader": "Blender",
+    "uploader_id": "@Blender",
+    "uploader_url": "https://www.youtube.com/@Blender",
+    "thumbnails": [
+      {
+        "url": "https://i.ytimg.com/vi/-l8dz9v7J3M/hqdefault.jpg",
+        "height": 360,
+        "width": 480
+      }
+    ],
+    "view_count": 123456789,
+    "live_status": null
+  },
+  {
+    "_type": "url",
+    "ie_key": "Youtube",
+    "id": "aqz-KE-bpKQ",
+    "url": "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
+    "title": "Big Buck Bunny 60fps 4K - Official Blender Foundation Short Film",
+    "duration": 635,
+    "channel_id": "UC9ObzY2x5oGmN6dZ3rWvJ1A",
+    "channel": "Blender",
+    "uploader": "Blender",
+    "view_count": 98765432,
+    "live_status": null
+  },
+  {
+    "_type": "url",
+    "ie_key": "Youtube",
+    "id": "short",
+    "url": "https://www.youtube.com/watch?v=short",
+    "title": "this id is too short",
+    "duration": 1,
+    "channel": "Nowhere"
+  },
+  {
+    "_type": "url",
+    "ie_key": "Youtube",
+    "id": "12345678901",
+    "url": "https://www.youtube.com/watch?v=12345678901",
+    "title": "eleven characters are a valid id",
+    "duration": 3600,
+    "channel": "Numbers"
+  },
+  {
+    "_type": "url",
+    "ie_key": "Youtube",
+    "id": "0123456789-",
+    "url": "https://www.youtube.com/watch?v=0123456789-",
+    "title": null,
+    "duration": null,
+    "channel": "No title here",
+    "uploader": "No title here"
+  },
+  {
+    "_type": "url",
+    "ie_key": "Youtube",
+    "id": null,
+    "url": "https://www.youtube.com/watch?v=nothing",
+    "title": "a null id is not a video",
+    "duration": 2
+  },
+  {
+    "_type": "url",
+    "ie_key": "Youtube",
+    "id": "ABCDEFGHIJKL",
+    "url": "https://www.youtube.com/watch?v=ABCDEFGHIJKL",
+    "title": "twelve characters are too many",
+    "duration": 3
+  },
+  {
+    "_type": "url",
+    "ie_key": "Youtube",
+    "id": 42,
+    "url": "https://www.youtube.com/watch?v=42",
+    "title": "an integer id is not a video id",
+    "duration": 4
+  },
+  {
+    "_type": "url",
+    "ie_key": "Youtube",
+    "id": "valid_ID-12",
+    "url": "https://www.youtube.com/watch?v=valid_ID-12",
+    "title": "no channel and a duration of the wrong type",
+    "duration": "596",
+    "channel": null
+  }
+]

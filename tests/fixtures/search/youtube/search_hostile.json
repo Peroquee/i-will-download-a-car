@@ -1,0 +1,90 @@
+[
+  {
+    "_type": "url",
+    "ie_key": "Youtube",
+    "id": "evilTitle01",
+    "title": "<script>alert(\"pwn\")</script>",
+    "channel": "<img src=x onerror=alert(1)>",
+    "duration": 42,
+    "url": "https://evil.example/watch?v=evilTitle01",
+    "channel_url": "https://evil.example/channel"
+  },
+  {
+    "_type": "url",
+    "ie_key": "Youtube",
+    "id": "hugeTitle01",
+    "title": "HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH",
+    "channel": "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
+    "duration": 999999999999,
+    "url": "https://www.youtube.com/watch?v=hugeTitle01"
+  },
+  {
+    "_type": "url",
+    "ie_key": "Youtube",
+    "id": "controlCh01",
+    "title": "\u001b[31mRed\u001b[0m\u0007",
+    "channel": "Bad\u0000Channel",
+    "duration": 7,
+    "url": "https://www.youtube.com/watch?v=controlCh01"
+  },
+  {
+    "_type": "url",
+    "ie_key": "Youtube",
+    "id": "noTitle0001",
+    "title": null,
+    "channel": "Has a channel",
+    "duration": null,
+    "url": "https://www.youtube.com/watch?v=noTitle0001"
+  },
+  {
+    "_type": "url",
+    "ie_key": "Youtube",
+    "id": "validId0001",
+    "title": "negative duration and no channel",
+    "channel": null,
+    "uploader": null,
+    "duration": -5,
+    "url": "https://www.youtube.com/watch?v=validId0001"
+  },
+  {
+    "id": "javascript:x",
+    "title": "not an id",
+    "duration": 1
+  },
+  {
+    "id": "../../etc/passwd",
+    "title": "not an id",
+    "duration": 1
+  },
+  {
+    "id": "",
+    "title": "not an id",
+    "duration": 1
+  },
+  {
+    "id": null,
+    "title": "not an id",
+    "duration": 1
+  },
+  {
+    "id": 12345678901,
+    "title": "an integer, not an id",
+    "duration": 1
+  },
+  {
+    "id": "ABCDEFGHIJKL",
+    "title": "twelve characters",
+    "duration": 1
+  },
+  {
+    "id": "short",
+    "title": "five characters",
+    "duration": 1
+  },
+  {
+    "id": "dupeTitle01",
+    "title": "a second valid hit",
+    "duration": 2
+  },
+  "not a dictionary at all"
+]
