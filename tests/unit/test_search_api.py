@@ -11,6 +11,7 @@ import pytest
 from tests.helpers.accounts_app import people, running
 from tests.helpers.app import started_client
 from tests.helpers.fake_search import FakeAdapter, context, fake_registry, result, spec_for
+from ytp import search
 from ytp.search.base import SourceError
 from ytp.search.service import SearchService
 
@@ -75,11 +76,14 @@ def test_the_sources_list_has_what_the_page_needs_and_nothing_internal(client):
 
 def test_the_real_app_starts_with_its_registered_sources(client):
     sources = client.get("/api/search/sources").json()["sources"]
+    assert [source["name"] for source in sources] == list(search.names())
     by_name = {source["name"]: source for source in sources}
-    assert "internet_archive" in by_name
+    assert {"internet_archive", "mediathekview"} <= set(by_name)
     assert by_name["internet_archive"]["homepage"] == "https://archive.org"
     assert by_name["internet_archive"]["allowed_hosts"] == ["archive.org"]
     assert by_name["internet_archive"]["kinds"] == ["torrent", "direct"]
+    assert by_name["mediathekview"]["enabled"] is True
+    assert by_name["mediathekview"]["kinds"] == ["direct"]
 
     # A registry with nothing in it lists no source and refuses a search (503).
     install(client)
