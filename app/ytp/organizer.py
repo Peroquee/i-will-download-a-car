@@ -246,6 +246,9 @@ def plan_movie_package(root: Path, library: Path) -> Plan:
         if name is None:
             plan.skipped.append(f"{video.name}: name cannot be used as a file name here")
             continue
+        if len(name.encode()) > MAX_NAME_BYTES:
+            plan.skipped.append(f"{video.name}: the name is too long for a folder")
+            continue
         named.append((video, name))
     if not named:
         raise OrganizeError("no film could be named from the file names in this package")
