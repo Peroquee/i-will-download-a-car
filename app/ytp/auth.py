@@ -92,8 +92,12 @@ POLICY: dict[tuple[str, str], str] = {
     ("DELETE", "/api/podcasts/{subscription_id}"): USER,
     ("PATCH", "/api/podcasts/{subscription_id}"): USER,
     ("POST", "/api/podcasts/{subscription_id}/poll"): USER,
+    # the search (#86): every account may search; only the on/off switches are an admin's
+    ("GET", "/api/search/sources"): USER,
+    ("POST", "/api/search"): USER,
     # admins only
     ("PATCH", "/api/settings/defaults"): ADMIN,
+    ("PATCH", "/api/settings/search"): ADMIN,
     ("GET", "/api/alerts"): ADMIN,
     ("GET", "/api/alerts/{alert_id}"): ADMIN,
     ("POST", "/api/alerts/ack-all"): ADMIN,
