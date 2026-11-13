@@ -37,9 +37,7 @@ class RegisteredSource:
 # In registration order, which is also the order on the page. #92 Internet Archive, #93
 # MediathekView; #94 YouTube follows.
 REGISTRY: tuple[RegisteredSource, ...] = (
-    RegisteredSource(
-        spec=_internet_archive.SPEC, factory=_internet_archive.InternetArchiveAdapter
-    ),
+    RegisteredSource(spec=_internet_archive.SPEC, factory=_internet_archive.InternetArchiveAdapter),
     RegisteredSource(spec=_mediathekview.SPEC, factory=_mediathekview.build),
 )
 
