@@ -38,6 +38,7 @@ from ytp.config import Settings
 from ytp.main import create_app
 from ytp.podcast_subscriptions import add as add_podcast_subscription
 from ytp.podcasts import PodcastFeedClient
+from ytp.reconciler import Reconciler
 from ytp.safefetch import Fetched
 from ytp.youtube import VideoInfo
 
@@ -172,6 +173,10 @@ def base_url(tmp_path_factory: pytest.TempPathFactory):
         }
     )
     app = create_app(settings)
+    # The reconciler would move the seeded queued magnets to `downloading` at its first run;
+    # the queue-order test needs them to stay waiting (#85). Only this module's app is affected.
+    reconciler_patch = pytest.MonkeyPatch()
+    reconciler_patch.setattr(Reconciler, "_reconcile", lambda self, job, torrent, result: None)
     server, thread, url = start_server(app)
     app.state.youtube = StandInProbe()
     app.state.channels = ChannelResolver(app.state.youtube)
@@ -264,6 +269,7 @@ def base_url(tmp_path_factory: pytest.TempPathFactory):
         server.should_exit = True
         thread.join(timeout=15)
         qbit.stop()
+        reconciler_patch.undo()
 
 
 @pytest.fixture(scope="module")

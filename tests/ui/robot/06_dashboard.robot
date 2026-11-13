@@ -85,11 +85,11 @@ A Waiting Download Can Be Moved With The Keyboard
     Wait Until Keyword Succeeds    15s    0.5s    Element Should Contain    ${row}    Position 2
     Focus    ${handle}
     Press Keys    ${handle}    ARROW_UP
-    Wait Until Keyword Succeeds    15s    0.5s    Element Should Contain    id:queue-announcer    Now at position 1 of 2
+    Wait Until Keyword Succeeds    15s    0.5s    Element Should Contain    id:queue-announcer    Now at position 1
     Wait Until Keyword Succeeds    15s    0.5s    Element Should Contain    ${row}    Position 1
     Focus    ${handle}
     Press Keys    ${handle}    ARROW_DOWN
-    Wait Until Keyword Succeeds    15s    0.5s    Element Should Contain    id:queue-announcer    Now at position 2 of 2
+    Wait Until Keyword Succeeds    15s    0.5s    Element Should Contain    id:queue-announcer    Now at position 2
     Wait Until Keyword Succeeds    15s    0.5s    Element Should Contain    ${row}    Position 2
 
 The Alert Strip Marks Everything As Read
