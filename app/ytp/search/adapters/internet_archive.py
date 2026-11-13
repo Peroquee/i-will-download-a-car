@@ -29,11 +29,12 @@ of another type escapes.
 from __future__ import annotations
 
 import re
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import quote, urlencode, urlsplit
 
 from ... import __version__
-from ...metadata import sanitize_name
+from ...metadata import MIN_YEAR, sanitize_name
 from ...safefetch import FetchError, check_url
 from ..base import (
     DownloadPlan,
@@ -57,12 +58,14 @@ METADATA_URL = "https://archive.org/metadata/"
 DOWNLOAD_URL = "https://archive.org/download/"
 DETAILS_URL = "https://archive.org/details/"
 
-# The API's fields (issue #92). `rights` is not in the list but a doc may still carry it.
+# The API's fields (issue #92). `fl[]` restricts the answer, so `rights` must be requested
+# explicitly; otherwise an item whose only licence statement is `rights` looks unlicensed.
 SEARCH_FIELDS = (
     "identifier",
     "title",
     "mediatype",
     "licenseurl",
+    "rights",
     "item_size",
     "downloads",
     "creator",
@@ -73,7 +76,7 @@ MAX_IDENTIFIER = 100
 MAX_TITLE = 500
 MAX_METADATA_NAME = 500
 MAX_CREATOR = 200
-MAX_LICENCE = 500
+MAX_LICENCE = 2000
 YEAR_RE = re.compile(r"(?<!\d)(\d{4})(?!\d)")
 
 # The identifier rule from #92; the same one is applied while resolving and while searching.
@@ -195,7 +198,9 @@ def _year(date: str) -> int | None:
     if match is None:
         return None
     year = int(match.group(1))
-    return year if 1000 <= year <= 3000 else None
+    # The metadata form would reject this year (MIN_YEAR..next year), so do not prefill it.
+    latest = datetime.now(UTC).year + 1
+    return year if MIN_YEAR <= year <= latest else None
 
 
 def _is_cc_or_public_domain(url: str) -> bool:
@@ -205,9 +210,10 @@ def _is_cc_or_public_domain(url: str) -> bool:
     except ValueError:
         return False
     if host == "creativecommons.org" or host.endswith(".creativecommons.org"):
-        return True
-    lower = url.lower()
-    return "publicdomain" in host or "public-domain" in lower or "public domain" in lower
+        path = urlsplit(url).path.lower()
+        return path.startswith("/licenses/") or path.startswith("/publicdomain/")
+    labels = host.split(".")
+    return "publicdomain" in labels or "public-domain" in labels
 
 
 def _licence_from_url(value: object) -> str:
@@ -261,7 +267,7 @@ def _result(doc: object) -> SearchResult | None:
     if not isinstance(doc, dict):
         return None
     identifier = _first_text(doc.get("identifier"), MAX_IDENTIFIER)
-    if not identifier or not IDENTIFIER.fullmatch(identifier):
+    if not identifier or not IDENTIFIER.fullmatch(identifier) or ".." in identifier:
         return None
     title = _first_text(doc.get("title"), MAX_TITLE)
     mediatype = _first_text(doc.get("mediatype"), 20).lower()

@@ -418,6 +418,25 @@ def test_an_entry_without_a_licence_says_so_and_a_cc_entry_shows_the_url():
     )
 
 
+def test_the_search_requests_the_rights_field_and_a_licence_url_must_be_a_licence_page():
+    assert "rights" in ia.SEARCH_FIELDS
+    assert ia._licence({"licenseurl": "https://creativecommons.org/about/"}) == UNKNOWN
+    assert ia._licence({"licenseurl": "https://example.org/?q=public-domain"}) == UNKNOWN
+
+
+def test_a_year_outside_the_metadata_range_is_not_suggested():
+    for date in ("1500-01-01", "2099-01-01"):
+        result = ia._result(
+            {"identifier": "old", "title": "Old film", "mediatype": "movies", "date": date}
+        )
+        assert result is not None
+        assert "year" not in result.suggested_metadata
+
+
+def test_a_search_doc_with_a_dotdot_identifier_is_skipped():
+    assert ia._result({"identifier": "..", "title": "T", "mediatype": "movies"}) is None
+
+
 def test_a_licence_may_also_come_from_free_text_rights():
     doc = {
         "identifier": "rights_item",
