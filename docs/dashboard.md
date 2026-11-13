@@ -48,7 +48,14 @@ to the VPN tab, and an alert link opens the Alerts tab.
 ### Jobs
 
 - **Running and waiting:** every queued, downloading or organizing job of every kind (torrent,
-  YouTube, podcast) with percent, downloaded of total, speed and remaining time.
+  YouTube, podcast) with percent, downloaded of total, speed and remaining time. Running and
+  organizing jobs come first, then the waiting jobs in **queue order** (high priority first,
+  then the manual order, then the oldest). Each waiting row shows its place (*Position 2*) and
+  has a handle (☰): drag the row, or focus the handle and use ↑/↓, to move it (#85). A move is
+  announced through `aria-live` ("Now at position 1 of 2"), also on a touch screen; the app
+  saves the new order (`PATCH /api/jobs/{id}/position`) and mirrors a magnet's place into
+  qBittorrent's own queue when the torrent is there. A high-priority row keeps its badge and
+  its toggle; priority always wins over the manual place.
 - **Whole back catalogue** (#45): the podcast runs described below.
 - **Finished downloads:** the 10 newest done/failed jobs by default; **Show 50** expands to the
   newest 50. A failed job shows its reason and the same **Try again** as the job list

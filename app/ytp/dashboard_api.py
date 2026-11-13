@@ -1,7 +1,7 @@
 """The dashboard's data (issue #38): GET /api/dashboard.
 
-    {"active": [{id, type, kind, label, status, high_priority, progress, done_bytes,
-                 total_bytes, speed, eta, created_at, updated_at}, ...],
+    {"active": [{id, type, kind, label, status, high_priority, queue_position, progress,
+                 done_bytes, total_bytes, speed, eta, created_at, updated_at}, ...],
      "recent": [{id, type, kind, label, status, error, note, can_retry, dismissed,
                  high_priority, created_at, updated_at}, ...],
      "dismissed": n,
@@ -15,7 +15,9 @@
                    paused_reason, created_at}, ...]}
 
 * `active`: everything queued, downloading or organizing, of every kind (torrent, YouTube,
-  podcast). `progress` is a percent, `done_bytes`/`total_bytes` sizes, `speed` bytes per second and
+  podcast). Running and organizing jobs come first, then the waiting ones in queue order;
+  `queue_position` is the 1-based place in that queue (null unless the job is queued, #85).
+  `progress` is a percent, `done_bytes`/`total_bytes` sizes, `speed` bytes per second and
   `eta` seconds; each is null while unknown (a queued job, metadata still loading, the worker has
   not reported yet). Torrent numbers come from the same cached qBittorrent call as the job list.
 * `backlogs` (#45): the "download all episodes" runs the account may see (an admin sees all):
@@ -79,6 +81,7 @@ def active_row(
     torrents: dict[str, Torrent],
     progress: dict[int, int],
     details: dict[int, dict[str, int | None]],
+    queue_position: int | None = None,
 ) -> dict[str, Any]:
     row: dict[str, Any] = {
         "id": job.id,
@@ -87,6 +90,7 @@ def active_row(
         "label": job_label(job),
         "status": job.status,
         "high_priority": job.priority > 0,
+        "queue_position": queue_position,
         "progress": None,
         "done_bytes": None,
         "total_bytes": None,
@@ -143,6 +147,7 @@ async def dashboard(request: Request, dismissed: int = 0):
     )
     hidden = await asyncio.to_thread(jobs.dismissed_ids, db, viewer, [j.id for j in recent])
     dismissed_total = await asyncio.to_thread(jobs.dismissed_count, db, owner, viewer)
+    ranks = await asyncio.to_thread(jobs.queue_ranks, db, owner)
     torrents: dict[str, Torrent] = {}
     if any(
         j.status == "downloading" and j.type not in (YOUTUBE_JOB_TYPE, PODCAST_JOB_TYPE)
@@ -172,7 +177,7 @@ async def dashboard(request: Request, dismissed: int = 0):
     return JSONResponse(
         {
             "backlogs": [run.as_dict() for run in backlogs],
-            "active": [active_row(j, torrents, progress, details) for j in active],
+            "active": [active_row(j, torrents, progress, details, ranks.get(j.id)) for j in active],
             "recent": [recent_row(j, j.id in hidden) for j in recent],
             "dismissed": dismissed_total,
             "vpn": {"current": current, "history": history},

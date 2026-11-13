@@ -1618,7 +1618,7 @@ def test_the_strip_shows_only_unread_alerts_newest_first_and_at_most_three():
     assert run_node("L.stripAlerts(null, 3)") == []
 
 
-def smoke(path, hash_, answers, click=None, polls=0):
+def smoke(path, hash_, answers, click=None, polls=0, key=None):
     ids = sorted(set(re.findall(r'\bid="([\w-]+)"', HTML)) - {"i18n"})
     scenario = {
         "ids": ids,
@@ -1627,6 +1627,7 @@ def smoke(path, hash_, answers, click=None, polls=0):
         "answers": answers,
         "click": click,
         "polls": polls,
+        "key": key,
     }
     result = subprocess.run(
         [require_node(), str(STATIC_DIR.parents[2] / "tests/helpers/dashboard_smoke.js"), str(STATIC_DIR),
@@ -1655,8 +1656,8 @@ DASHBOARD = {
          "progress": 42, "done_bytes": 1536, "total_bytes": 3 * 1024**3, "speed": 2048, "eta": 3700,
          "created_at": "x", "updated_at": "x"},
         {"id": 2, "type": "youtube", "kind": "youtube", "label": "Clip", "status": "queued",
-         "progress": None, "done_bytes": None, "total_bytes": None, "speed": None, "eta": None,
-         "created_at": "x", "updated_at": "x"},
+         "queue_position": 1, "progress": None, "done_bytes": None, "total_bytes": None,
+         "speed": None, "eta": None, "created_at": "x", "updated_at": "x"},
     ],
     "recent": [
         {"id": 3, "type": "magnet", "kind": "movies", "label": "Old", "status": "failed",
@@ -1735,6 +1736,8 @@ def test_the_dashboard_view_shows_progress_history_and_the_alert_log():
     assert "2.0 KB/s" in active[0]["text"]
     assert "1 h 2 min left" in active[0]["text"]
     assert "waiting" in active[1]["text"]
+    assert "Position 1" in active[1]["text"], "a queued job shows its place in the queue (#85)"
+    assert "☰" in active[1]["text"], "the queued row has a drag/keyboard handle"
     recent = out["nodes"]["dash-recent-list"]["children"]
     assert "no sources for 7 days" in recent[0]["text"]
     assert "Try again" in recent[0]["text"]
@@ -1789,6 +1792,26 @@ def test_the_dashboard_view_shows_progress_history_and_the_alert_log():
     assert "2.0 KB/s" in out["nodes"]["dash-total-speed"]["text"]
     assert "2 unread" in out["nodes"]["dash-alert-counts"]["text"]
     assert "1Errors" in out["nodes"]["dash-alert-counts"]["text"]
+
+
+@needs_node
+def test_the_queue_handle_moves_a_waiting_download_with_the_arrow_keys():
+    """#85 B: the keyboard alternative to dragging sends the same PATCH and announces the place."""
+    dashboard = json.loads(json.dumps(DASHBOARD))
+    dashboard["active"].append(
+        {
+            "id": 9, "type": "youtube", "kind": "youtube", "label": "Other Clip",
+            "status": "queued", "queue_position": 2, "progress": None, "done_bytes": None,
+            "total_bytes": None, "speed": None, "eta": None, "created_at": "x", "updated_at": "x",
+        }
+    )  # fmt: skip
+    answers = {**ANSWERS, "/api/dashboard": dashboard}
+
+    out = smoke("/dashboard", "#jobs", answers, key={"row": "Other Clip", "key": "ArrowUp"})
+
+    moved = [call for call in out["calls"] if call[0] == "PATCH"]
+    assert moved == [["PATCH", "/api/jobs/9/position", {"position": 1}]]
+    assert out["nodes"]["queue-announcer"]["text"] == "Now at position 1 of 2."
 
 
 def test_the_storage_bar_lives_on_the_overview_not_the_vpn_tab():

@@ -494,6 +494,27 @@ class QbitClient:
         """Resume just these torrents (infohashes); same start/resume fallback as resume_all()."""
         self._all_torrents("start", "resume", _hash_list(hashes))
 
+    def move_torrents(self, hashes: list[str], move: str) -> None:
+        """Move these torrents in qBittorrent's own queue (#85).
+
+        `move` is `top`, `bottom`, `up` or `down` (one place at a time). qBittorrent's queue
+        order only matters for torrents that are waiting, so callers only mirror queued ones.
+        """
+        endpoints = {
+            "top": "topPrio",
+            "bottom": "bottomPrio",
+            "up": "increasePrio",
+            "down": "decreasePrio",
+        }
+        endpoint = endpoints.get(move)
+        if endpoint is None:
+            raise ValueError(f"unknown queue move {move!r}")
+        status, _ = self._request(
+            "POST", f"torrents/{endpoint}", form={"hashes": _hash_list(hashes)}
+        )
+        if status != 200:
+            raise QbitRequestError(f"torrents/{endpoint} answered {status}", status)
+
     def recheck_torrents(self, hashes: list[str]) -> None:
         """Ask qBittorrent to check these torrents again (this clears an error state)."""
         status, _ = self._request("POST", "torrents/recheck", form={"hashes": _hash_list(hashes)})

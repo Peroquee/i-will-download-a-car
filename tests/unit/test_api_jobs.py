@@ -531,6 +531,148 @@ def test_switching_a_youtube_job_high_wakes_its_worker(tmp_path, fake, monkeypat
         assert wakes == [True]
 
 
+# --- moving a queued job (#85, part B) ---
+
+
+def patch_position(client, job_id, position, headers=None):
+    return client.patch(
+        f"/api/jobs/{job_id}/position", json={"position": position}, headers=headers
+    )
+
+
+def test_a_queued_job_can_be_moved_to_the_front(client):
+    first = add_magnet_job(client)
+    second = add_magnet_job(client, HASH2, magnet=f"magnet:?xt=urn:btih:{HASH2}")
+
+    response = patch_position(client, second.id, 1)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["id"] == second.id
+    assert body["queue_position"] == 1
+    rows = {job["id"]: job for job in list_jobs(client).json()["jobs"]}
+    assert rows[second.id]["queue_position"] == 1
+    assert rows[first.id]["queue_position"] == 2
+
+
+@pytest.mark.parametrize("status", ["downloading", "organizing", "done", "failed"])
+def test_only_a_queued_job_can_change_its_position(client, status):
+    job = add_magnet_job(client, status=status)
+
+    response = patch_position(client, job.id, 1)
+
+    assert response.status_code == 409
+    assert response.json()["job_id"] == job.id
+
+
+def test_the_position_of_an_unknown_job_is_a_404(client):
+    response = patch_position(client, 999, 1)
+    assert response.status_code == 404
+    assert response.json() == {"detail": "no such job"}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"position": 0},
+        {"position": -1},
+        {"position": "1"},
+        {"position": 1.0},
+        {"position": True},
+        {"position": 1, "extra": 1},
+    ],
+)
+def test_a_bad_position_body_is_a_422(client, body):
+    job = add_magnet_job(client)
+    response = client.patch(f"/api/jobs/{job.id}/position", json=body)
+    assert response.status_code == 422
+
+
+def test_a_position_beyond_the_queue_is_a_422(client):
+    job = add_magnet_job(client)
+    response = patch_position(client, job.id, 2)
+    assert response.status_code == 422
+    assert jobs.get_job(client.app.state.db, job.id).queue_position == 1
+
+
+def test_the_position_route_refuses_cross_site_requests(client):
+    job = add_magnet_job(client)
+    response = patch_position(client, job.id, 1, headers={"Sec-Fetch-Site": "cross-site"})
+    assert response.status_code == 403
+    assert jobs.get_job(client.app.state.db, job.id).queue_position == 1
+
+
+def test_moving_a_queued_magnet_to_the_front_uses_top_priority(client, fake):
+    add_magnet_job(client)
+    second = add_magnet_job(client, HASH2, magnet=f"magnet:?xt=urn:btih:{HASH2}")
+    fake.torrents = [
+        {"hash": HASH, "name": "a", "state": "queuedDL", "progress": 0.0},
+        {"hash": HASH2, "name": "b", "state": "queuedDL", "progress": 0.0},
+    ]
+
+    assert patch_position(client, second.id, 1).status_code == 200
+
+    (call,) = fake.calls("torrents/topPrio")
+    assert call.form["hashes"] == [HASH2]
+
+
+def test_moving_a_queued_magnet_to_the_end_uses_bottom_priority(client, fake):
+    first = add_magnet_job(client)
+    add_magnet_job(client, HASH2, magnet=f"magnet:?xt=urn:btih:{HASH2}")
+    fake.torrents = [
+        {"hash": HASH, "name": "a", "state": "queuedDL", "progress": 0.0},
+        {"hash": HASH2, "name": "b", "state": "queuedDL", "progress": 0.0},
+    ]
+
+    assert patch_position(client, first.id, 2).status_code == 200
+
+    (call,) = fake.calls("torrents/bottomPrio")
+    assert call.form["hashes"] == [HASH]
+
+
+def test_moving_one_place_uses_increase_or_decrease_priority(client, fake):
+    first = add_magnet_job(client)
+    add_magnet_job(client, HASH2, magnet=f"magnet:?xt=urn:btih:{HASH2}")
+    third = add_magnet_job(client, "3" * 40, magnet=f"magnet:?xt=urn:btih:{'3' * 40}")
+    fake.torrents = [
+        {"hash": HASH, "name": "a", "state": "queuedDL", "progress": 0.0},
+        {"hash": HASH2, "name": "b", "state": "queuedDL", "progress": 0.0},
+        {"hash": "3" * 40, "name": "c", "state": "queuedDL", "progress": 0.0},
+    ]
+
+    assert patch_position(client, first.id, 2).status_code == 200
+    (down,) = fake.calls("torrents/decreasePrio")
+    assert down.form["hashes"] == [HASH]
+    assert patch_position(client, third.id, 2).status_code == 200
+    (up,) = fake.calls("torrents/increasePrio")
+    assert up.form["hashes"] == ["3" * 40]
+
+
+def test_a_finished_torrent_is_not_moved_in_qbittorrent(client, fake):
+    first = add_magnet_job(client)
+    add_magnet_job(client, HASH2, magnet=f"magnet:?xt=urn:btih:{HASH2}")
+    fake.torrents = [
+        {"hash": HASH, "name": "a", "state": "uploading", "progress": 1.0},
+        {"hash": HASH2, "name": "b", "state": "queuedDL", "progress": 0.0},
+    ]
+
+    assert patch_position(client, first.id, 2).status_code == 200
+
+    assert fake.calls("torrents/bottomPrio") == []
+
+
+def test_the_queue_move_succeeds_when_qbittorrent_is_down(client, fake):
+    add_magnet_job(client)
+    second = add_magnet_job(client, HASH2, magnet=f"magnet:?xt=urn:btih:{HASH2}")
+    fake.stop()
+
+    response = patch_position(client, second.id, 1)
+
+    assert response.status_code == 200
+    assert response.json()["queue_position"] == 1
+
+
 def test_migrated_old_rows_have_no_source_and_the_magnet_endpoint_stores_it(client):
     response = client.post("/api/magnet", json={"magnet": MAGNET, "metadata": MOVIE})
     assert response.status_code == 201

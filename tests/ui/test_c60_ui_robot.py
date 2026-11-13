@@ -216,6 +216,10 @@ def base_url(tmp_path_factory: pytest.TempPathFactory):
     job_store.submit_magnet_job(
         db, "c" * 40, json.dumps({"type": "movies", "title": "Switchable Magnet", "year": 2001})
     )
+    # A second waiting download: the dashboard test moves the queue with the keyboard (#85 B).
+    job_store.submit_magnet_job(
+        db, "d" * 40, json.dumps({"type": "movies", "title": "Queue Magnet", "year": 2002})
+    )
     qbit.torrents.append(
         {
             "hash": "b" * 40,
@@ -235,6 +239,17 @@ def base_url(tmp_path_factory: pytest.TempPathFactory):
             "progress": 0.4,
             "size": 1000,
             "amount_left": 600,
+            "save_path": str(root / "downloads"),
+        }
+    )
+    qbit.torrents.append(
+        {
+            "hash": "d" * 40,
+            "name": "Queue Magnet",
+            "state": "queuedDL",
+            "progress": 0.0,
+            "size": 1000,
+            "amount_left": 1000,
             "save_path": str(root / "downloads"),
         }
     )

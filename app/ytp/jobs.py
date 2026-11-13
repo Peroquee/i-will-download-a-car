@@ -35,6 +35,7 @@ class Job:
     progress_at: str | None = None  # ... and when that last changed
     priority: int = 0  # 1 = high priority (#51); 0 = a normal download
     note: str | None = None  # a short line about a finished job (#69), e.g. skipped files
+    queue_position: int | None = None  # place in the waiting queue (#85); NULL = unordered
 
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> Job:
@@ -51,6 +52,7 @@ class Job:
             progress_at=row["progress_at"],
             priority=row["priority"],
             note=row["note"],
+            queue_position=row["queue_position"],
         )
 
 
@@ -95,8 +97,9 @@ def submit_job(
     stored_priority = 1 if priority else 0
     with db.transaction() as conn:
         cursor = conn.execute(
-            "INSERT INTO jobs (type, external_id, metadata, source, priority) "
-            "VALUES (?, ?, ?, ?, ?) "
+            "INSERT INTO jobs (type, external_id, metadata, source, priority, queue_position) "
+            "VALUES (?, ?, ?, ?, ?, "
+            " (SELECT COALESCE(MAX(queue_position), 0) + 1 FROM jobs WHERE status = 'queued')) "
             "ON CONFLICT (type, external_id) DO NOTHING",
             (job_type, external_id, metadata_json, source, stored_priority),
         )
@@ -107,7 +110,9 @@ def submit_job(
         if outcome == "duplicate" and row["status"] == "failed" and retry_failed:
             conn.execute(
                 "UPDATE jobs SET status = 'queued', error = NULL, note = NULL, metadata = ?, "
-                "source = COALESCE(?, source), progress_bytes = NULL, progress_at = NULL "
+                "source = COALESCE(?, source), progress_bytes = NULL, progress_at = NULL, "
+                "queue_position = (SELECT COALESCE(MAX(queue_position), 0) + 1 "
+                "                  FROM jobs WHERE status = 'queued') "
                 "WHERE id = ?",
                 (metadata_json, source, row["id"]),
             )
@@ -131,7 +136,8 @@ def submit_magnet_job(
 def claim_next_queued(db: Database, job_type: str) -> Job | None:
     """Take the highest-priority `queued` job of a type and mark it `downloading`.
 
-    High priority wins first, then the oldest (#51). While a high-priority job of ANY type is
+    High priority wins first, then the manual queue order (#85), then the oldest. While a
+    high-priority job of ANY type is
     really downloading, a normal YouTube/podcast job is not claimed at all: it waits in
     `queued` until the high-priority download is done. A high-priority job is always claimable.
     A high-priority MAGNET only counts while its torrent is transferring (#70): a paused,
@@ -146,7 +152,7 @@ def claim_next_queued(db: Database, job_type: str) -> Job | None:
             "AND (priority > 0 OR NOT EXISTS ("
             " SELECT 1 FROM jobs hi WHERE hi.status = 'downloading' AND hi.priority > 0 "
             " AND (hi.type <> 'magnet' OR ?))) "
-            "ORDER BY priority DESC, id LIMIT 1",
+            "ORDER BY priority DESC, queue_position IS NULL, queue_position, id LIMIT 1",
             (job_type, holds),
         ).fetchone()
         if row is None:
@@ -155,6 +161,82 @@ def claim_next_queued(db: Database, job_type: str) -> Job | None:
         return Job.from_row(
             conn.execute("SELECT * FROM jobs WHERE id = ?", (row["id"],)).fetchone()
         )
+
+
+def queue_order(db: Database, owner_id: int | None = None) -> list[Job]:
+    """The queued jobs in claim order: priority, then manual position, then age (#85).
+
+    With `owner_id`, only the jobs that account owns (a non-admin sees and moves only their
+    own queue). Positions are global; this is the list the dashboard shows for that account.
+    """
+    join, params = _visible(owner_id)
+    rows = db.query(
+        f"SELECT jobs.* FROM jobs{join} WHERE jobs.status = 'queued' "
+        "ORDER BY jobs.priority DESC, jobs.queue_position IS NULL, jobs.queue_position, jobs.id",
+        params,
+    )
+    return [Job.from_row(row) for row in rows]
+
+
+def queue_ranks(db: Database, owner_id: int | None = None) -> dict[int, int]:
+    """The 1-based place of every queued job in the account's queue (#85)."""
+    return {job.id: rank for rank, job in enumerate(queue_order(db, owner_id), start=1)}
+
+
+def queue_length(db: Database, owner_id: int | None = None) -> int:
+    """How many jobs are waiting in the account's queue (#85)."""
+    join, params = _visible(owner_id)
+    rows = db.query(f"SELECT COUNT(*) AS n FROM jobs{join} WHERE jobs.status = 'queued'", params)
+    return rows[0]["n"]
+
+
+def move_in_queue(
+    db: Database, job_id: int, position: int, owner_id: int | None = None
+) -> Job | None:
+    """Move a queued job to the 1-based `position` of the account's queue (#85).
+
+    Positions are global, but a non-admin only sees their own queued jobs: that list is
+    reordered inside the global queue, and the other accounts' jobs keep their slots (and their
+    order among each other). Every queued row is renumbered 1..N in one transaction, so
+    `claim_next_queued`, the dashboard and the stored positions agree.
+
+    Returns the updated job, or None when the job is not queued (any more), is not visible to
+    the account, or `position` is outside the list.
+    """
+    with db.transaction() as conn:
+        join, params = _visible(owner_id)
+        visible = [
+            row["id"]
+            for row in conn.execute(
+                f"SELECT jobs.id FROM jobs{join} WHERE jobs.status = 'queued' "
+                "ORDER BY jobs.priority DESC, jobs.queue_position IS NULL, "
+                "jobs.queue_position, jobs.id",
+                params,
+            )
+        ]
+        if job_id not in visible or not 1 <= position <= len(visible):
+            return None
+        reordered = [queued_id for queued_id in visible if queued_id != job_id]
+        reordered.insert(position - 1, job_id)
+        ordered = [
+            row["id"]
+            for row in conn.execute(
+                "SELECT id FROM jobs WHERE status = 'queued' "
+                "ORDER BY priority DESC, queue_position IS NULL, queue_position, id"
+            )
+        ]
+        if owner_id is not None:
+            slots = [index for index, queued_id in enumerate(ordered) if queued_id in visible]
+            for slot, moved_id in zip(slots, reordered, strict=True):
+                ordered[slot] = moved_id
+        else:
+            ordered = reordered
+        conn.executemany(
+            "UPDATE jobs SET queue_position = ? WHERE id = ?",
+            [(rank, queued_id) for rank, queued_id in enumerate(ordered, start=1)],
+        )
+        row = conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        return Job.from_row(row)
 
 
 def requeue_interrupted(db: Database, job_type: str) -> int:
@@ -238,11 +320,17 @@ def _visible(owner_id: int | None) -> tuple[str, tuple[int, ...]]:
 
 
 def active_jobs(db: Database, owner_id: int | None = None) -> list[Job]:
-    """Everything running or waiting, of every type, oldest first (the dashboard)."""
+    """Everything running or waiting, of every type (the dashboard).
+
+    Running and organizing jobs come first, then the waiting ones in queue order (#85), so the
+    dashboard's drag target and the claim order are the same list.
+    """
     join, params = _visible(owner_id)
     rows = db.query(
         f"SELECT jobs.* FROM jobs{join} "
-        "WHERE jobs.status IN ('queued', 'downloading', 'organizing') ORDER BY jobs.id",
+        "WHERE jobs.status IN ('queued', 'downloading', 'organizing') "
+        "ORDER BY CASE jobs.status WHEN 'downloading' THEN 0 WHEN 'organizing' THEN 1 ELSE 2 END, "
+        "jobs.priority DESC, jobs.queue_position IS NULL, jobs.queue_position, jobs.id",
         params,
     )
     return [Job.from_row(row) for row in rows]

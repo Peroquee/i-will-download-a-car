@@ -171,6 +171,10 @@ button.priority-toggle[aria-pressed="true"] {
   border-color: var(--gold);
   color: var(--gold);
 }
+/* The queue handle starts a pointer drag (touch included); the arrow keys move one place (#85). */
+button.queue-handle { min-height: 44px; min-width: 44px; cursor: grab; touch-action: none; }
+.queue-dragging { opacity: 0.55; }
+.queue-drop-target { outline: 2px dashed var(--gold); outline-offset: 2px; }
 /* On a computer the buttons are compact like GitLab's (#50); the rules above stay for phones,
    where the large touch targets are wanted. */
 @media (min-width: 521px) {

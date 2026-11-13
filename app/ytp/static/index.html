@@ -389,6 +389,8 @@
       <div id="dash-jobs-view" class="dash-view" data-dash-view="jobs" hidden>
         <section class="jobs" aria-labelledby="dash-active-title">
           <h2 id="dash-active-title" class="jobs-title" data-i18n="dash.active"></h2>
+          <p class="note" data-i18n="jobs.queue_hint"></p>
+          <p id="queue-announcer" class="note" role="status" aria-live="polite"></p>
           <ul id="dash-active-list" class="job-list"></ul>
           <p id="dash-active-empty" class="note" data-i18n="dash.active_empty" hidden></p>
         </section>
@@ -848,6 +850,11 @@
     "jobs.progress": "{n} %",
     "jobs.priority": "Hohe Priorität",
     "jobs.priority_failed": "Priorität konnte nicht geändert werden.",
+    "jobs.queue_position": "Platz {n}",
+    "jobs.queue_handle": "{label} verschieben",
+    "jobs.queue_hint": "Wartende Downloads: ziehen oder mit den Pfeiltasten am Griff verschieben.",
+    "jobs.queue_moved": "Jetzt auf Platz {n} von {total}.",
+    "jobs.queue_failed": "Die Reihenfolge konnte nicht geändert werden.",
     "time.now": "gerade eben",
     "time.minutes": "vor {n} Min.",
     "time.hours": "vor {n} Std.",
@@ -1413,6 +1420,11 @@
     "jobs.progress": "{n}%",
     "jobs.priority": "High priority",
     "jobs.priority_failed": "Could not change the priority.",
+    "jobs.queue_position": "Position {n}",
+    "jobs.queue_handle": "Move {label}",
+    "jobs.queue_hint": "Waiting downloads: drag, or use the arrow keys on the handle.",
+    "jobs.queue_moved": "Now at position {n} of {total}.",
+    "jobs.queue_failed": "Could not change the order.",
     "time.now": "just now",
     "time.minutes": "{n} min ago",
     "time.hours": "{n} h ago",
