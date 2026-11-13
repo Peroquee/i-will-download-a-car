@@ -177,6 +177,10 @@ services:
       # unset = default, set EMPTY = check off.
       INTERNET_CHECK_HOST: ${INTERNET_CHECK_HOST-www.youtube.com}
       INTERNET_CHECK_PORT: ${INTERNET_CHECK_PORT:-443}
+      # The search page (#86): which built-in sources are on at start (empty = the defaults) and
+      # the size cap of a direct download in GB.
+      SEARCH_SOURCES: ${SEARCH_SOURCES:-}
+      SEARCH_DIRECT_MAX_GB: ${SEARCH_DIRECT_MAX_GB:-90}
     volumes:
       # The app's database folder (#9). The app runs as PUID:PGID and cannot create or chown it,
       # and Docker would create a MISSING source as root:root, which the app can then not write.

@@ -27,6 +27,8 @@
       "QBIT_PASSWORD": "",
       "QBIT_URL": "http://gluetun:8080",
       "QBIT_USER": "admin",
+      "SEARCH_DIRECT_MAX_GB": "90",
+      "SEARCH_SOURCES": "",
       "SUBSCRIPTION_POLL_MINUTES": "60",
       "TZ": "Europe/Berlin",
       "UMASK": "002",
