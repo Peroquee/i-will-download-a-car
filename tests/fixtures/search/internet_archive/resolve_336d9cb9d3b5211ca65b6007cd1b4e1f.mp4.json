@@ -1,0 +1,103 @@
+{
+  "alternate_locations": {
+    "servers": [
+      {
+        "dir": "/0/items/336d9cb9d3b5211ca65b6007cd1b4e1f.mp4",
+        "server": "dn720404.ca.archive.org"
+      }
+    ],
+    "workable": [
+      {
+        "dir": "/0/items/336d9cb9d3b5211ca65b6007cd1b4e1f.mp4",
+        "server": "dn720404.ca.archive.org"
+      }
+    ]
+  },
+  "created": 1794608461,
+  "d1": "dn801204.us.archive.org",
+  "dir": "/0/items/336d9cb9d3b5211ca65b6007cd1b4e1f.mp4",
+  "files": [
+    {
+      "crc32": "623239ca",
+      "format": "MPEG4",
+      "height": "720",
+      "length": "19.88",
+      "md5": "d668d261bdd30f7c49abdf28c0548b55",
+      "mtime": "1650390748",
+      "name": "336d9cb9d3b5211ca65b6007cd1b4e1f.mp4",
+      "sha1": "8dbb29a1e94f660cfb7a2af84e83f7685789e254",
+      "size": "4309126",
+      "source": "original",
+      "width": "1280"
+    },
+    {
+      "btih": "fdee097003cf8451740f1d09820e957571928be1",
+      "crc32": "aa8c1d4a",
+      "format": "Archive BitTorrent",
+      "md5": "85966d37b01b131f3ec90f692e63f1ed",
+      "mtime": "1650746631",
+      "name": "336d9cb9d3b5211ca65b6007cd1b4e1f.mp4_archive.torrent",
+      "sha1": "efdf46bcb00dbcadf314975f50e3b7b80c6528ca",
+      "size": "2018",
+      "source": "metadata"
+    },
+    {
+      "format": "Metadata",
+      "md5": "8b44253c724c2ce9037811e6194c324b",
+      "name": "336d9cb9d3b5211ca65b6007cd1b4e1f.mp4_files.xml",
+      "source": "original",
+      "summation": "md5"
+    },
+    {
+      "crc32": "12d18c9c",
+      "format": "Metadata",
+      "md5": "fefc868282aa45241faf4fa507ce3afa",
+      "mtime": "1650390819",
+      "name": "336d9cb9d3b5211ca65b6007cd1b4e1f.mp4_meta.sqlite",
+      "sha1": "8e24032ba94023b1b0aded136208033e752c8a77",
+      "size": "20480",
+      "source": "original"
+    },
+    {
+      "crc32": "f791a672",
+      "format": "Metadata",
+      "md5": "c2366a903adce10191ef23dd91117bbb",
+      "mtime": "1650746630",
+      "name": "336d9cb9d3b5211ca65b6007cd1b4e1f.mp4_meta.xml",
+      "sha1": "ce6b2de38a46775b425407385f734d58031ff896",
+      "size": "576",
+      "source": "original"
+    }
+  ],
+  "files_count": 5,
+  "item_last_updated": 1650746631,
+  "item_size": 4332200,
+  "metadata": {
+    "addeddate": "2022-04-19 17:53:28",
+    "collection": "low_metadata",
+    "curation": "[curator]validator@archive.org[/curator][date]20220419175416[/date][comment]checked for malware[/comment]",
+    "identifier": "336d9cb9d3b5211ca65b6007cd1b4e1f.mp4",
+    "mediatype": "movies",
+    "publicdate": "2022-04-19 17:53:28",
+    "scanner": "Internet Archive Python library 3.0.0",
+    "title": "336d9cb9d3b5211ca65b6007cd1b4e1f.mp4",
+    "uploader": "nuspojasto@vusra.com"
+  },
+  "server": "dn801204.us.archive.org",
+  "simplelists": {
+    "solo_manifest": {
+      "solo_manifest_dn801204": {
+        "sys_changed_by": {
+          "source": "task",
+          "task_id": "5444798889"
+        },
+        "sys_last_changed": "2026-06-16 23:58:57.166394"
+      }
+    }
+  },
+  "solo": true,
+  "uniq": 1151597553,
+  "workable_servers": [
+    "dn801204.us.archive.org"
+  ]
+}

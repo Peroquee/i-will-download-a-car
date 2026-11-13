@@ -16,7 +16,7 @@ from ytp.search.service import SearchService
 
 
 def install(client, *adapters: FakeAdapter, timeout: float = 5.0) -> SearchService:
-    """Replace the app's (empty-registry) service with one over these fake adapters."""
+    """Replace the app's real-registry service with one over these fake adapters."""
     app = client.app
     service = SearchService(
         fake_registry(*adapters),
@@ -73,7 +73,16 @@ def test_the_sources_list_has_what_the_page_needs_and_nothing_internal(client):
     assert "legal_basis" not in answer.text
 
 
-def test_the_real_app_starts_with_the_registry_and_an_empty_one_lists_nothing(client):
+def test_the_real_app_starts_with_its_registered_sources(client):
+    sources = client.get("/api/search/sources").json()["sources"]
+    by_name = {source["name"]: source for source in sources}
+    assert "internet_archive" in by_name
+    assert by_name["internet_archive"]["homepage"] == "https://archive.org"
+    assert by_name["internet_archive"]["allowed_hosts"] == ["archive.org"]
+    assert by_name["internet_archive"]["kinds"] == ["torrent", "direct"]
+
+    # A registry with nothing in it lists no source and refuses a search (503).
+    install(client)
     assert client.get("/api/search/sources").json() == {"sources": []}
     answer = client.post("/api/search", json={"query": "anything"})
     assert answer.status_code == 503
