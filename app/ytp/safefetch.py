@@ -398,11 +398,15 @@ _GENERIC_BINARY = {"application/octet-stream", "binary/octet-stream", "applicati
 _MEDIA_EXTRA = {"application/ogg"}
 _IMAGE_OK = {"image/jpeg", "image/jpg", "image/png"}
 _TORRENT_OK = {"application/x-bittorrent"}
+_JSON_OK = {"application/json", "text/json", "text/plain"}
+# A JSON API may label its answer application/ld+json, application/problem+json, ...; every
+# `+json` suffix is accepted. The body is parsed as JSON by the caller, so a wrong label is
+# caught there (#92-#94).
 
 
 def content_type_ok(kind: str, content_type: str) -> bool:
-    """Is this Content-Type plausible for a feed, a media file, an image or a .torrent file?
-    Empty = unknown = ok (the first bytes are looked at as well)."""
+    """Is this Content-Type plausible for a feed, a media file, an image, a .torrent file or a
+    JSON API answer? Empty = unknown = ok (the first bytes are looked at as well)."""
     main = content_type.split(";", 1)[0].strip().lower()
     if not main:
         return True
@@ -416,6 +420,8 @@ def content_type_ok(kind: str, content_type: str) -> bool:
         return main in _IMAGE_OK or main in _GENERIC_BINARY
     if kind == "torrent":  # a .torrent file from a search source (#90)
         return main in _TORRENT_OK or main in _GENERIC_BINARY
+    if kind == "json":  # a search source's API (#92-#94)
+        return main in _JSON_OK or main.endswith("+json") or main in _GENERIC_BINARY
     return False
 
 
@@ -491,18 +497,29 @@ class SafeFetcher:
     # -- one request, following redirects --------------------------------------------------
 
     def _request(
-        self, target: Target, ip: str
+        self,
+        target: Target,
+        ip: str,
+        *,
+        method: str = "GET",
+        body: bytes | None = None,
+        content_type: str | None = None,
+        user_agent: str | None = None,
     ) -> tuple[http.client.HTTPConnection, http.client.HTTPResponse, socket.socket]:
         sock = self._dial(target, ip)
         conn = http.client.HTTPConnection(target.host, target.port, timeout=READ_TIMEOUT)
         conn.sock = sock  # already connected (and TLS-wrapped for https) to the checked address
         headers = {
             "Host": target.host_header,
-            "User-Agent": f"youtube-premium/{__version__} (podcast fetcher)",
+            "User-Agent": user_agent or f"youtube-premium/{__version__} (podcast fetcher)",
             "Accept": "*/*",
             "Accept-Encoding": "identity",
             "Connection": "close",
         }
+        if content_type:
+            headers["Content-Type"] = content_type
+        if body is not None:
+            headers["Content-Length"] = str(len(body))
         # Plain http through a proxy is an absolute-URI request, to the IP: the proxy never
         # looks the name up. (https goes through a CONNECT tunnel to the IP, see make_dialer.)
         if self.proxy and target.scheme == "http":
@@ -517,7 +534,7 @@ class SafeFetcher:
         timer.daemon = True
         timer.start()
         try:
-            conn.request("GET", request_target, headers=headers)
+            conn.request(method, request_target, body=body, headers=headers)
             return conn, conn.getresponse(), sock
         except BaseException:
             conn.close()
@@ -525,10 +542,25 @@ class SafeFetcher:
         finally:
             timer.cancel()
 
-    def _open(self, url: str, kind: str, *, require_https: bool = False):
+    def _open(
+        self,
+        url: str,
+        kind: str,
+        *,
+        require_https: bool = False,
+        method: str = "GET",
+        body: bytes | None = None,
+        content_type: str | None = None,
+        user_agent: str | None = None,
+    ):
         """Follow redirects (each hop fully checked); returns (conn, response, final Target,
         content type, the connected socket). `require_https` refuses a downgrade on any hop
-        (used by the search downloads, whose gate allows https only, #91 review)."""
+        (used by the search downloads, whose gate allows https only, #91 review).
+
+        `method`/`body`/`content_type` are for JSON APIs (#92-#94). A redirect of a non-GET
+        request is refused: repeating a POST silently at a new address would hide where the
+        request really goes.
+        """
         target = check_url(url)
         if require_https and target.scheme != "https":
             raise FetchError("blocked", "the address is not https")
@@ -538,7 +570,14 @@ class SafeFetcher:
             last_error: Exception | None = None
             for ip in addresses[:MAX_ADDRESSES_TRIED]:
                 try:
-                    conn, response, sock = self._request(target, ip)
+                    conn, response, sock = self._request(
+                        target,
+                        ip,
+                        method=method,
+                        body=body,
+                        content_type=content_type,
+                        user_agent=user_agent,
+                    )
                     break
                 except (OSError, http.client.HTTPException, ssl.SSLError) as error:
                     last_error = error
@@ -558,6 +597,8 @@ class SafeFetcher:
             if status in {301, 302, 303, 307, 308}:
                 location = response.getheader("Location") or ""
                 conn.close()
+                if method != "GET":
+                    raise FetchError("bad_response", "the API redirected the request")
                 if not location:
                     raise FetchError("bad_response", "a redirect without a destination")
                 target = check_url(urljoin(target.url, location))
@@ -603,10 +644,23 @@ class SafeFetcher:
         max_bytes: int,
         deadline_seconds: float = SMALL_DEADLINE,
         require_https: bool = False,
+        method: str = "GET",
+        body: bytes | None = None,
+        content_type: str | None = None,
+        user_agent: str | None = None,
     ) -> Fetched:
-        """A small answer (feed, cover) in memory, within `deadline_seconds` altogether."""
-        conn, response, target, content_type, sock = self._open(
-            url, kind, require_https=require_https
+        """A small answer (feed, cover, JSON) in memory, within `deadline_seconds` altogether.
+
+        `method`/`body`/`content_type` allow the safe POST that a JSON API like MediathekView
+        needs; `user_agent` is the source's honest identification (#92-#94)."""
+        conn, response, target, response_type, sock = self._open(
+            url,
+            kind,
+            require_https=require_https,
+            method=method,
+            body=body,
+            content_type=content_type,
+            user_agent=user_agent,
         )
         started = self._clock()
         chunks: list[bytes] = []
@@ -636,7 +690,7 @@ class SafeFetcher:
                     raise too_slow
         finally:
             conn.close()
-        return Fetched(target.url, content_type, b"".join(chunks), size)
+        return Fetched(target.url, response_type, b"".join(chunks), size)
 
     def download(
         self,
@@ -648,10 +702,11 @@ class SafeFetcher:
         deadline_seconds: float = 3600.0,
         progress: Callable[[int, int | None], None] | None = None,
         require_https: bool = False,
+        user_agent: str | None = None,
     ) -> Fetched:
         """Stream a big answer into `destination` (which must not exist yet)."""
         conn, response, target, content_type, sock = self._open(
-            url, kind, require_https=require_https
+            url, kind, require_https=require_https, user_agent=user_agent
         )
         started = self._clock()
         too_slow = FetchError("network", "the download took too long and was stopped")

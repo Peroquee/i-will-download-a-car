@@ -255,6 +255,13 @@ def test_ipv4_is_tried_before_ipv6():
         ("image", "image/png", True),
         ("image", "image/svg+xml", False),
         ("image", "text/html", False),
+        ("json", "application/json; charset=utf-8", True),
+        ("json", "application/ld+json", True),
+        ("json", "application/problem+json", True),
+        ("json", "text/plain", True),  # MediathekView labels its JSON answer text/plain
+        ("json", "application/octet-stream", True),
+        ("json", "text/html", False),
+        ("json", "video/mp4", False),
         ("unknown-kind", "audio/mpeg", False),
     ],
 )
@@ -279,15 +286,18 @@ class Server:
         self.routes: dict[str, tuple[int, dict[str, str], bytes]] = {}
         self.seen: list[str] = []
         self.request_headers: list[dict[str, str]] = []
+        self.request_methods: list[str] = []
+        self.request_bodies: list[bytes] = []
         self.chunked: set[str] = set()
         outer = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
 
-            def do_GET(self):
+            def _serve(self, method: str) -> None:
                 outer.seen.append(f"{self.headers.get('Host')} {self.path}")
                 outer.request_headers.append(dict(self.headers))
+                outer.request_methods.append(method)
                 status, headers, body = outer.routes.get(self.path, (404, {}, b"no"))
                 self.send_response(status)
                 for key, value in headers.items():
@@ -303,6 +313,14 @@ class Server:
                     self.send_header("Content-Length", str(len(body)))
                     self.end_headers()
                     self.wfile.write(body)
+
+            def do_GET(self):
+                self._serve("GET")
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length") or 0)
+                outer.request_bodies.append(self.rfile.read(length))
+                self._serve("POST")
 
             def log_message(self, *args):
                 pass
@@ -368,6 +386,54 @@ def test_a_feed_is_fetched_from_the_checked_address(world, server):
     # connected to the IP that was checked, not to a name; the real name is only the Host header
     assert world.dialled == [("podcast.example", PUBLIC, 443)]
     assert server.seen == ["podcast.example /feed.xml"]
+
+
+def test_a_json_api_answer_and_the_sources_user_agent(world, server):
+    server.routes["/api"] = (200, {"Content-Type": "application/json; charset=utf-8"}, b'{"ok":1}')
+    got = world.fetcher().fetch_bytes(
+        "https://podcast.example/api",
+        kind="json",
+        max_bytes=1000,
+        user_agent="youtube-premium/test (search source)",
+    )
+    assert got.body == b'{"ok":1}'
+    assert server.request_methods == ["GET"]
+    assert server.request_headers[-1]["User-Agent"] == "youtube-premium/test (search source)"
+
+
+def test_a_json_api_post_carries_its_body_and_the_documented_content_type(world, server):
+    server.routes["/api"] = (200, {"Content-Type": "application/json"}, b'{"ok":1}')
+    got = world.fetcher().fetch_bytes(
+        "https://podcast.example/api",
+        kind="json",
+        max_bytes=1000,
+        method="POST",
+        body=b'{"queries":[]}',
+        content_type="text/plain",
+        user_agent="youtube-premium/test (search source)",
+    )
+    assert got.body == b'{"ok":1}'
+    assert server.request_methods == ["POST"]
+    assert server.request_bodies == [b'{"queries":[]}']
+    assert server.request_headers[-1]["Content-Type"] == "text/plain"
+    assert server.request_headers[-1]["Content-Length"] == str(len(b'{"queries":[]}'))
+
+
+def test_a_redirected_post_is_refused_instead_of_sent_somewhere_else(world, server):
+    server.routes["/api"] = (307, {"Location": "/other"}, b"")
+    server.routes["/other"] = (200, {"Content-Type": "application/json"}, b'{"ok":1}')
+    with pytest.raises(FetchError) as error:
+        world.fetcher().fetch_bytes(
+            "https://podcast.example/api",
+            kind="json",
+            max_bytes=1000,
+            method="POST",
+            body=b"{}",
+            content_type="text/plain",
+        )
+    assert error.value.kind == "bad_response"
+    assert "redirected" in error.value.message
+    assert server.seen == ["podcast.example /api"]
 
 
 @pytest.mark.security
