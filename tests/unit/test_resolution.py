@@ -45,6 +45,7 @@ def test_the_migration_gives_existing_accounts_the_right_and_adds_the_columns(tm
         "0018_indexes_and_constraints.sql",
         "0019_smart_checks.sql",
         "0020_job_queue_position.sql",
+        "0021_direct_jobs.sql",
     ]
     row = conn.execute(
         "SELECT default_max_height, can_set_resolution FROM accounts WHERE username = 'old'"

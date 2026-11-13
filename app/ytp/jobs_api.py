@@ -49,6 +49,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 from . import accounts, jobs
 from .apiutil import hand_to_qbittorrent, problem, visible_to
 from .clients.qbittorrent import QbitClient, QbitError, Torrent
+from .direct_jobs import JOB_TYPE as DIRECT_JOB_TYPE
 from .jobs import Job
 from .podcast_jobs import JOB_TYPE as PODCAST_JOB_TYPE
 from .youtube_jobs import JOB_TYPE as YOUTUBE_JOB_TYPE
@@ -56,6 +57,9 @@ from .youtube_jobs import JOB_TYPE as YOUTUBE_JOB_TYPE
 logger = logging.getLogger(__name__)
 
 STATUSES = ("queued", "downloading", "organizing", "done", "failed")
+# The jobs the app downloads itself (a worker thread reports their progress); the rest are
+# torrents, whose progress comes from qBittorrent.
+OWN_WORK = (YOUTUBE_JOB_TYPE, PODCAST_JOB_TYPE, DIRECT_JOB_TYPE)
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 200
 PROGRESS_CACHE_SECONDS = 3.0
@@ -110,6 +114,8 @@ def job_label(job: Job) -> str:
         label = f"{text('channel')} - {text('title')}"
     elif kind == "podcast":
         label = f"{text('podcast')} - {text('title')}"
+    elif kind == "direct":
+        label = f"Direct - {text('title')}"
     else:
         label = ""
     label = label.strip(" -")
@@ -178,8 +184,8 @@ def job_progress(job: Job, torrents: dict[str, int], youtube: dict[int, int]) ->
         return 100
     if job.status != "downloading":
         return None
-    if job.type in (YOUTUBE_JOB_TYPE, PODCAST_JOB_TYPE):
-        return youtube.get(job.id)  # the workers' progress, by job id (one dict for both)
+    if job.type in OWN_WORK:
+        return youtube.get(job.id)  # the workers' progress, by job id (one dict for all)
     return torrents.get(job.external_id.lower())
 
 
@@ -230,14 +236,13 @@ async def list_jobs(request: Request, limit: int = DEFAULT_LIMIT, status: str | 
     hidden = await asyncio.to_thread(jobs.dismissed_ids, db, viewer, [j.id for j in rows])
     ranks = await asyncio.to_thread(jobs.queue_ranks, db, owner)
     torrents: dict[str, int] = {}
-    own_work = (YOUTUBE_JOB_TYPE, PODCAST_JOB_TYPE)
-    if any(j.status == "downloading" and j.type not in own_work for j in rows):
+    if any(j.status == "downloading" and j.type not in OWN_WORK for j in rows):
         torrents = await asyncio.to_thread(request.app.state.torrent_progress.get)
     worker = request.app.state.youtube_worker
     youtube = dict(worker.progress) if worker is not None else {}
-    podcast_worker = request.app.state.podcast_worker
-    if podcast_worker is not None:
-        youtube.update(podcast_worker.progress)
+    for other in (request.app.state.podcast_worker, request.app.state.direct_worker):
+        if other is not None:
+            youtube.update(other.progress)
     return {
         "jobs": [summarize(j, torrents, youtube, j.id in hidden, ranks.get(j.id)) for j in rows],
         "counts": counts,
@@ -262,6 +267,7 @@ async def retry_job(job_id: int, request: Request):
     download_workers = {
         YOUTUBE_JOB_TYPE: request.app.state.youtube_worker,
         PODCAST_JOB_TYPE: request.app.state.podcast_worker,
+        DIRECT_JOB_TYPE: request.app.state.direct_worker,
     }
     if job.type in download_workers:
         worker = download_workers[job.type]
@@ -366,6 +372,7 @@ async def set_job_priority(job_id: int, body: PriorityRequest, request: Request)
         worker = {
             YOUTUBE_JOB_TYPE: request.app.state.youtube_worker,
             PODCAST_JOB_TYPE: request.app.state.podcast_worker,
+            DIRECT_JOB_TYPE: request.app.state.direct_worker,
         }.get(updated.type)
         if worker is not None:
             worker.wake()
@@ -404,6 +411,7 @@ async def set_job_position(job_id: int, body: PositionRequest, request: Request)
     worker = {
         YOUTUBE_JOB_TYPE: request.app.state.youtube_worker,
         PODCAST_JOB_TYPE: request.app.state.podcast_worker,
+        DIRECT_JOB_TYPE: request.app.state.direct_worker,
     }.get(moved.type)
     if worker is not None:
         worker.wake()

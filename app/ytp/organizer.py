@@ -277,14 +277,16 @@ def plan_movie_package(root: Path, library: Path) -> Plan:
     return plan
 
 
-def plan_movie(meta: MovieMetadata, root: Path, library: Path) -> Plan:
+def plan_movie(
+    meta: MovieMetadata, root: Path, library: Path, *, ignore_sample: bool = False
+) -> Plan:
     name = f"{meta.title} ({meta.year})"
     folder = library / name
     plan = Plan()
     videos = [
         p
         for p in _walk_files(root)
-        if p.suffix.lower() in VIDEO_EXTENSIONS and not _is_sample(p, root)
+        if p.suffix.lower() in VIDEO_EXTENSIONS and (ignore_sample or not _is_sample(p, root))
     ]
     if not videos:
         raise OrganizeError("no video file found in the torrent")
@@ -295,7 +297,9 @@ def plan_movie(meta: MovieMetadata, root: Path, library: Path) -> Plan:
     plan.links.append(Link(main, folder / f"{name}{main.suffix.lower()}"))
     stem = main.stem.casefold()
     for path in _walk_files(root):
-        if path.suffix.lower() not in SUBTITLE_EXTENSIONS or _is_sample(path, root):
+        if path.suffix.lower() not in SUBTITLE_EXTENSIONS or (
+            not ignore_sample and _is_sample(path, root)
+        ):
             continue
         # "Movie.2008.de.srt" next to "Movie.2008.mkv": keep ".de.srt" after the new name.
         if path.stem.casefold().startswith(stem) and len(path.stem) > len(stem):
@@ -343,13 +347,15 @@ def _episode_label(season: int, episodes: list[int]) -> str:
     return label
 
 
-def plan_series(meta: SeriesMetadata, root: Path, library: Path) -> Plan:
+def plan_series(
+    meta: SeriesMetadata, root: Path, library: Path, *, ignore_sample: bool = False
+) -> Plan:
     plan = Plan()
     show = library / meta.title
     videos = [
         p
         for p in _walk_files(root)
-        if p.suffix.lower() in VIDEO_EXTENSIONS and not _is_sample(p, root)
+        if p.suffix.lower() in VIDEO_EXTENSIONS and (ignore_sample or not _is_sample(p, root))
     ]
     if not videos:
         raise OrganizeError("no video file found in the torrent")
@@ -405,7 +411,9 @@ def plan_series(meta: SeriesMetadata, root: Path, library: Path) -> Plan:
     return plan
 
 
-def plan_audio(artist_or_author: str, title: str, root: Path, library: Path) -> Plan:
+def plan_audio(
+    artist_or_author: str, title: str, root: Path, library: Path, *, ignore_sample: bool = False
+) -> Plan:
     """Audiobooks and music: Library/<who>/<what>/ with the files as the torrent has them."""
     plan = Plan()
     base = library / artist_or_author / title
@@ -415,7 +423,7 @@ def plan_audio(artist_or_author: str, title: str, root: Path, library: Path) -> 
         wanted = suffix in AUDIO_EXTENSIONS or (
             suffix in COVER_EXTENSIONS and path.stem.casefold() in COVER_NAMES
         )
-        if not wanted or _is_sample(path, root):
+        if not wanted or (not ignore_sample and _is_sample(path, root)):
             continue
         parts = [_component(part) for part in relative.parts]
         if None in parts or any(part.casefold() in JUNK_DIRECTORIES for part in parts[:-1]):  # type: ignore[union-attr]

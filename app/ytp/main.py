@@ -25,6 +25,7 @@ from .clients.qbittorrent import QbitClient
 from .clients.watchdog import WatchdogStatusClient
 from .config import Settings
 from .db import Database, DatabaseError
+from .direct_jobs import DirectWorker
 from .feeds import FeedClient
 from .jobs_api import TorrentProgress
 from .logging_setup import configure_logging
@@ -139,6 +140,24 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         AdapterContext(settings=settings, fetcher=fetcher),
     )
     logger.info("search sources", extra={"enabled": app.state.search.enabled_names()})
+    # Direct downloads from the search page (#91): the same kind of queue and worker thread; the
+    # file comes through the same fetcher and is filed with the organizer's planners.
+    app.state.direct_worker = None
+    app.state.direct_worker_thread = None
+    if app.state.db is not None:
+        search = app.state.search
+        app.state.direct_worker = DirectWorker(
+            app.state.db,
+            settings,
+            fetcher,
+            app.state.jellyfin,
+            host_allowed=lambda source, host: search.spec(source).allows_host(host),
+            on_done=app.state.storage.request,
+        )
+        app.state.direct_worker_thread = threading.Thread(
+            target=app.state.direct_worker.run, args=(worker_stop,), name="direct", daemon=True
+        )
+        app.state.direct_worker_thread.start()
     app.state.podcast_worker = None
     app.state.podcast_worker_thread = None
     if app.state.db is not None:
@@ -296,6 +315,7 @@ def _workers_state(state) -> str:
     workers = (
         ("youtube", state.youtube_worker, state.youtube_worker_thread),
         ("podcasts", state.podcast_worker, state.podcast_worker_thread),
+        ("direct", state.direct_worker, state.direct_worker_thread),
     )
     dead = [
         name
@@ -354,6 +374,8 @@ def create_app(
     app.state.youtube_worker = None
     app.state.youtube_worker_thread = None
     app.state.podcast_worker_thread = None
+    app.state.direct_worker = None  # the search page's direct downloads (#91)
+    app.state.direct_worker_thread = None
     app.state.organizer = None  # set by #16: organize(job, torrent) -> None
     app.state.storage = None  # the dashboard's cached category sizes (#82)
     app.state.limiter = LoginLimiter()

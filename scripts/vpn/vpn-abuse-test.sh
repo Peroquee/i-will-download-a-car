@@ -265,7 +265,7 @@ wait_for_down_while_running() {
 
 # The checks that only make sense when the process runs and the tunnel does not (#81).
 tunnel_checks() {
-  local since="$1" cause reason
+  local since="$1" cause reason logs
   if [ "$SEEN_RUNNING" -eq 1 ]; then
     pass "gluetun said 'running' while the tunnel was dead (the state of the incident)"
   else
@@ -282,17 +282,20 @@ tunnel_checks() {
     "Tunnel not connected"*) pass "the dashboard reason reads: $reason" ;;
     *) fail "the watchdog's reason does not say 'Tunnel not connected': '${reason:-?}'" ;;
   esac
-  if docker logs --since "$since" "$WATCHDOG" 2>&1 | grep -q 'VPN unhealthy'; then
-    pass "the watchdog logged the outage"
-  else
-    fail "the watchdog did not log 'VPN unhealthy'"
-  fi
+  # Do NOT pipe into `grep -q`: with `set -o pipefail`, grep exits after the first match, the
+  # writer gets SIGPIPE, and the pipeline returns 141 although the line WAS found. That made
+  # this check flaky (green on a branch, red on the merged-result pipeline). Read the log once
+  # and match it in the shell; the alert check reuses the same output.
+  logs="$(docker logs --since "$since" "$WATCHDOG" 2>&1 || true)"
+  case "$logs" in
+    *'VPN unhealthy'*) pass "the watchdog logged the outage" ;;
+    *) fail "the watchdog did not log 'VPN unhealthy'" ;;
+  esac
   if docker exec "$WATCHDOG" sh -c 'test -n "$ALERT_URL"' >/dev/null 2>&1; then
-    if docker logs --since "$since" "$WATCHDOG" 2>&1 | grep -q 'alert sent'; then
-      pass "an alert was sent (ALERT_URL is set)"
-    else
-      fail "no alert was sent although ALERT_URL is set"
-    fi
+    case "$logs" in
+      *'alert sent'*) pass "an alert was sent (ALERT_URL is set)" ;;
+      *) fail "no alert was sent although ALERT_URL is set" ;;
+    esac
   else
     log "NOTE  ALERT_URL is not set: no alert to check"
   fi

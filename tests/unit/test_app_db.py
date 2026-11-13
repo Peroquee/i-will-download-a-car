@@ -218,8 +218,8 @@ def test_timestamps_are_utc_iso_8601_with_milliseconds(database):
 
 
 def test_the_check_constraints_match_the_python_constants(database):
-    # 0005 rebuilt the jobs table, so its CHECK constraints live there now.
-    sql = (dbmod.MIGRATIONS_DIR / "0005_podcasts.sql").read_text(encoding="utf-8")
+    # 0005, 0018 and 0021 rebuilt the jobs table; its CHECK constraints live in the last one.
+    sql = (dbmod.MIGRATIONS_DIR / "0021_direct_jobs.sql").read_text(encoding="utf-8")
     for value in (*JOB_TYPES, *JOB_STATUSES):
         assert f"'{value}'" in sql
     with database.transaction() as conn:
@@ -690,7 +690,7 @@ def test_the_queue_position_migration_backfills_waiting_jobs_in_their_old_order(
     )
     conn.execute("COMMIT")
 
-    assert dbmod.migrate(conn, migrations) == ["0020_job_queue_position.sql"]
+    assert dbmod.migrate(conn, migrations[:20]) == ["0020_job_queue_position.sql"]
 
     rows = conn.execute(
         "SELECT external_id, queue_position FROM jobs WHERE status = 'queued' "

@@ -28,6 +28,7 @@ import hashlib
 import logging
 import os
 import shutil
+import tempfile
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from email.utils import parsedate_to_datetime
@@ -278,7 +279,19 @@ def file_into(source: Path, library: Path, parts: tuple[str, ...], name: str) ->
     except OSError as exc:
         if exc.errno != errno.EXDEV:
             raise
-        shutil.move(str(source), str(target))
+        # Different file system: copy via a temporary name, so a crash or a full disk cannot
+        # leave a truncated file under the final name (review #91; same as organizer._copy).
+        # A short random name, not the target name + suffix: the target may already be at the
+        # file system's 255-byte limit.
+        descriptor, temporary = tempfile.mkstemp(prefix=".tmp-", dir=target.parent)
+        os.close(descriptor)
+        try:
+            shutil.copyfile(source, temporary)
+            shutil.copystat(source, temporary)
+            os.replace(temporary, target)
+        finally:
+            Path(temporary).unlink(missing_ok=True)
+        source.unlink(missing_ok=True)
     return target
 
 

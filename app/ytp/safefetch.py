@@ -522,10 +522,13 @@ class SafeFetcher:
         finally:
             timer.cancel()
 
-    def _open(self, url: str, kind: str):
+    def _open(self, url: str, kind: str, *, require_https: bool = False):
         """Follow redirects (each hop fully checked); returns (conn, response, final Target,
-        content type, the connected socket)."""
+        content type, the connected socket). `require_https` refuses a downgrade on any hop
+        (used by the search downloads, whose gate allows https only, #91 review)."""
         target = check_url(url)
+        if require_https and target.scheme != "https":
+            raise FetchError("blocked", "the address is not https")
         for _hop in range(MAX_REDIRECTS + 1):
             addresses = resolve_public(target, self._resolver, self._blocked_networks())
             conn = response = sock = None
@@ -555,6 +558,8 @@ class SafeFetcher:
                 if not location:
                     raise FetchError("bad_response", "a redirect without a destination")
                 target = check_url(urljoin(target.url, location))
+                if require_https and target.scheme != "https":
+                    raise FetchError("blocked", "a redirect left https")
                 continue
             if status in {404, 410}:
                 conn.close()
@@ -588,10 +593,18 @@ class SafeFetcher:
     # -- the two public ways to use it -------------------------------------------------------
 
     def fetch_bytes(
-        self, url: str, *, kind: str, max_bytes: int, deadline_seconds: float = SMALL_DEADLINE
+        self,
+        url: str,
+        *,
+        kind: str,
+        max_bytes: int,
+        deadline_seconds: float = SMALL_DEADLINE,
+        require_https: bool = False,
     ) -> Fetched:
         """A small answer (feed, cover) in memory, within `deadline_seconds` altogether."""
-        conn, response, target, content_type, sock = self._open(url, kind)
+        conn, response, target, content_type, sock = self._open(
+            url, kind, require_https=require_https
+        )
         started = self._clock()
         chunks: list[bytes] = []
         size = 0
@@ -631,9 +644,12 @@ class SafeFetcher:
         max_bytes: int,
         deadline_seconds: float = 3600.0,
         progress: Callable[[int, int | None], None] | None = None,
+        require_https: bool = False,
     ) -> Fetched:
         """Stream a big answer into `destination` (which must not exist yet)."""
-        conn, response, target, content_type, sock = self._open(url, kind)
+        conn, response, target, content_type, sock = self._open(
+            url, kind, require_https=require_https
+        )
         started = self._clock()
         too_slow = FetchError("network", "the download took too long and was stopped")
         total_text = response.getheader("Content-Length")

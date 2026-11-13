@@ -37,6 +37,9 @@ case "$1" in
   logs)
     [ "$STUB_SCENARIO" = no-log ] && exit 0
     echo "VPN unhealthy: pausing all torrents"
+    # slow-log: pause before the last line so a `grep -q` reader that exits after the first
+    # match reliably kills this writer with SIGPIPE (pipefail regression, #90/#91 CI).
+    [ "$STUB_SCENARIO" = slow-log ] && sleep 0.2
     [ "$STUB_ALERT" = 1 ] && echo "alert sent"
     exit 0 ;;
   inspect)
@@ -272,6 +275,15 @@ def test_the_tunnel_mode_checks_the_state_of_the_incident_and_what_the_watchdog_
     assert "all torrents paused within" in out, "qBittorrent stays reachable: the pause is made"
     assert "no leak in" in out
     assert "tunnel modes: the watchdog needs 3s of dead tunnel" in out
+
+
+def test_a_slow_log_writer_does_not_turn_a_found_line_into_a_failure(run):
+    # `set -o pipefail` + `grep -q` returned 141 when grep stopped after the first match and the
+    # writer got SIGPIPE. The line was in the log, but the check reported it missing (#91 CI).
+    result = run("--cycles", "1", "--modes", "tunnel", scenario="slow-log", alert=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "the watchdog logged the outage" in result.stdout
+    assert "an alert was sent (ALERT_URL is set)" in result.stdout
 
 
 def test_without_an_alert_url_the_tunnel_mode_says_there_is_no_alert_to_check(run):
