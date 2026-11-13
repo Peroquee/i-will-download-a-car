@@ -1,0 +1,507 @@
+"""POST /api/search/download (issue #90): the server resolves the item itself, checks the plan's
+address against the source's registration (the SSRF gate) and hands the job to qBittorrent, the
+YouTube worker or the DirectWorker. Fake adapters, a fake qBittorrent and a fake fetcher; the one
+real SafeFetcher test uses a fake resolver and never opens a connection."""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from tests.helpers.app import started_client, stop_download_workers
+from tests.helpers.fake_qbittorrent import FakeQbittorrent, qbit_env
+from tests.helpers.fake_search import FakeAdapter, context, fake_registry, spec_for
+from ytp import torrentfile
+from ytp.safefetch import Fetched, FetchError, SafeFetcher, content_type_ok
+from ytp.search.base import DownloadPlan, SourceError, SourceSpec
+from ytp.search.service import SearchService
+from ytp.search_download import PlanRefused, check_plan
+
+TORRENT_FILE = Path(__file__).resolve().parents[2] / "tests/fixtures/torrents/hello.torrent"
+TORRENT_HASH = "1211a2552cbe5a70fcd0c61660d464b3f625624c"
+TORRENT_URL = "https://archive.example/download/item1/item1_archive.torrent"
+MAGNET_HASH = "0123456789abcdef0123456789abcdef01234567"
+MAGNET = f"magnet:?xt=urn:btih:{MAGNET_HASH}&dn=Big%20Buck%20Bunny"
+VIDEO_URL = "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
+FILE_URL = "https://cdn.example/media/tatort.mp4"
+MOVIE = {"title": "Big Buck Bunny", "year": 2008}
+
+
+class FakeFetcher:
+    def __init__(self):
+        self.files: dict[str, bytes | FetchError] = {TORRENT_URL: TORRENT_FILE.read_bytes()}
+        self.calls: list[tuple[str, str, int]] = []
+
+    def fetch_bytes(self, url, *, kind, max_bytes, deadline_seconds=None):
+        self.calls.append((kind, url, max_bytes))
+        answer = self.files.get(url)
+        if answer is None:
+            raise FetchError("not_found", "not found (HTTP 404)")
+        if isinstance(answer, FetchError):
+            raise answer
+        return Fetched(url, "application/x-bittorrent", answer, len(answer))
+
+
+def plan(kind: str, url: str, **extra) -> DownloadPlan:
+    return DownloadPlan(kind=kind, url=url, title=extra.pop("title", "Big Buck Bunny"), **extra)
+
+
+ALL_KINDS = ("torrent", "direct", "youtube")
+
+
+@pytest.fixture
+def fake_qbit() -> Iterator[FakeQbittorrent]:
+    server = FakeQbittorrent().start()
+    yield server
+    server.stop()
+
+
+@pytest.fixture
+def world(tmp_path, fake_qbit, monkeypatch):
+    stop_download_workers(monkeypatch)
+    client = started_client(tmp_path, **qbit_env(fake_qbit))
+    app = client.app
+    archive = FakeAdapter(
+        spec_for("archive", kinds=ALL_KINDS, allowed_hosts=("archive.example", "cdn.example"))
+    )
+    archive.plans = {
+        "magnet1": plan("torrent", MAGNET),
+        "file1": plan("torrent", TORRENT_URL),
+        "video1": plan("youtube", VIDEO_URL),
+        "direct1": plan("direct", FILE_URL, extension_hint="mp4", size_bytes=1234, title="Tatort"),
+    }
+    tube = FakeAdapter(spec_for("tube", kinds=("youtube",), allowed_hosts=("youtube.com",)))
+    tube.plans = {"v1": plan("youtube", VIDEO_URL)}
+    off = FakeAdapter(spec_for("off", enabled_by_default=False))
+    off.plans = {"x": plan("direct", "https://off.example/x.mp4")}
+    app.state.search = SearchService(
+        fake_registry(archive, tube, off), app.state.settings, lambda: app.state.db, context()
+    )
+    app.state.fetcher = FakeFetcher()
+    woken = {"youtube": 0, "direct": 0}
+    app.state.youtube_worker.wake = lambda: woken.__setitem__("youtube", woken["youtube"] + 1)
+    app.state.direct_worker.wake = lambda: woken.__setitem__("direct", woken["direct"] + 1)
+
+    class World:
+        pass
+
+    w = World()
+    w.client, w.app, w.qbit, w.archive, w.tube, w.off, w.woken = (
+        client, app, fake_qbit, archive, tube, off, woken,
+    )  # fmt: skip
+    w.fetcher = app.state.fetcher
+    yield w
+    client.__exit__(None, None, None)
+
+
+def post(world, source="archive", item_id="magnet1", target="movies", metadata=None, **extra):
+    body = {
+        "source": source,
+        "item_id": item_id,
+        "target": target,
+        "metadata": MOVIE if metadata is None else metadata,
+        **extra,
+    }
+    return world.client.post("/api/search/download", json=body)
+
+
+def rows(world) -> list[dict]:
+    return [dict(r) for r in world.app.state.db.query("SELECT * FROM jobs ORDER BY id")]
+
+
+def nothing_happened(world):
+    assert rows(world) == []
+    assert world.qbit.calls("torrents/add") == []
+    assert world.fetcher.calls == []
+    assert world.woken == {"youtube": 0, "direct": 0}
+
+
+# --- the gate ----------------------------------------------------------------------------------
+
+
+def spec(**overrides) -> SourceSpec:
+    values = {"kinds": ALL_KINDS, "allowed_hosts": ("cdn.example",), **overrides}
+    return spec_for("s", **values)
+
+
+@pytest.mark.security
+@pytest.mark.parametrize(
+    ("kind", "url"),
+    [
+        ("direct", "http://192.168.178.1/x.mp4"),
+        ("direct", "https://192.168.178.1/x.mp4"),
+        ("direct", "file:///etc/passwd"),
+        ("direct", "https://user:pw@cdn.example/x.mp4"),
+        ("direct", "https://evil.example/x.mp4"),
+        ("direct", "https://cdn.example.evil.net/x.mp4"),
+        ("direct", "http://cdn.example/x.mp4"),
+        ("direct", "https://cdn.example/stream.m3u8"),
+        ("direct", ""),
+        ("torrent", "https://evil.example/x.torrent"),
+        ("torrent", "http://cdn.example/x.torrent"),
+        ("torrent", "magnet:?dn=nothing"),
+        ("torrent", "ftp://cdn.example/x.torrent"),
+        ("youtube", "https://evil.example/watch?v=aqz-KE-bpKQ"),
+        ("youtube", "https://www.youtube.com/"),
+        ("youtube", FILE_URL),
+    ],
+)
+def test_the_gate_refuses_a_plan_that_leaves_the_sources_hosts_or_schemes(kind, url):
+    with pytest.raises(PlanRefused):
+        check_plan(spec(), plan(kind, url))
+
+
+@pytest.mark.security
+def test_the_gate_refuses_a_kind_the_source_is_not_registered_for():
+    with pytest.raises(PlanRefused, match="may not hand out youtube"):
+        check_plan(spec(kinds=("direct",)), plan("youtube", VIDEO_URL))
+    with pytest.raises(PlanRefused, match="may not hand out torrent"):
+        check_plan(spec(kinds=("direct",)), plan("torrent", MAGNET))
+
+
+def test_the_gate_lets_the_right_plans_through():
+    check_plan(spec(), plan("torrent", MAGNET))
+    check_plan(spec(), plan("torrent", "https://cdn.example/x.torrent"))
+    check_plan(spec(), plan("direct", "https://media.cdn.example/x.mp4"))
+    check_plan(spec(), plan("youtube", VIDEO_URL))
+    check_plan(spec(), plan("youtube", "https://youtu.be/aqz-KE-bpKQ"))
+
+
+@pytest.mark.security
+@pytest.mark.parametrize(
+    "hostile",
+    [
+        plan("direct", "http://192.168.178.1/x.mp4"),
+        plan("direct", "file:///etc/passwd"),
+        plan("direct", "https://user:pw@cdn.example/x.mp4"),
+        plan("direct", "https://evil.example/x.mp4"),
+        plan("torrent", "https://evil.example/x.torrent"),
+        plan("torrent", "https://user:pw@archive.example/x.torrent"),
+        plan("youtube", "https://evil.example/watch?v=aqz-KE-bpKQ"),
+    ],
+)
+def test_a_hostile_plan_is_a_502_and_no_downloader_is_called(world, hostile, caplog):
+    world.archive.plans["bad"] = hostile
+    with caplog.at_level(logging.WARNING):
+        answer = post(world, item_id="bad", target="movies")
+    assert answer.status_code == 502
+    assert "not one this app may use" in answer.json()["detail"]
+    nothing_happened(world)
+    refused = [r for r in caplog.records if r.getMessage() == "download plan refused"]
+    assert len(refused) == 1
+    assert refused[0].source == "archive"
+    assert "pw" not in f"{refused[0].__dict__}"
+
+
+@pytest.mark.security
+def test_a_kind_the_source_may_not_hand_out_is_refused(world):
+    world.tube.plans["t"] = plan("torrent", MAGNET)
+    assert post(world, source="tube", item_id="t").status_code == 502
+    nothing_happened(world)
+
+
+@pytest.mark.security
+def test_a_torrent_file_whose_host_redirects_into_the_lan_is_refused_by_the_real_fetcher(world):
+    """The real SafeFetcher with a resolver that says the host lives at a LAN address: the
+    address check refuses before any connection; the dialer must never be called."""
+
+    def never_dial(target, ip):
+        raise AssertionError(f"dialled {ip}")
+
+    world.app.state.fetcher = SafeFetcher(
+        resolver=lambda host, port: ["192.168.178.1"], dialer=never_dial
+    )
+    answer = post(world, item_id="file1")
+    assert answer.status_code == 502
+    assert "could not be used" in answer.json()["detail"]
+    assert rows(world) == []
+    assert world.qbit.calls("torrents/add") == []
+
+
+def test_the_browser_cannot_send_an_address(world):
+    body = {"source": "archive", "item_id": "magnet1", "target": "movies", "metadata": MOVIE}
+    assert (
+        world.client.post("/api/search/download", json={**body, "url": FILE_URL}).status_code == 422
+    )
+    assert (
+        world.client.post("/api/search/download", json={**body, "magnet": MAGNET}).status_code
+        == 422
+    )
+    nothing_happened(world)
+
+
+# --- unusable requests -------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("body", "fragment"),
+    [
+        ({"source": "nope", "item_id": "x", "target": "movies", "metadata": MOVIE}, "unknown"),
+        ({"source": "off", "item_id": "x", "target": "movies", "metadata": MOVIE}, "switched off"),
+        ({"source": "archive", "item_id": "a b", "target": "movies", "metadata": MOVIE}, "shape"),
+        ({"source": "archive", "item_id": "../x", "target": "movies", "metadata": MOVIE}, "shape"),
+        ({"source": "archive", "item_id": "magnet1", "target": "elsewhere", "metadata": MOVIE}, ""),
+        ({"source": "archive", "item_id": "magnet1", "target": "movies", "metadata": []}, ""),
+        ({"source": "archive", "item_id": "magnet1", "target": "movies"}, ""),
+        ({"source": "archive", "item_id": "magnet1", "target": "movies", "metadata": {}}, "title"),
+        (
+            {
+                "source": "archive",
+                "item_id": "magnet1",
+                "target": "movies",
+                "metadata": {**MOVIE, "x": 1},
+            },
+            "metadata",
+        ),
+        (
+            {"source": "archive", "item_id": "magnet1", "target": "video", "metadata": MOVIE},
+            "torrent",
+        ),
+        (
+            {"source": "archive", "item_id": "video1", "target": "movies", "metadata": MOVIE},
+            "YouTube",
+        ),
+        (
+            {"source": "archive", "item_id": "direct1", "target": "podcast", "metadata": MOVIE},
+            "direct",
+        ),
+    ],
+)
+def test_a_bad_request_is_a_422_and_nothing_happens(world, body, fragment):
+    answer = world.client.post("/api/search/download", json=body)
+    assert answer.status_code == 422, answer.text
+    assert fragment in answer.json()["detail"] or fragment in answer.text
+    assert rows(world) == []
+    assert world.qbit.calls("torrents/add") == []
+    assert world.woken == {"youtube": 0, "direct": 0}
+
+
+def test_an_item_the_source_does_not_know_is_a_502(world):
+    answer = post(world, item_id="unknown9")
+    assert answer.status_code == 502
+    assert "does not know" in answer.json()["detail"]
+    nothing_happened(world)
+
+
+def test_a_source_that_fails_to_resolve_is_a_502(world):
+    world.archive.resolve = lambda item_id, deadline: (_ for _ in ()).throw(SourceError("down"))
+    assert post(world).status_code == 502
+    nothing_happened(world)
+
+
+# --- the handoffs ------------------------------------------------------------------------------
+
+
+def test_a_magnet_plan_becomes_a_magnet_job_in_qbittorrent(world):
+    answer = post(world, item_id="magnet1", target="movies", high_priority=True)
+    assert answer.status_code == 201
+    assert answer.json() == {
+        "id": 1, "type": "magnet", "kind": "torrent", "target": "movies", "status": "queued",
+        "duplicate": False, "infohash": MAGNET_HASH,
+    }  # fmt: skip
+    (call,) = world.qbit.calls("torrents/add")
+    assert call.form == {"urls": [MAGNET], "category": ["movies"], "autoTMM": ["true"]}
+    (row,) = rows(world)
+    assert (row["type"], row["external_id"], row["priority"], row["source"]) == (
+        "magnet", MAGNET_HASH, 1, MAGNET,
+    )  # fmt: skip
+    assert '"title":"Big Buck Bunny"' in row["metadata"]
+    assert world.archive.resolved == ["magnet1"]
+    again = post(world, item_id="magnet1")
+    assert (again.status_code, again.json()["duplicate"]) == (200, True)
+    assert len(world.qbit.calls("torrents/add")) == 1
+
+
+def test_a_torrent_file_plan_is_fetched_hashed_uploaded_and_keyed_by_its_infohash(world):
+    answer = post(
+        world, item_id="file1", target="audiobooks", metadata={"author": "A", "title": "T"}
+    )
+    assert answer.status_code == 201, answer.text
+    body = answer.json()
+    assert (body["type"], body["kind"], body["infohash"], body["duplicate"]) == (
+        "magnet", "torrent", TORRENT_HASH, False,
+    )  # fmt: skip
+    assert world.fetcher.calls == [("torrent", TORRENT_URL, 2 * 1024 * 1024)]
+    (call,) = world.qbit.calls("torrents/add")
+    assert call.form == {"category": ["audiobooks"], "autoTMM": ["true"]}
+    assert call.files == {"torrents": (f"{TORRENT_HASH}.torrent", TORRENT_FILE.read_bytes())}
+    (row,) = rows(world)
+    assert (row["type"], row["external_id"], row["source"]) == (
+        "magnet", TORRENT_HASH, f"torrent-url:{TORRENT_URL}",
+    )  # fmt: skip
+    again = post(
+        world, item_id="file1", target="audiobooks", metadata={"author": "A", "title": "T"}
+    )
+    assert (again.status_code, again.json()["duplicate"]) == (200, True)
+
+
+def test_a_torrent_file_that_cannot_be_fetched_or_is_no_torrent_makes_no_job(world):
+    world.fetcher.files[TORRENT_URL] = FetchError("too_large", "the answer is larger than 2 MiB")
+    answer = post(world, item_id="file1")
+    assert answer.status_code == 502
+    assert "larger than 2 MiB" in answer.json()["detail"]
+    world.fetcher.files[TORRENT_URL] = b"<html>not a torrent</html>"
+    assert post(world, item_id="file1").status_code == 502
+    assert rows(world) == []
+    assert world.qbit.calls("torrents/add") == []
+
+
+def test_qbittorrent_refusing_the_file_leaves_a_failed_job_to_retry(world):
+    world.qbit.add_result = "Fails."
+    answer = post(world, item_id="file1")
+    assert answer.status_code == 502
+    assert answer.json()["job_id"] == 1
+    (row,) = rows(world)
+    assert row["status"] == "failed"
+    assert TORRENT_HASH in row["error"]
+
+
+def test_a_failed_torrent_file_job_is_retried_by_fetching_the_file_again(world):
+    world.qbit.add_result = "Fails."
+    post(world, item_id="file1")
+    world.qbit.add_result = "Ok."
+    world.fetcher.calls.clear()
+    answer = world.client.post("/api/jobs/1/retry")
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["status"] == "queued"
+    assert world.fetcher.calls == [("torrent", TORRENT_URL, 2 * 1024 * 1024)]
+    assert len(world.qbit.calls("torrents/add")) == 2
+    assert world.qbit.calls("torrents/add")[1].files["torrents"][1] == TORRENT_FILE.read_bytes()
+
+
+def test_a_retry_whose_file_now_has_another_infohash_fails_readably(world):
+    world.qbit.add_result = "Fails."
+    post(world, item_id="file1")
+    world.qbit.add_result = "Ok."
+    other = dict(torrentfile.decode(TORRENT_FILE.read_bytes()))
+    other[b"info"] = {**other[b"info"], b"name": b"other.txt"}  # another name, another hash
+    world.fetcher.files[TORRENT_URL] = torrentfile.encode(other)
+    answer = world.client.post("/api/jobs/1/retry")
+    assert answer.status_code == 502
+    assert "another infohash" in answer.json()["detail"]
+    assert rows(world)[0]["status"] == "failed"
+
+
+def test_a_youtube_plan_becomes_a_youtube_job_and_wakes_the_worker(world):
+    answer = post(
+        world, item_id="video1", target="video",
+        metadata={"channel": "Blender", "title": "Big Buck Bunny"},
+    )  # fmt: skip
+    assert answer.status_code == 201, answer.text
+    assert answer.json() == {
+        "id": 1, "type": "youtube", "kind": "youtube", "target": "video", "status": "queued",
+        "duplicate": False, "video_id": "aqz-KE-bpKQ",
+    }  # fmt: skip
+    assert world.woken == {"youtube": 1, "direct": 0}
+    (row,) = rows(world)
+    assert row["external_id"] == "aqz-KE-bpKQ"
+    assert '"channel":"Blender"' in row["metadata"]
+    music = post(
+        world, source="tube", item_id="v1", target="music",
+        metadata={"channel": "Blender", "title": "Theme", "audio_only": True},
+    )  # fmt: skip
+    assert music.status_code == 201
+    assert rows(world)[1]["external_id"] == "aqz-KE-bpKQ@music"
+    assert '"album":"Theme"' in rows(world)[1]["metadata"]
+    again = post(
+        world, item_id="video1", target="video",
+        metadata={"channel": "Blender", "title": "Big Buck Bunny"},
+    )  # fmt: skip
+    assert (again.status_code, again.json()["duplicate"]) == (200, True)
+    assert world.woken["youtube"] == 2
+
+
+def test_a_youtube_plan_without_a_channel_or_with_audio_only_video_is_a_422(world):
+    assert post(world, item_id="video1", target="video", metadata={"title": "x"}).status_code == 422
+    answer = post(
+        world, item_id="video1", target="video",
+        metadata={"channel": "B", "title": "x", "audio_only": True},
+    )  # fmt: skip
+    assert answer.status_code == 422
+    assert rows(world) == []
+
+
+def test_a_direct_plan_becomes_a_direct_job_and_wakes_the_worker(world):
+    answer = post(world, item_id="direct1", target="series", metadata={"season": 1, "episode": 7})
+    assert answer.status_code == 201, answer.text
+    assert answer.json() == {
+        "id": 1, "type": "direct", "kind": "direct", "target": "series", "status": "queued",
+        "duplicate": False,
+    }  # fmt: skip
+    assert world.woken == {"youtube": 0, "direct": 1}
+    (row,) = rows(world)
+    assert row["external_id"] == "archive:direct1"
+    meta = json.loads(row["metadata"])
+    assert meta["title"] == "Tatort", "the plan's title is the default"
+    assert (meta["url"], meta["extension_hint"], meta["size_bytes"]) == (FILE_URL, "mp4", 1234)
+    assert (meta["season"], meta["episode"]) == (1, 7)
+    again = post(world, item_id="direct1", target="series", metadata={"season": 1, "episode": 7})
+    assert (again.status_code, again.json()["duplicate"]) == (200, True)
+
+
+def test_the_title_in_the_metadata_wins_over_the_plans_title(world):
+    post(world, item_id="direct1", target="video", metadata={"channel": "ARD", "title": "Mine"})
+    assert '"title":"Mine"' in rows(world)[0]["metadata"]
+
+
+def test_a_direct_job_needs_the_fields_of_its_target(world):
+    assert post(world, item_id="direct1", target="movies", metadata={}).status_code == 422
+    assert (
+        post(world, item_id="direct1", target="series", metadata={"season": 1}).status_code == 422
+    )
+    assert post(world, item_id="direct1", target="video", metadata={"bogus": 1}).status_code == 422
+    assert rows(world) == []
+
+
+def test_every_job_is_owned_by_the_account_that_asked(world):
+    post(world, item_id="magnet1")
+    post(world, item_id="direct1", target="video", metadata={"channel": "ARD"})
+    owners = world.app.state.db.query("SELECT job_id, account_id FROM job_owners ORDER BY job_id")
+    assert [(r["job_id"], r["account_id"]) for r in owners] == [(1, 1), (2, 1)]
+    listed = world.client.get("/api/jobs").json()["jobs"]
+    assert [j["type"] for j in listed] == ["direct", "magnet"]
+
+
+def test_without_qbittorrent_a_torrent_is_a_503_but_a_direct_download_still_works(
+    tmp_path, monkeypatch
+):
+    stop_download_workers(monkeypatch)
+    client = started_client(tmp_path)
+    try:
+        app = client.app
+        archive = FakeAdapter(spec_for("archive", kinds=ALL_KINDS))
+        archive.plans = {"m": plan("torrent", MAGNET), "d": plan("direct", FILE_URL, title="T")}
+        app.state.search = SearchService(
+            fake_registry(archive), app.state.settings, lambda: app.state.db, context()
+        )
+        body = {"source": "archive", "item_id": "m", "target": "movies", "metadata": MOVIE}
+        assert client.post("/api/search/download", json=body).status_code == 503
+        body = {
+            "source": "archive",
+            "item_id": "d",
+            "target": "video",
+            "metadata": {"channel": "A"},
+        }
+        assert client.post("/api/search/download", json=body).status_code == 201
+    finally:
+        client.__exit__(None, None, None)
+
+
+@pytest.mark.parametrize(
+    ("content_type", "ok"),
+    [
+        ("application/x-bittorrent", True),
+        ("application/x-bittorrent; charset=binary", True),
+        ("application/octet-stream", True),
+        ("", True),
+        ("text/html", False),
+        ("video/mp4", False),
+        ("application/json", False),
+    ],
+)
+def test_the_fetcher_knows_what_a_torrent_file_answer_looks_like(content_type, ok):
+    assert content_type_ok("torrent", content_type) is ok

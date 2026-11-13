@@ -397,11 +397,12 @@ _FEED_OK = re.compile(r"(xml|rss|atom)$")
 _GENERIC_BINARY = {"application/octet-stream", "binary/octet-stream", "application/binary"}
 _MEDIA_EXTRA = {"application/ogg"}
 _IMAGE_OK = {"image/jpeg", "image/jpg", "image/png"}
+_TORRENT_OK = {"application/x-bittorrent"}
 
 
 def content_type_ok(kind: str, content_type: str) -> bool:
-    """Is this Content-Type plausible for a feed, a media file or an image? Empty = unknown = ok
-    (the first bytes are looked at as well)."""
+    """Is this Content-Type plausible for a feed, a media file, an image or a .torrent file?
+    Empty = unknown = ok (the first bytes are looked at as well)."""
     main = content_type.split(";", 1)[0].strip().lower()
     if not main:
         return True
@@ -413,6 +414,8 @@ def content_type_ok(kind: str, content_type: str) -> bool:
         )
     if kind == "image":
         return main in _IMAGE_OK or main in _GENERIC_BINARY
+    if kind == "torrent":  # a .torrent file from a search source (#90)
+        return main in _TORRENT_OK or main in _GENERIC_BINARY
     return False
 
 

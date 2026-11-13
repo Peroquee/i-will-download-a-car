@@ -24,6 +24,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, StrictBool, StrictStr
 
+from . import search_download
 from .apiutil import problem
 from .search.base import InvalidQuery
 from .search.service import (
@@ -107,3 +108,4 @@ def register(app: FastAPI) -> None:
     app.add_api_route("/api/search/sources", list_sources, methods=["GET"])
     app.add_api_route("/api/search", search, methods=["POST"])
     app.add_api_route("/api/settings/search", switch_source, methods=["PATCH"])
+    search_download.register(app)
