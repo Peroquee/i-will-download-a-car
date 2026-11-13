@@ -51,9 +51,7 @@ from . import alertlog, jobs, podcast_backlog, storage
 from .apiutil import problem, visible_to
 from .clients.qbittorrent import Torrent
 from .jobs import Job
-from .jobs_api import job_label
-from .podcast_jobs import JOB_TYPE as PODCAST_JOB_TYPE
-from .youtube_jobs import JOB_TYPE as YOUTUBE_JOB_TYPE
+from .jobs_api import OWN_WORK, job_label
 
 RECENT = 20
 HISTORY = 30
@@ -102,7 +100,7 @@ def active_row(
     if job.status == "organizing":
         row["progress"] = 100
     elif job.status == "downloading":
-        if job.type in (YOUTUBE_JOB_TYPE, PODCAST_JOB_TYPE):
+        if job.type in OWN_WORK:
             row["progress"] = progress.get(job.id)
             row.update(details.get(job.id, {}))
         else:
@@ -149,14 +147,11 @@ async def dashboard(request: Request, dismissed: int = 0):
     dismissed_total = await asyncio.to_thread(jobs.dismissed_count, db, owner, viewer)
     ranks = await asyncio.to_thread(jobs.queue_ranks, db, owner)
     torrents: dict[str, Torrent] = {}
-    if any(
-        j.status == "downloading" and j.type not in (YOUTUBE_JOB_TYPE, PODCAST_JOB_TYPE)
-        for j in active
-    ):
+    if any(j.status == "downloading" and j.type not in OWN_WORK for j in active):
         torrents = await asyncio.to_thread(state.torrent_progress.details)
     progress: dict[int, int] = {}
     details: dict[int, dict[str, int | None]] = {}
-    for worker in (state.youtube_worker, state.podcast_worker):
+    for worker in (state.youtube_worker, state.podcast_worker, state.direct_worker):
         if worker is not None:
             progress.update(worker.progress)
             details.update(worker.details)

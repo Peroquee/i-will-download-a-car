@@ -956,11 +956,15 @@ def test_migrations_only_add_in_one_release():
     names, types, defaults and order), row and id, and only adds CHECKs that the previous
     release already satisfies (priority is written as 0/1 only, params/metadata are json.dumps
     of a dict, vpn events only carry the fixed condition set); it also drops two indexes that
-    the previous release never names. Its DELETE FROM is the re-created trigger from 0013."""
-    allowed = {"0005_podcasts.sql", "0018_indexes_and_constraints.sql"}
+    the previous release never names. Its DELETE FROM is the re-created trigger from 0013.
+    0021 (#91) rebuilds jobs exactly like 0018 (same columns, rows, ids, sequence, indexes and
+    triggers) and only widens the type CHECK by 'direct'; the previous release never writes
+    that type, so it runs on the new schema unchanged. Its DELETE FROM is the 0013 trigger."""
+    allowed = {"0005_podcasts.sql", "0018_indexes_and_constraints.sql", "0021_direct_jobs.sql"}
     allowed_words = {
         "0013_job_dismissals.sql": {"DELETE FROM"},
         "0018_indexes_and_constraints.sql": {"DELETE FROM"},
+        "0021_direct_jobs.sql": {"DELETE FROM"},
     }
     risky = ("DROP TABLE", "DROP COLUMN", "DROP INDEX", "RENAME TO", "RENAME COLUMN", "DELETE FROM")
     offenders = []

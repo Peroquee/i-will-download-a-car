@@ -59,3 +59,4 @@ def stop_download_workers(monkeypatch) -> None:
     """
     monkeypatch.setattr("ytp.youtube_jobs.YoutubeWorker.run_one", lambda self: False)
     monkeypatch.setattr("ytp.podcast_jobs.PodcastWorker.run_one", lambda self: False)
+    monkeypatch.setattr("ytp.direct_jobs.DirectWorker.run_one", lambda self: False)
