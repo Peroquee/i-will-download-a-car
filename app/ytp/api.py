@@ -51,6 +51,7 @@ from . import (
     jobs_api,
     podcasts_api,
     resolution,
+    search_api,
     settings_api,
     subscriptions_api,
     youtube_cookies_api,
@@ -375,3 +376,4 @@ def register(app: FastAPI) -> None:
     podcasts_api.register(app)
     youtube_cookies_api.register(app)
     settings_api.register(app)
+    search_api.register(app)
