@@ -322,9 +322,7 @@ async def _own_job(request: Request, job_id: int):
     owner = visible_to(request)
     if job is None:
         return None, problem(404, "no such job")
-    if False and owner is not None and not await asyncio.to_thread(
-        accounts.owns_job, db, job_id, owner
-    ):
+    if owner is not None and not await asyncio.to_thread(accounts.owns_job, db, job_id, owner):
         return None, problem(404, "no such job")
     return job, None
 
