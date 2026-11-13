@@ -681,6 +681,34 @@ def test_recheck_torrents_reports_a_refusal(fake):
         client_for(fake).recheck_torrents(["a" * 40])
 
 
+@pytest.mark.parametrize(
+    ("move", "endpoint"),
+    [
+        ("top", "torrents/topPrio"),
+        ("bottom", "torrents/bottomPrio"),
+        ("up", "torrents/increasePrio"),
+        ("down", "torrents/decreasePrio"),
+    ],
+)
+def test_move_torrents_uses_the_right_queue_endpoint(fake, move, endpoint):
+    client_for(fake).move_torrents(["A" * 40], move)
+    call = fake.calls(endpoint)[0]
+    assert call.method == "POST"
+    assert call.form == {"hashes": ["a" * 40]}
+    assert call.query == {}
+
+
+def test_move_torrents_refuses_an_unknown_direction(fake):
+    with pytest.raises(ValueError, match="unknown queue move"):
+        client_for(fake).move_torrents(["a" * 40], "sideways")
+
+
+def test_move_torrents_reports_a_refusal(fake):
+    fake.fail_status = 500
+    with pytest.raises(QbitUnavailable):
+        client_for(fake).move_torrents(["a" * 40], "top")
+
+
 def test_delete_torrents_sends_the_hash_and_the_files_flag_in_the_body(fake):
     fake.torrents = [{"hash": "a" * 40}, {"hash": "b" * 40}]
     client_for(fake).delete_torrents(["A" * 40], delete_files=True)

@@ -163,6 +163,7 @@ def test_a_new_database_gets_the_initial_schema(database):
         "progress_at",
         "priority",
         "note",
+        "queue_position",
     ]
     assert list(columns(conn, "subscriptions")) == [
         "id",
@@ -308,6 +309,7 @@ def test_the_expected_indexes_exist(database):
         "jobs_type_external_id",
         "jobs_status_priority",
         "jobs_status_updated_at",
+        "jobs_queue_order",
         "subscriptions_enabled_last_checked",
     } <= names
     # 0018 dropped the two that no query uses (#72).
@@ -669,6 +671,37 @@ def test_check_reports_a_closed_connection(tmp_path):
     database = Database.open(tmp_path / "app.db")
     database.close()
     assert "query failed" in (database.check() or "")
+
+
+def test_the_queue_position_migration_backfills_waiting_jobs_in_their_old_order(tmp_path):
+    """0020 adds the column on a live database: priority first, then age, no job left NULL."""
+    conn = dbmod.connect(tmp_path / "app.db")
+    migrations = dbmod.load_migrations()
+    dbmod.migrate(conn, migrations[:19])
+    conn.execute("BEGIN IMMEDIATE")
+    conn.executemany(
+        "INSERT INTO jobs (type, external_id, metadata, status, priority) VALUES (?, ?, ?, ?, ?)",
+        [
+            ("youtube", "done", "{}", "done", 1),
+            ("youtube", "normal-first", "{}", "queued", 0),
+            ("youtube", "high", "{}", "queued", 1),
+            ("youtube", "normal-second", "{}", "queued", 0),
+        ],
+    )
+    conn.execute("COMMIT")
+
+    assert dbmod.migrate(conn, migrations) == ["0020_job_queue_position.sql"]
+
+    rows = conn.execute(
+        "SELECT external_id, queue_position FROM jobs WHERE status = 'queued' "
+        "ORDER BY queue_position"
+    ).fetchall()
+    assert [(row[0], row[1]) for row in rows] == [
+        ("high", 1),
+        ("normal-first", 2),
+        ("normal-second", 3),
+    ]
+    conn.close()
 
 
 def test_the_podcast_migration_keeps_every_job_and_its_indexes(tmp_path):

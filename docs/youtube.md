@@ -61,8 +61,10 @@ Sending a **failed** video again retries it (same job, status `queued` again, ne
 
 **Progress** is the job's status, as for torrents: `queued`, `downloading`, `organizing` (being
 filed), `done`, or `failed` with a readable reason (private/deleted/region/age, YouTube not
-reachable, not enough free space, ...). One download runs at a time, oldest first. The queue is
-the database: after a restart the interrupted jobs start again from the beginning, nothing is lost.
+reachable, not enough free space, ...). One download runs at a time. The queue is the database
+and is ordered by high priority, then the manual queue position (drag or ↑/↓ on the dashboard,
+#85), then age; after a restart the interrupted jobs start again from the beginning, nothing is
+lost.
 
 **Where it ends up:** `<MEDIA_DIR_YOUTUBE>/<channel>/<title> [<video id>].mp4`, plus
 `<title> [<id>].jpg` (the thumbnail, which Jellyfin uses as the poster) and

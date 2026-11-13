@@ -76,6 +76,22 @@ The High Priority Of A Download Can Be Switched On And Off
     Wait Until Keyword Succeeds    15s    0.5s    Element Attribute Value Should Be    ${button}    aria-pressed    false
     Wait Until Element Is Not Visible    ${badge}
 
+A Waiting Download Can Be Moved With The Keyboard
+    Click Element    id:dash-tab-jobs
+    Wait Until Element Is Visible    id:dash-jobs-view
+    ${row}=    Set Variable    xpath=//li[contains(@class,'job')][contains(.,'Queue Magnet')]
+    ${handle}=    Set Variable    ${row}//button[contains(@class,'queue-handle')]
+    Wait Until Element Is Visible    ${handle}
+    Wait Until Keyword Succeeds    15s    0.5s    Element Should Contain    ${row}    Position 2
+    Set Focus To Element    ${handle}
+    Press Keys    ${handle}    ARROW_UP
+    Wait Until Keyword Succeeds    15s    0.5s    Element Should Contain    id:queue-announcer    Now at position 1
+    Wait Until Keyword Succeeds    15s    0.5s    Element Should Contain    ${row}    Position 1
+    Set Focus To Element    ${handle}
+    Press Keys    ${handle}    ARROW_DOWN
+    Wait Until Keyword Succeeds    15s    0.5s    Element Should Contain    id:queue-announcer    Now at position 2
+    Wait Until Keyword Succeeds    15s    0.5s    Element Should Contain    ${row}    Position 2
+
 The Alert Strip Marks Everything As Read
     Wait Until Element Is Visible    id:alert-strip-ack
     Click Button    id:alert-strip-ack

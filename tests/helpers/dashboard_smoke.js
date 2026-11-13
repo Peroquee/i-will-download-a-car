@@ -70,6 +70,10 @@ const ctx = {
   lang: () => "en", timeText: () => "5 min ago", statusText: (s) => "status " + s,
   getJson: (url) => { calls.push(["GET", url]); const a = answers[url.split("?")[0]]; return a ? Promise.resolve(a) : Promise.reject(new Error("no answer for " + url)); },
   post: (url) => { calls.push(["POST", url]); return Promise.resolve({ status: 200, data: {} }); },
+  request: (method, url, body) => {
+    calls.push([method, url, body]);
+    return Promise.resolve({ status: 200, data: { queue_position: body && body.position } });
+  },
   retryJob: (id) => { calls.push(["RETRY", id]); return Promise.resolve({}); },
 };
 const dash = win.Dash.create(ctx);
@@ -84,6 +88,12 @@ setTimeout(() => {
     first.children[first.children.length - 1].click();
   }
   if (scenario.click === "ack-all") byId["alert-strip-ack"].click();
+  /* Press an arrow key on the queue handle of the row that contains `scenario.key.row`. */
+  if (scenario.key) {
+    const row = byId["dash-active-list"].children.find((c) => c.textContent.includes(scenario.key.row));
+    const handle = row && row.children.find((c) => (c.className || "").split(" ").includes("queue-handle"));
+    if (handle) (handle.listeners.keydown || []).forEach((fn) => fn({ key: scenario.key.key, preventDefault() {} }));
+  }
   /* The periodic refresh, as often as the scenario wants it. */
   for (let i = 0; i < (scenario.polls || 0); i++) intervals.forEach((fn) => fn());
   setTimeout(finish, 50);

@@ -105,6 +105,75 @@ def test_the_old_order_still_applies_within_the_same_priority(db):
     assert jobs.claim_next_queued(db, YOUTUBE_JOB_TYPE).id == second.id
 
 
+# --- manual queue order (#85 part B) -------------------------------------------------------------
+
+
+def test_a_job_moved_to_the_front_is_claimed_first(db):
+    first = youtube_job(db, "first")
+    second = youtube_job(db, "second")
+    third = youtube_job(db, "third")
+
+    moved = jobs.move_in_queue(db, third.id, 1)
+
+    assert moved is not None
+    assert moved.queue_position == 1
+    assert [job.id for job in jobs.queue_order(db)] == [third.id, first.id, second.id]
+    assert jobs.claim_next_queued(db, YOUTUBE_JOB_TYPE).id == third.id
+    assert jobs.claim_next_queued(db, YOUTUBE_JOB_TYPE).id == first.id
+    assert jobs.claim_next_queued(db, YOUTUBE_JOB_TYPE).id == second.id
+
+
+def test_a_moved_job_keeps_its_place_inside_its_priority(db):
+    """Priority still wins: a normal job moved to place 1 does not jump over a high job."""
+    high = youtube_job(db, "high", priority=1)
+    normal = youtube_job(db, "normal")
+    later = youtube_job(db, "later")
+    assert jobs.move_in_queue(db, later.id, 1) is not None
+
+    assert jobs.claim_next_queued(db, YOUTUBE_JOB_TYPE).id == high.id
+    jobs.transition(db, high.id, "done", expected=("downloading",))
+    assert jobs.claim_next_queued(db, YOUTUBE_JOB_TYPE).id == later.id
+    jobs.transition(db, later.id, "done", expected=("downloading",))
+    assert jobs.claim_next_queued(db, YOUTUBE_JOB_TYPE).id == normal.id
+
+
+def test_moving_a_job_that_is_not_queued_changes_nothing(db):
+    job = magnet_job(db, H1, status="downloading")
+    assert jobs.move_in_queue(db, job.id, 1) is None
+    assert jobs.queue_order(db) == []
+
+
+def test_a_position_outside_the_queue_changes_nothing(db):
+    youtube_job(db, "only")
+    job = youtube_job(db, "second")
+    assert jobs.move_in_queue(db, job.id, 0) is None
+    assert jobs.move_in_queue(db, job.id, 3) is None
+    assert [entry.id for entry in jobs.queue_order(db)] == [1, 2]
+
+
+def test_new_jobs_are_appended_to_the_queue(db):
+    first = youtube_job(db, "first")
+    second = youtube_job(db, "second")
+    jobs.move_in_queue(db, second.id, 1)
+    third = youtube_job(db, "third")
+
+    assert [entry.id for entry in jobs.queue_order(db)] == [second.id, first.id, third.id]
+
+
+def test_a_retried_job_goes_to_the_end_of_the_queue(db):
+    first = youtube_job(db, "first")
+    failed = youtube_job(db, "failed")
+    jobs.mark_failed(db, failed.id, "boom")
+    later = youtube_job(db, "later")
+
+    requeued, outcome = jobs.submit_job(
+        db, YOUTUBE_JOB_TYPE, "failed", '{"type":"youtube","title":"again"}'
+    )
+
+    assert outcome == "requeued"
+    assert [entry.id for entry in jobs.queue_order(db)] == [first.id, later.id, requeued.id]
+
+
 # --- normal claims wait (#51 requirement 4a) -----------------------------------------------------
 
 

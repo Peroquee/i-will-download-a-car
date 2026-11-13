@@ -25,6 +25,13 @@ PATCH /api/jobs/{id}/priority
     behaviour it has when the job was created with it. Only `queued` and `downloading` jobs can
     change (409 otherwise: done, failed, organizing, or dismissed); 404 for an unknown or foreign
     job; 422 for a body without a strict boolean. On success the job row in the list's shape.
+
+PATCH /api/jobs/{id}/position
+    {"position": n}: move a queued job to the 1-based place `n` of the account's queue (#85,
+    part B). Only queued jobs can move (409 otherwise); 404 for an unknown or foreign job; 422
+    for a position outside 1..queue length. For a magnet job the new place is mirrored into
+    qBittorrent's own queue as far as the torrent is there. On success the job row, with its
+    `queue_position` (the rank in the account's queue; null for a job that is not queued).
 """
 
 from __future__ import annotations
@@ -37,7 +44,7 @@ import time
 from typing import Any
 
 from fastapi import FastAPI, Request
-from pydantic import BaseModel, ConfigDict, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
 from . import accounts, jobs
 from .apiutil import hand_to_qbittorrent, problem, visible_to
@@ -177,7 +184,11 @@ def job_progress(job: Job, torrents: dict[str, int], youtube: dict[int, int]) ->
 
 
 def summarize(
-    job: Job, torrents: dict[str, int], youtube: dict[int, int], dismissed: bool = False
+    job: Job,
+    torrents: dict[str, int],
+    youtube: dict[int, int],
+    dismissed: bool = False,
+    queue_position: int | None = None,
 ) -> dict[str, Any]:
     return {
         "id": job.id,
@@ -191,6 +202,7 @@ def summarize(
         "can_retry": job.status == "failed",
         "dismissed": dismissed,
         "high_priority": job.priority > 0,
+        "queue_position": queue_position,
         "created_at": job.created_at,
         "updated_at": job.updated_at,
     }
@@ -216,6 +228,7 @@ async def list_jobs(request: Request, limit: int = DEFAULT_LIMIT, status: str | 
     counts = await asyncio.to_thread(jobs.status_counts, db, owner, viewer)
     counts["dismissed"] = await asyncio.to_thread(jobs.dismissed_count, db, owner, viewer)
     hidden = await asyncio.to_thread(jobs.dismissed_ids, db, viewer, [j.id for j in rows])
+    ranks = await asyncio.to_thread(jobs.queue_ranks, db, owner)
     torrents: dict[str, int] = {}
     own_work = (YOUTUBE_JOB_TYPE, PODCAST_JOB_TYPE)
     if any(j.status == "downloading" and j.type not in own_work for j in rows):
@@ -226,7 +239,7 @@ async def list_jobs(request: Request, limit: int = DEFAULT_LIMIT, status: str | 
     if podcast_worker is not None:
         youtube.update(podcast_worker.progress)
     return {
-        "jobs": [summarize(j, torrents, youtube, j.id in hidden) for j in rows],
+        "jobs": [summarize(j, torrents, youtube, j.id in hidden, ranks.get(j.id)) for j in rows],
         "counts": counts,
     }
 
@@ -359,6 +372,87 @@ async def set_job_priority(job_id: int, body: PriorityRequest, request: Request)
     return summarize(updated, {}, {})
 
 
+class PositionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    position: StrictInt = Field(ge=1)
+
+
+async def set_job_position(job_id: int, body: PositionRequest, request: Request):
+    """PATCH /api/jobs/{id}/position: move a queued job in the queue (#85, part B).
+
+    The stored positions are global and every queued row is renumbered, so the claim order,
+    the dashboard and qBittorrent (best effort) show the same order. A worker of the job's type
+    is woken when the job moved, in case it was idle with this job still waiting.
+    """
+    job, failure = await _own_job(request, job_id)
+    if failure is not None:
+        return failure
+    db = request.app.state.db
+    owner = visible_to(request)
+    if job.status != "queued":
+        return problem(409, "only a queued job can change its position", job.id)
+    length = await asyncio.to_thread(jobs.queue_length, db, owner)
+    if body.position > length:
+        return problem(422, f"position must be between 1 and {length}")
+    before = await asyncio.to_thread(jobs.queue_order, db, None)
+    moved = await asyncio.to_thread(jobs.move_in_queue, db, job_id, body.position, owner)
+    if moved is None:  # its status changed while we looked at it
+        return problem(409, "only a queued job can change its position", job.id)
+    after = await asyncio.to_thread(jobs.queue_order, db, None)
+    await _mirror_queue_position(request, moved, before, after)
+    worker = {
+        YOUTUBE_JOB_TYPE: request.app.state.youtube_worker,
+        PODCAST_JOB_TYPE: request.app.state.podcast_worker,
+    }.get(moved.type)
+    if worker is not None:
+        worker.wake()
+    ranks = await asyncio.to_thread(jobs.queue_ranks, db, owner)
+    return summarize(moved, {}, {}, queue_position=ranks.get(moved.id))
+
+
+async def _mirror_queue_position(
+    request: Request, job: Job, before: list[Job], after: list[Job]
+) -> None:
+    """Mirror a magnet job's new place into qBittorrent's own queue (#85).
+
+    Best effort: qBittorrent may be unreachable (the VPN reconnects) or may not hold the
+    torrent any more; the app's queue is authoritative and the request still succeeds. Only
+    the moved torrent is moved, by as many places as it travelled among the app's queued
+    magnets; top/bottom are used when it becomes first/last. A torrent qBittorrent does not
+    have, or that has already finished, is left alone.
+    """
+    qbit = request.app.state.qbit
+    if qbit is None or job.type != "magnet":
+        return
+    old_order = [queued.id for queued in before if queued.type == "magnet"]
+    new_order = [queued.id for queued in after if queued.type == "magnet"]
+    if job.id not in old_order or job.id not in new_order:
+        return
+    old_index, new_index = old_order.index(job.id), new_order.index(job.id)
+    delta = new_index - old_index
+    if delta == 0:
+        return
+    infohash = job.external_id.lower()
+    try:
+        torrents = await asyncio.to_thread(qbit.list_torrents, hashes=[infohash])
+        if not torrents or torrents[0].finished:
+            return
+        if new_index == 0:
+            await asyncio.to_thread(qbit.move_torrents, [infohash], "top")
+        elif new_index == len(new_order) - 1:
+            await asyncio.to_thread(qbit.move_torrents, [infohash], "bottom")
+        else:
+            move = "up" if delta < 0 else "down"
+            for _ in range(abs(delta)):
+                await asyncio.to_thread(qbit.move_torrents, [infohash], move)
+    except QbitError as exc:
+        logger.warning(
+            "could not mirror the queue position to qBittorrent",
+            extra={"job_id": job.id, "error": str(exc)},
+        )
+
+
 async def dismiss_job(job_id: int, request: Request):
     job, failure = await _own_job(request, job_id)
     if failure is not None:
@@ -396,3 +490,4 @@ def register(app: FastAPI) -> None:
     app.add_api_route("/api/jobs/{job_id}/dismiss", restore_job, methods=["DELETE"])
     app.add_api_route("/api/jobs/{job_id}/retry", retry_job, methods=["POST"])
     app.add_api_route("/api/jobs/{job_id}/priority", set_job_priority, methods=["PATCH"])
+    app.add_api_route("/api/jobs/{job_id}/position", set_job_position, methods=["PATCH"])

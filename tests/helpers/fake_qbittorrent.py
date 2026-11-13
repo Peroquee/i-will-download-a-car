@@ -187,6 +187,13 @@ class FakeQbittorrent:
                     return self.reply(200, json.dumps(items), {"Content-Type": "application/json"})
                 if path == "torrents/recheck":
                     return self.reply(200, "")
+                if path in {
+                    "torrents/topPrio",
+                    "torrents/bottomPrio",
+                    "torrents/increasePrio",
+                    "torrents/decreasePrio",
+                }:
+                    return self.reply(200, "")
                 if path == "torrents/delete":
                     if fake.delete_status != 200:
                         return self.reply(fake.delete_status, "bad")

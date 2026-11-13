@@ -31,6 +31,8 @@
     var finishedLimit = 10;      // finished downloads shown before "Show 50"
     var busy = {};               // "ack:12", "ack-all", "retry:7", "dismiss:7" while a request runs
     var priorityErrors = {};     // job id -> why switching its high priority failed (#85)
+    var queueErrors = {};        // job id -> why moving it in the queue failed (#85)
+    var draggingJobId = null;    // a pointer drag is in progress: no polling re-render
 
     function el(tag, className, text) {
       var node = document.createElement(tag);
@@ -143,6 +145,8 @@
 
     function activeRow(job) {
       var li = el("li", "job");
+      li.dataset.jobId = String(job.id);
+      li.dataset.status = job.status;
       var top = el("div", "job-top");
       var name = el("span", "job-name", job.label);
       if (job.high_priority) name.appendChild(el("span", "priority-badge", t("jobs.priority")));
@@ -152,6 +156,9 @@
       var meta = [t("jobs.id", { id: job.id })];
       var kind = L.kindKey(job.kind);
       if (kind) meta.push(t(kind));
+      if (job.status === "queued" && job.queue_position != null) {
+        meta.push(t("jobs.queue_position", { n: job.queue_position }));
+      }
       li.appendChild(el("div", "job-meta", meta.join(" · ")));
       if (job.progress != null) {
         var bar = el("progress");
@@ -164,12 +171,148 @@
       var line = parts.length ? parts.join(" · ")
         : t(job.status === "queued" ? "dash.waiting" : "dash.starting");
       li.appendChild(el("span", "job-percent", line));
+      /* Only queued jobs have a place in the queue; the handle moves one (drag or arrows, #85). */
+      if (job.status === "queued") li.appendChild(queueHandle(job));
       /* Only queued and downloading rows may change their priority (an organizing one is a 409). */
       if (job.status === "queued" || job.status === "downloading") {
         li.appendChild(priorityButton(job));
       }
       if (priorityErrors[job.id]) li.appendChild(el("p", "job-error", priorityErrors[job.id]));
+      if (queueErrors[job.id]) li.appendChild(el("p", "job-error", queueErrors[job.id]));
       return li;
+    }
+
+    /* ------------------------------------------------------------ the waiting queue (#85) */
+
+    function queuedJobs() {
+      return dashData ? dashData.active.filter(function (job) {
+        return job.status === "queued";
+      }) : [];
+    }
+
+    function queueRow(jobId) {
+      var rows = $("dash-active-list").children;
+      for (var i = 0; i < rows.length; i++) {
+        if (rows[i].dataset && rows[i].dataset.jobId === String(jobId)) return rows[i];
+      }
+      return null;
+    }
+
+    function queueRows() {
+      var rows = $("dash-active-list").children;
+      var queued = [];
+      for (var i = 0; i < rows.length; i++) {
+        if (rows[i].dataset && rows[i].dataset.status === "queued") queued.push(rows[i]);
+      }
+      return queued;
+    }
+
+    function announcePosition(job, total) {
+      var target = $("queue-announcer");
+      if (target) {
+        target.textContent = t("jobs.queue_moved", { n: job.queue_position, total: total });
+      }
+    }
+
+    function moveJob(job, target) {
+      var total = queuedJobs().length;
+      if (target < 1 || target > total || target === job.queue_position) {
+        announcePosition(job, total);
+        return;
+      }
+      var key = "move:" + job.id;
+      busy[key] = true;
+      delete queueErrors[job.id];
+      renderDashboard();
+      ctx.request("PATCH", "/api/jobs/" + job.id + "/position", { position: target })
+        .then(function (reply) {
+          delete busy[key];
+          if (reply.status === 200) {
+            var moved = reply.data && typeof reply.data.queue_position === "number"
+              ? reply.data.queue_position : target;
+            var announcer = $("queue-announcer");
+            if (announcer) {
+              announcer.textContent = t("jobs.queue_moved", { n: moved, total: total });
+            }
+            return refreshDashboard();
+          }
+          queueErrors[job.id] = queueFailure(reply);
+          renderDashboard();
+        }).catch(function () {
+          delete busy[key];
+          queueErrors[job.id] = t("jobs.queue_failed");
+          renderDashboard();
+        });
+    }
+
+    function queueFailure(reply) {
+      var detail = reply.data && typeof reply.data.detail === "string" ? reply.data.detail : "";
+      return t("jobs.queue_failed") + (detail ? " " + detail : "");
+    }
+
+    function queueHandle(job) {
+      var handle = el("button", "ghost small queue-handle", "☰");
+      handle.type = "button";
+      handle.dataset.jobId = String(job.id);
+      handle.disabled = !!busy["move:" + job.id];
+      handle.setAttribute("aria-label", t("jobs.queue_handle", { label: job.label }));
+      handle.title = t("jobs.queue_hint");
+      handle.addEventListener("keydown", function (event) {
+        if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+        if (busy["move:" + job.id]) return;
+        event.preventDefault();
+        moveJob(job, (job.queue_position || 0) + (event.key === "ArrowUp" ? -1 : 1));
+      });
+      handle.addEventListener("pointerdown", function (event) {
+        startDrag(event, job);
+      });
+      return handle;
+    }
+
+    function startDrag(event, job) {
+      if (event.button != null && event.button !== 0) return;
+      event.preventDefault();
+      var handle = event.currentTarget;
+      var rows = queueRows();
+      var start = -1;
+      for (var i = 0; i < rows.length; i++) {
+        if (rows[i].dataset.jobId === String(job.id)) start = i;
+      }
+      if (start < 0) return;
+      var target = start;
+      var row = rows[start];
+      draggingJobId = job.id;
+      row.classList.add("queue-dragging");
+      if (handle.setPointerCapture && event.pointerId != null) {
+        handle.setPointerCapture(event.pointerId);
+      }
+      function mark(index) {
+        for (var i = 0; i < rows.length; i++) rows[i].classList.remove("queue-drop-target");
+        rows[index].classList.add("queue-drop-target");
+      }
+      function indexAt(y) {
+        for (var i = 0; i < rows.length; i++) {
+          var box = rows[i].getBoundingClientRect ? rows[i].getBoundingClientRect() : null;
+          if (box && y < box.top + box.height / 2) return i;
+        }
+        return rows.length - 1;
+      }
+      function onMove(moveEvent) {
+        target = indexAt(moveEvent.clientY);
+        mark(target);
+      }
+      function finish() {
+        handle.removeEventListener("pointermove", onMove);
+        handle.removeEventListener("pointerup", finish);
+        handle.removeEventListener("pointercancel", finish);
+        row.classList.remove("queue-dragging");
+        for (var i = 0; i < rows.length; i++) rows[i].classList.remove("queue-drop-target");
+        draggingJobId = null;
+        if (target !== start) moveJob(job, target + 1);
+      }
+      handle.addEventListener("pointermove", onMove);
+      handle.addEventListener("pointerup", finish);
+      handle.addEventListener("pointercancel", finish);
     }
 
     /* Switch high priority on a queued or downloading job (#85). The button says the state with
@@ -740,7 +883,8 @@
       if (view !== "dashboard") return;
       refreshDashboard();
       root.setInterval(function () {
-        if (document.visibilityState !== "hidden") refreshDashboard();
+        /* Re-rendering while a finger or mouse holds a row would drop the drag (#85). */
+        if (document.visibilityState !== "hidden" && draggingJobId == null) refreshDashboard();
       }, DASH_POLL_MS);
       document.addEventListener("visibilitychange", function () {
         if (document.visibilityState === "visible") refreshDashboard();
