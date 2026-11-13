@@ -452,6 +452,85 @@ def test_a_get_on_the_retry_route_is_not_allowed(client):
     assert client.get("/api/jobs/1/retry").status_code == 405
 
 
+# --- switching high priority on an existing job (#85) ---
+
+
+def patch_priority(client, job_id, high, headers=None):
+    return client.patch(
+        f"/api/jobs/{job_id}/priority", json={"high_priority": high}, headers=headers
+    )
+
+
+@pytest.mark.parametrize("status", ["queued", "downloading"])
+def test_the_priority_of_a_queued_or_downloading_job_can_be_switched(client, status):
+    job = add_magnet_job(client, status=status)
+    response = patch_priority(client, job.id, True)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["id"] == job.id
+    assert body["status"] == status
+    assert body["high_priority"] is True
+    assert jobs.get_job(client.app.state.db, job.id).priority == 1
+
+    response = patch_priority(client, job.id, False)
+    assert response.status_code == 200
+    assert response.json()["high_priority"] is False
+    assert jobs.get_job(client.app.state.db, job.id).priority == 0
+
+
+@pytest.mark.parametrize("status", ["organizing", "done", "failed"])
+def test_the_priority_of_a_finished_failed_or_organizing_job_is_a_409(client, status):
+    job = add_magnet_job(client, status=status)
+    response = patch_priority(client, job.id, True)
+    assert response.status_code == 409
+    assert response.json()["job_id"] == job.id
+    stored = jobs.get_job(client.app.state.db, job.id)
+    assert stored.status == status
+    assert stored.priority == 0
+
+
+def test_the_priority_of_an_unknown_job_is_a_404(client):
+    response = patch_priority(client, 999, True)
+    assert response.status_code == 404
+    assert response.json() == {"detail": "no such job"}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"high_priority": "yes"},
+        {"high_priority": 1},
+        {"high_priority": None},
+        {"high_priority": True, "extra": 1},
+    ],
+)
+def test_a_bad_priority_body_is_a_422(client, body):
+    job = add_magnet_job(client)
+    response = client.patch(f"/api/jobs/{job.id}/priority", json=body)
+    assert response.status_code == 422
+    assert jobs.get_job(client.app.state.db, job.id).priority == 0
+
+
+def test_the_priority_route_refuses_cross_site_requests(client):
+    job = add_magnet_job(client)
+    response = patch_priority(client, job.id, True, headers={"Sec-Fetch-Site": "cross-site"})
+    assert response.status_code == 403
+    assert jobs.get_job(client.app.state.db, job.id).priority == 0
+
+
+def test_switching_a_youtube_job_high_wakes_its_worker(tmp_path, fake, monkeypatch):
+    # The real worker must not claim the job while the test is about to switch it (#85).
+    monkeypatch.setattr("ytp.youtube_jobs.YoutubeWorker.run_one", lambda self: False)
+    with running(tmp_path, fake) as client:
+        db = client.app.state.db
+        job, _ = jobs.submit_job(db, "youtube", VIDEO, json.dumps(YT))
+        wakes: list[bool] = []
+        monkeypatch.setattr(client.app.state.youtube_worker, "wake", lambda: wakes.append(True))
+        assert patch_priority(client, job.id, True).status_code == 200
+        assert wakes == [True]
+
+
 def test_migrated_old_rows_have_no_source_and_the_magnet_endpoint_stores_it(client):
     response = client.post("/api/magnet", json={"magnet": MAGNET, "metadata": MOVIE})
     assert response.status_code == 201

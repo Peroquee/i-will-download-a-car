@@ -19,6 +19,12 @@ POST /api/jobs/{id}/retry
     qBittorrent, a video to the download worker). 200 with the job summary; 404 unknown job;
     409 not failed; 502/503 as for POST /api/magnet when qBittorrent refuses or is unavailable
     (the job is then `failed` again with that reason).
+
+PATCH /api/jobs/{id}/priority
+    {"high_priority": bool}: switch high priority on an existing job (#85), with exactly the
+    behaviour it has when the job was created with it. Only `queued` and `downloading` jobs can
+    change (409 otherwise: done, failed, organizing, or dismissed); 404 for an unknown or foreign
+    job; 422 for a body without a strict boolean. On success the job row in the list's shape.
 """
 
 from __future__ import annotations
@@ -31,6 +37,7 @@ import time
 from typing import Any
 
 from fastapi import FastAPI, Request
+from pydantic import BaseModel, ConfigDict, StrictBool
 
 from . import accounts, jobs
 from .apiutil import hand_to_qbittorrent, problem, visible_to
@@ -320,6 +327,38 @@ async def _own_job(request: Request, job_id: int):
     return job, None
 
 
+class PriorityRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    high_priority: StrictBool
+
+
+async def set_job_priority(job_id: int, body: PriorityRequest, request: Request):
+    """PATCH /api/jobs/{id}/priority: switch high priority on an existing job (#85).
+
+    Nothing more is done here: the priority manager notices the new flag on its next tick (it
+    reads the jobs table each time) and holds or resumes the normal torrents; the queue's
+    `claim_next_queued` sees it as well. A running yt-dlp or podcast job is never cancelled.
+    """
+    job, failure = await _own_job(request, job_id)
+    if failure is not None:
+        return failure
+    db = request.app.state.db
+    changed = await asyncio.to_thread(jobs.set_priority, db, job_id, body.high_priority)
+    if not changed:
+        # Done, failed, organizing, cancelled or dismissed: the job's priority is history.
+        return problem(409, "only a queued or downloading job can change its priority", job.id)
+    updated = await asyncio.to_thread(jobs.get_job, db, job_id)
+    if body.high_priority:  # let an idle download worker take the now-preferred job
+        worker = {
+            YOUTUBE_JOB_TYPE: request.app.state.youtube_worker,
+            PODCAST_JOB_TYPE: request.app.state.podcast_worker,
+        }.get(updated.type)
+        if worker is not None:
+            worker.wake()
+    return summarize(updated, {}, {})
+
+
 async def dismiss_job(job_id: int, request: Request):
     job, failure = await _own_job(request, job_id)
     if failure is not None:
@@ -356,3 +395,4 @@ def register(app: FastAPI) -> None:
     app.add_api_route("/api/jobs/{job_id}/dismiss", dismiss_job, methods=["POST"])
     app.add_api_route("/api/jobs/{job_id}/dismiss", restore_job, methods=["DELETE"])
     app.add_api_route("/api/jobs/{job_id}/retry", retry_job, methods=["POST"])
+    app.add_api_route("/api/jobs/{job_id}/priority", set_job_priority, methods=["PATCH"])

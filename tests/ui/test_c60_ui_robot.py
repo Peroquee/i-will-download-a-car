@@ -212,10 +212,25 @@ def base_url(tmp_path_factory: pytest.TempPathFactory):
         db, "b" * 40, json.dumps({"type": "movies", "title": "Seeded Magnet", "year": 2000})
     )
     job_store.mark_failed(db, seeded_magnet.id, "seeded failure")
+    # An active download whose high priority the dashboard test switches on and off (#85).
+    job_store.submit_magnet_job(
+        db, "c" * 40, json.dumps({"type": "movies", "title": "Switchable Magnet", "year": 2001})
+    )
     qbit.torrents.append(
         {
             "hash": "b" * 40,
             "name": "Seeded Magnet",
+            "state": "downloading",
+            "progress": 0.4,
+            "size": 1000,
+            "amount_left": 600,
+            "save_path": str(root / "downloads"),
+        }
+    )
+    qbit.torrents.append(
+        {
+            "hash": "c" * 40,
+            "name": "Switchable Magnet",
             "state": "downloading",
             "progress": 0.4,
             "size": 1000,
