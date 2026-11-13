@@ -548,6 +548,7 @@ class SafeFetcher:
         kind: str,
         *,
         require_https: bool = False,
+        allow_host: Callable[[str], bool] | None = None,
         method: str = "GET",
         body: bytes | None = None,
         content_type: str | None = None,
@@ -557,6 +558,10 @@ class SafeFetcher:
         content type, the connected socket). `require_https` refuses a downgrade on any hop
         (used by the search downloads, whose gate allows https only, #91 review).
 
+        `allow_host` is the source's download-host rule: every hop, including the final one,
+        must pass it. A checked initial URL is not enough — an allowed host (or an open
+        redirect on it) could send the download to an arbitrary public host.
+
         `method`/`body`/`content_type` are for JSON APIs (#92-#94). A redirect of a non-GET
         request is refused: repeating a POST silently at a new address would hide where the
         request really goes.
@@ -564,6 +569,8 @@ class SafeFetcher:
         target = check_url(url)
         if require_https and target.scheme != "https":
             raise FetchError("blocked", "the address is not https")
+        if allow_host is not None and not allow_host(target.host):
+            raise FetchError("blocked", "the address is not one this source may use")
         for _hop in range(MAX_REDIRECTS + 1):
             addresses = resolve_public(target, self._resolver, self._blocked_networks())
             conn = response = sock = None
@@ -604,6 +611,8 @@ class SafeFetcher:
                 target = check_url(urljoin(target.url, location))
                 if require_https and target.scheme != "https":
                     raise FetchError("blocked", "a redirect left https")
+                if allow_host is not None and not allow_host(target.host):
+                    raise FetchError("blocked", "a redirect left this source's hosts")
                 continue
             if status in {404, 410}:
                 conn.close()
@@ -644,6 +653,7 @@ class SafeFetcher:
         max_bytes: int,
         deadline_seconds: float = SMALL_DEADLINE,
         require_https: bool = False,
+        allow_host: Callable[[str], bool] | None = None,
         method: str = "GET",
         body: bytes | None = None,
         content_type: str | None = None,
@@ -657,6 +667,7 @@ class SafeFetcher:
             url,
             kind,
             require_https=require_https,
+            allow_host=allow_host,
             method=method,
             body=body,
             content_type=content_type,
@@ -702,11 +713,16 @@ class SafeFetcher:
         deadline_seconds: float = 3600.0,
         progress: Callable[[int, int | None], None] | None = None,
         require_https: bool = False,
+        allow_host: Callable[[str], bool] | None = None,
         user_agent: str | None = None,
     ) -> Fetched:
         """Stream a big answer into `destination` (which must not exist yet)."""
         conn, response, target, content_type, sock = self._open(
-            url, kind, require_https=require_https, user_agent=user_agent
+            url,
+            kind,
+            require_https=require_https,
+            allow_host=allow_host,
+            user_agent=user_agent,
         )
         started = self._clock()
         too_slow = FetchError("network", "the download took too long and was stopped")

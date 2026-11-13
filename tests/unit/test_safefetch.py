@@ -437,6 +437,22 @@ def test_a_redirected_post_is_refused_instead_of_sent_somewhere_else(world, serv
 
 
 @pytest.mark.security
+def test_a_redirect_to_another_public_host_is_refused_by_the_host_allow_list(world, server):
+    world.names["other.example"] = ["151.101.1.69"]
+    server.routes["/go"] = (302, {"Location": "https://other.example/x"}, b"")
+    with pytest.raises(FetchError) as error:
+        world.fetcher().fetch_bytes(
+            "https://podcast.example/go",
+            kind="json",
+            max_bytes=1000,
+            allow_host=lambda host: host == "podcast.example",
+        )
+    assert error.value.kind == "blocked"
+    assert "hosts" in error.value.message
+    assert server.seen == ["podcast.example /go"], "the unapproved host was never contacted"
+
+
+@pytest.mark.security
 def test_a_redirect_to_a_private_address_is_refused_and_never_requested(world, server):
     world.names["internal.example"] = ["192.168.178.1"]
     server.routes["/go"] = (302, {"Location": "http://internal.example/admin"}, b"")

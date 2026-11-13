@@ -42,13 +42,15 @@ class FakeFetcher:
         self.final_url: str | None = None
         self.gate: threading.Event | None = None
         self.require_https: list[bool] = []
+        self.allow_host: list = []
 
     def download(
         self, url, destination, *, kind, max_bytes, deadline_seconds=0, progress=None,
-        require_https=False,
+        require_https=False, allow_host=None,
     ):  # fmt: skip
         self.calls.append((kind, url, max_bytes, deadline_seconds))
         self.require_https.append(require_https)
+        self.allow_host.append(allow_host)
         if self.gate is not None:
             self.gate.wait(5)
         answer = self.files.get(url)
@@ -255,6 +257,9 @@ def test_a_series_episode_is_filed_like_a_torrent_episode_and_nothing_is_left_be
     assert max_bytes == 90_000_000_000
     assert deadline == DEADLINE_SECONDS == 4 * 3600
     assert world.fetcher.require_https == [True], "a redirect must not downgrade to http"
+    (allowed,) = world.fetcher.allow_host
+    assert allowed("cdn.example") is True
+    assert allowed("evil.example") is False, "a redirect must stay on the source's hosts"
 
 
 def test_a_movie_is_filed_as_title_year(world):

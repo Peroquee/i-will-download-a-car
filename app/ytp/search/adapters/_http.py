@@ -48,17 +48,25 @@ def get_json(
     user_agent: str,
     deadline: float,
     max_bytes: int = MAX_JSON_BYTES,
+    not_found_empty: bool = False,
 ) -> Any:
-    """`GET url` through the SafeFetcher and parse the answer as JSON."""
+    """`GET url` through the SafeFetcher and parse the answer as JSON.
+
+    `not_found_empty` is for an API that answers a search without matches with HTTP 404 and an
+    error body (LibriVox): the caller gets `{}` instead of a source warning.
+    """
     try:
         fetched = fetcher.fetch_bytes(
             url,
             kind="json",
             max_bytes=max_bytes,
             deadline_seconds=_seconds_left(deadline),
+            require_https=True,
             user_agent=user_agent,
         )
     except FetchError as error:
+        if not_found_empty and error.kind == "not_found":
+            return {}
         raise SourceError(error.message) from None
     return _json(fetched)
 
@@ -85,6 +93,7 @@ def post_json(
             kind="json",
             max_bytes=max_bytes,
             deadline_seconds=_seconds_left(deadline),
+            require_https=True,
             method="POST",
             body=body,
             content_type=content_type,
