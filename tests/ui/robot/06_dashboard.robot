@@ -65,13 +65,16 @@ The High Priority Of A Download Can Be Switched On And Off
     Wait Until Element Is Visible    id:dash-jobs-view
     ${row}=    Set Variable    xpath=//li[contains(@class,'job')][contains(.,'Switchable Magnet')]
     ${button}=    Set Variable    ${row}//button[contains(@class,'priority-toggle')]
+    ${badge}=    Set Variable    ${row}//span[contains(@class,'priority-badge')]
     Wait Until Element Is Visible    ${button}
     Element Attribute Value Should Be    ${button}    aria-pressed    false
+    Element Should Not Be Visible    ${badge}
     Click Button    ${button}
     Wait Until Keyword Succeeds    15s    0.5s    Element Attribute Value Should Be    ${button}    aria-pressed    true
-    Element Should Contain    ${row}    High priority
+    Wait Until Element Is Visible    ${badge}
     Click Button    ${button}
     Wait Until Keyword Succeeds    15s    0.5s    Element Attribute Value Should Be    ${button}    aria-pressed    false
+    Wait Until Element Is Not Visible    ${badge}
 
 The Alert Strip Marks Everything As Read
     Wait Until Element Is Visible    id:alert-strip-ack
