@@ -16,6 +16,7 @@ from ytp.config import Settings
 from ytp.db import Database
 from ytp.direct_jobs import (
     DEADLINE_SECONDS,
+    FREE_SPACE_CHECK_BYTES,
     JOB_TYPE,
     DirectJobMetadata,
     DirectWorker,
@@ -25,6 +26,7 @@ from ytp.direct_jobs import (
     workdir_key,
 )
 from ytp.safefetch import Fetched, FetchError
+from ytp.search.service import UnknownSource
 
 URL = "https://cdn.example/media/episode-7.mp4"
 MP4 = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 200
@@ -39,9 +41,14 @@ class FakeFetcher:
         self.content_type = "video/mp4"
         self.final_url: str | None = None
         self.gate: threading.Event | None = None
+        self.require_https: list[bool] = []
 
-    def download(self, url, destination, *, kind, max_bytes, deadline_seconds=0, progress=None):
+    def download(
+        self, url, destination, *, kind, max_bytes, deadline_seconds=0, progress=None,
+        require_https=False,
+    ):  # fmt: skip
         self.calls.append((kind, url, max_bytes, deadline_seconds))
+        self.require_https.append(require_https)
         if self.gate is not None:
             self.gate.wait(5)
         answer = self.files.get(url)
@@ -158,9 +165,18 @@ def test_the_metadata_needs_the_fields_of_its_target():
     ]:
         with pytest.raises(ValueError, match=f"a {target} download needs"):
             DirectJobMetadata(source="s", item_id="i", url=URL, title="T", target=target, **missing)
-    with pytest.raises(ValueError, match=r"episode 1\.\.9999"):
+    with pytest.raises(ValueError, match="greater than or equal to 1"):
         DirectJobMetadata(
             source="s", item_id="i", url=URL, title="T", target="series", season=1, episode=0
+        )
+    # The existing metadata form sends the season as text ("1"); it must not be a 422.
+    meta = DirectJobMetadata(
+        source="s", item_id="i", url=URL, title="T", target="series", season="1", episode="7"
+    )
+    assert (meta.season, meta.episode) == (1, 7)
+    with pytest.raises(ValueError, match="true/false"):
+        DirectJobMetadata(
+            source="s", item_id="i", url=URL, title="T", target="series", season=True, episode=7
         )
     with pytest.raises(ValueError, match=r"Must not contain"):
         DirectJobMetadata(
@@ -185,6 +201,9 @@ def test_the_work_folder_name_is_short_and_safe():
         ("", "https://a/x", "https://a/y.webm", "", ".webm"),
         ("", "https://a/x", "https://a/y", "video/x-matroska", ".mkv"),
         ("", "https://a/x", "https://a/y", "audio/mpeg; charset=binary", ".mp3"),
+        # What the server sent outranks a hint: audio/mp4 with hint "mp4" is .m4a, not .mp4.
+        ("mp4", "https://a/x", "https://a/y", "audio/mp4", ".m4a"),
+        ("mp4", "https://a/x.mp4", "https://a/y.webm", "", ".webm"),
         ("exe", "https://a/x.php", "https://a/y", "application/octet-stream", None),
         ("", "https://a/x.html", "https://a/y", "text/html", None),
     ],
@@ -204,6 +223,7 @@ def test_the_extension_comes_from_the_hint_the_addresses_or_the_type_but_only_kn
         ("https://a/x", "audio/x-mpegurl", b""),
         ("https://a/x", "application/dash+xml", b""),
         ("https://a/x", "video/mp4", b"#EXTM3U\n#EXT-X-VERSION:3"),
+        ("https://a/x", "video/mp4", b"\xef\xbb\xbf#EXTM3U\n#EXT-X-VERSION:3"),
         ("https://a/x", "video/mp4", b"<?xml version"),
     ],
 )
@@ -234,6 +254,7 @@ def test_a_series_episode_is_filed_like_a_torrent_episode_and_nothing_is_left_be
     assert (kind, url) == ("media", URL)
     assert max_bytes == 90_000_000_000
     assert deadline == DEADLINE_SECONDS == 4 * 3600
+    assert world.fetcher.require_https == [True], "a redirect must not downgrade to http"
 
 
 def test_a_movie_is_filed_as_title_year(world):
@@ -310,6 +331,112 @@ def test_progress_and_details_are_reported_while_downloading_and_cleared_after(w
     assert worker.progress[job.id] == 25
     assert seen["done_bytes"] == 50
     assert seen["total_bytes"] == 200
+
+
+@pytest.mark.parametrize(
+    ("target", "extra", "library"),
+    [
+        ("movies", {"year": 2008}, "Filme"),
+        ("series", {"season": 1, "episode": 7}, "Serien"),
+        ("audiobooks", {"author": "Autor"}, "Hörbücher"),
+        ("music", {"artist": "Band", "album": "Album"}, "Musik"),
+        ("video", {"channel": "ARD"}, "Youtube"),
+    ],
+)
+def test_a_long_non_ascii_title_still_files_and_fits_the_file_system(
+    tmp_path, target, extra, library
+):
+    """`Name` counts characters, the file system counts bytes. 200 CJK characters are 600
+    bytes; the finished download used to be lost in `os.rename` (review #91)."""
+    world = World(tmp_path)
+    try:
+        if target in {"audiobooks", "music"}:
+            url = "https://cdn.example/a.mp3"
+            world.fetcher.files[url] = b"ID3" + b"\x00" * 100
+            world.fetcher.content_type = "audio/mpeg"
+            extra = {**extra, "url": url}
+        status = world.run(target=target, title="龍" * 200, **extra)
+        assert status == ("done", None), status
+        files = [p for p in (world.tmp / library).rglob("*") if p.is_file()]
+        assert len(files) == 1
+        relative = files[0].relative_to(world.tmp / library)
+        assert all(len(part.encode()) <= 255 for part in relative.parts), relative
+    finally:
+        world.db.close()
+
+
+def test_a_title_with_the_word_sample_is_still_filed(world):
+    """The sample filter is for torrent packs; our one downloaded file is trusted (review #91)."""
+    assert world.run(target="movies", title="The Sample", year=2008) == ("done", None)
+    assert world.tree("Filme") == ["The Sample (2008)/The Sample (2008).mp4"]
+
+
+@pytest.mark.parametrize(
+    ("target", "extra", "library"),
+    [
+        ("movies", {"year": 2008}, "Filme"),
+        ("series", {"season": 1, "episode": 7}, "Serien"),
+        ("audiobooks", {"author": "Goethe"}, "Hörbücher"),
+        ("music", {"artist": "Band", "album": "Album"}, "Musik"),
+        ("video", {"channel": "ARD"}, "Youtube"),
+    ],
+)
+def test_a_job_filed_before_a_crash_finishes_on_the_next_run(tmp_path, target, extra, library):
+    """A crash between the hardlink into the library and the `done` row used to make the job
+    fail forever (the re-download is a new inode; `execute` saw a conflict). Review #91."""
+    world = World(tmp_path)
+    try:
+        if target in {"audiobooks", "music"}:
+            url = "https://cdn.example/a.mp3"
+            world.fetcher.files[url] = b"ID3" + b"\x00" * 100
+            world.fetcher.content_type = "audio/mpeg"
+            extra = {**extra, "url": url}
+        job = world.queue(target=target, **extra)
+        assert world.worker().run_one()
+        assert world.status(job.id) == ("done", None)
+        with world.db.transaction() as conn:
+            conn.execute("UPDATE jobs SET status = 'queued' WHERE id = ?", (job.id,))
+        assert world.worker().run_one()
+        assert world.status(job.id) == ("done", None), world.status(job.id)
+        assert len(world.tree(library)) == 1
+    finally:
+        world.db.close()
+
+
+def test_a_source_removed_from_the_registry_fails_readably(world):
+    job = world.queue()
+
+    def gone(source: str, host: str) -> bool:
+        raise UnknownSource(source)
+
+    world.host_allowed = gone
+    assert world.worker().run_one()
+    assert world.status(job.id) == (
+        "failed",
+        "the search source is no longer available; pick the result again",
+    )
+    assert world.fetcher.calls == []
+
+
+def test_the_worker_removes_stale_incomplete_folders_at_start(world):
+    root = world.tmp / "downloads/incomplete/direct"
+    (root / "deadbeef").mkdir(parents=True)
+    (root / "deadbeef/download.part").write_bytes(b"x")
+    world.worker()._sweep_workdirs()
+    assert list(root.iterdir()) == []
+
+
+def test_the_progress_hook_stops_before_the_volume_is_full(world, monkeypatch):
+    class Usage:
+        free = 0
+        total = 0
+        used = 0
+
+    worker = world.worker()
+    job = world.queue()
+    monkeypatch.setattr("ytp.direct_jobs.shutil.disk_usage", lambda path: Usage())
+    with pytest.raises(FetchError, match="not enough free space"):
+        worker._progress(job)(FREE_SPACE_CHECK_BYTES, 2 * FREE_SPACE_CHECK_BYTES)
 
 
 # --- refusals: the library and the incomplete folder stay empty ------------------------------

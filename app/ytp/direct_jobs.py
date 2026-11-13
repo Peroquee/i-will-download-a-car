@@ -24,16 +24,25 @@ Rules (see #86):
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import logging
 import shutil
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, StrictInt, ValidationError, model_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    ValidationError,
+    model_validator,
+)
 
 from . import jobs
 from .clients.jellyfin import LibraryRefresher
@@ -50,8 +59,10 @@ from .metadata import (
 )
 from .organizer import (
     AUDIO_EXTENSIONS,
+    MAX_NAME_BYTES,
     VIDEO_EXTENSIONS,
     OrganizeError,
+    Plan,
     execute,
     plan_audio,
     plan_movie,
@@ -59,11 +70,13 @@ from .organizer import (
 )
 from .podcasts import TYPE_EXTENSIONS, PodcastError, file_into
 from .safefetch import FetchError
+from .search.service import UnknownSource
 
 logger = logging.getLogger(__name__)
 
 JOB_TYPE = "direct"
 MIN_FREE_BYTES = 1024**3  # refuse to start with less than 1 GiB free
+FREE_SPACE_CHECK_BYTES = 64 * 1024**2  # while streaming, look at the free space this often
 DEADLINE_SECONDS = 4 * 3600.0
 # target -> the library it is filed into (the LIBRARY_VARS keys of config.py)
 LIBRARY_KEYS = {
@@ -89,6 +102,19 @@ _PLAYLIST_TYPES = ("mpegurl", "x-mpegurl", "dash+xml", "vnd.ms-sstr")
 _PLAYLIST_SUFFIXES = (".m3u8", ".m3u", ".mpd", ".ism")
 
 
+def _not_a_bool(value: object) -> object:
+    """True/False would pass as 1/0; a season is never a flag (see ytp.metadata)."""
+    if isinstance(value, bool):
+        raise ValueError("Input should be a number, not true/false")
+    return value
+
+
+# Numeric text is what the existing metadata form sends ("season": "1"); the model accepts it
+# and the range is the same as the organizer's (`ytp.metadata`).
+SeasonNumber = Annotated[int, BeforeValidator(_not_a_bool), Field(ge=0, le=9999)]
+EpisodeNumber = Annotated[int, BeforeValidator(_not_a_bool), Field(ge=1, le=9999)]
+
+
 class DirectJobMetadata(BaseModel):
     """What `jobs.metadata` holds for a direct job. The names become folder and file names."""
 
@@ -104,8 +130,8 @@ class DirectJobMetadata(BaseModel):
     size_bytes: int | None = None
     # per target (the organizer's metadata, see ytp.metadata)
     year: Year | None = None  # movies
-    season: StrictInt | None = None  # series
-    episode: StrictInt | None = None  # series
+    season: SeasonNumber | None = None  # series
+    episode: EpisodeNumber | None = None  # series
     author: Name | None = None  # audiobooks
     artist: Name | None = None  # music
     album: Name | None = None  # music
@@ -123,10 +149,6 @@ class DirectJobMetadata(BaseModel):
         for field_name in needed:
             if getattr(self, field_name) is None:
                 raise ValueError(f"a {self.target} download needs {field_name}")
-        if self.target == "series" and not (
-            0 <= self.season <= 9999 and 1 <= self.episode <= 9999  # type: ignore[operator]
-        ):
-            raise ValueError("season must be 0..9999 and episode 1..9999")
         return self
 
     def to_json(self) -> str:
@@ -142,16 +164,55 @@ def workdir_key(external_id: str) -> str:
     return hashlib.sha256(external_id.encode()).hexdigest()[:24]
 
 
+def _already_filed(plan: Plan, source: Path) -> bool:
+    """Is every planned target already a regular file of exactly this size?
+
+    `execute` only recognises a hardlink to the same inode as "already there". After a crash
+    between filing and `done` the job is downloaded again, so the target is a different inode
+    with the same bytes; without this check the job would fail on every retry (review #91).
+    Same name and size is the app's existing idempotency rule (`podcasts._unique_target`).
+    """
+    if not plan.links:
+        return False
+    try:
+        size = source.stat().st_size
+    except OSError:
+        return False
+    for link in plan.links:
+        target = link.target
+        try:
+            if target.is_symlink() or not target.is_file() or target.stat().st_size != size:
+                return False
+        except OSError:
+            return False
+    return True
+
+
+def _fit_name(text: str, reserve: int = 0) -> str:
+    """Cut a (already safe) name to what one file-system component can hold, in BYTES.
+
+    `Name` limits a title to 200 characters, but a file name is limited to 255 *bytes*; 84 CJK
+    characters plus ".mp4" already exceed that. Without this, the download finished and was
+    then lost in `os.rename` (review of #91). `reserve` is for the extension and any suffix the
+    planner adds around the name.
+    """
+    room = max(1, MAX_NAME_BYTES - reserve)
+    fitted = text
+    while len(fitted.encode()) > room:
+        fitted = fitted[:-1]
+    return fitted.rstrip() or "download"
+
+
 def choose_extension(hint: str, url: str, final_url: str, content_type: str) -> str | None:
-    """`.mp4`, `.mkv`, `.mp3` ...: from the plan's hint, the addresses and the content type, in
-    that order, and only from the fixed list of video and audio extensions."""
-    candidates: list[str] = []
-    if hint:
-        candidates.append("." + hint.lower().lstrip("."))
-    for address in (url, final_url):
-        candidates.append(Path(urlsplit(address).path).suffix.lower())
+    """`.mp4`, `.mkv`, `.mp3` ...: from the final address, the answer's content type, the
+    original address and the plan's hint, in that order, and only from the fixed list of video
+    and audio extensions. What the server actually sent outranks a hint (review of #91)."""
+    candidates: list[str] = [Path(urlsplit(final_url).path).suffix.lower()]
     main = content_type.split(";", 1)[0].strip().lower()
     candidates.append(_TYPE_EXTENSIONS.get(main, ""))
+    candidates.append(Path(urlsplit(url).path).suffix.lower())
+    if hint:
+        candidates.append("." + hint.lower().lstrip("."))
     for candidate in candidates:
         if candidate in _EXTENSIONS:
             return candidate
@@ -165,7 +226,8 @@ def looks_like_playlist(url: str, content_type: str, head: bytes) -> bool:
         return True
     if Path(urlsplit(url).path).suffix.lower() in _PLAYLIST_SUFFIXES:
         return True
-    return head.lstrip().startswith((b"#EXTM3U", b"<?xml", b"<MPD"))
+    # A UTF-8 BOM is a legal start of the file and must not hide the first line (review #91).
+    return head.removeprefix(b"\xef\xbb\xbf").lstrip().startswith((b"#EXTM3U", b"<?xml", b"<MPD"))
 
 
 class DirectWorker(QueueWorker):
@@ -192,6 +254,26 @@ class DirectWorker(QueueWorker):
         self._host_allowed = host_allowed  # (source name, host) -> may we download from it?
         self._min_free = min_free_bytes
 
+    # ------------------------------------------------------------------ the loop
+
+    def run(self, stop: threading.Event) -> None:
+        # A hard kill can leave a work folder behind for a job that is already done or failed;
+        # it would never be claimed again and could hold up to SEARCH_DIRECT_MAX_GB. At start no
+        # job is being processed, so every folder here is waste (review #91).
+        self._sweep_workdirs()
+        super().run(stop)
+
+    def _sweep_workdirs(self) -> None:
+        root = self.settings.downloads_dir / "incomplete" / self.workdir_name
+        if not root.is_dir() or root.is_symlink():
+            return
+        for child in root.iterdir():
+            if child.is_dir() and not child.is_symlink():
+                shutil.rmtree(child, ignore_errors=True)
+            else:
+                with contextlib.suppress(OSError):
+                    child.unlink()
+
     # ------------------------------------------------------------------ one job
 
     def _process(self, job: Job) -> None:
@@ -203,16 +285,26 @@ class DirectWorker(QueueWorker):
         if job.external_id != job_external_id(meta.source, meta.item_id):
             self._fail(job, "the stored job data does not match its result; pick it again")
             return
-        parts = urlsplit(meta.url)
-        host = parts.hostname or ""
+        try:
+            parts = urlsplit(meta.url)
+            host = parts.hostname or ""
+        except ValueError:
+            self._fail(job, "the download address is not one this source may use")
+            return
         # The address was checked when the job was made; it is checked again now, with the
         # current registry, because a stored address is not trusted for being stored (#86).
+        try:
+            host_allowed = self._host_allowed(meta.source, host)
+        except UnknownSource:
+            # The registry changed between queueing and running: say so, do not crash the job.
+            self._fail(job, "the search source is no longer available; pick the result again")
+            return
         if (
             parts.scheme != "https"
             or not host
             or parts.username is not None
             or parts.password is not None
-            or not self._host_allowed(meta.source, host)
+            or not host_allowed
         ):
             self._fail(job, "the download address is not one this source may use")
             return
@@ -256,6 +348,7 @@ class DirectWorker(QueueWorker):
                     max_bytes=max_bytes,
                     deadline_seconds=DEADLINE_SECONDS,
                     progress=self._progress(job),
+                    require_https=True,  # a redirect must not downgrade the download (#91 review)
                 )
             except FetchError as error:
                 self._fail(job, error.message)
@@ -274,9 +367,18 @@ class DirectWorker(QueueWorker):
             if not jobs.transition(self.db, job.id, "organizing", expected=("downloading",)):
                 return  # someone else changed the job; leave it alone
             # The planners pick video or audio files by extension: give the file its real one.
-            # The name is ours (the title), never the server's.
-            source_file = workdir / f"{sanitize_name(meta.title, 'download')}{extension}"
-            part.rename(source_file)
+            # The name is ours (the title), never the server's; cut it to the file system's
+            # BYTE limit so a long non-ASCII title cannot lose the finished download.
+            stem = _fit_name(
+                sanitize_name(meta.title, "download"),
+                len(extension.encode()) + (5 if meta.target == "video" else 0),
+            )
+            source_file = workdir / f"{stem}{extension}"
+            try:
+                part.rename(source_file)
+            except OSError as error:
+                self._fail(job, f"could not name the file: {error.strerror or error}")
+                return
             try:
                 note = self._file(meta, source_file, library)
             except (OrganizeError, PodcastError) as error:
@@ -297,26 +399,55 @@ class DirectWorker(QueueWorker):
             shutil.rmtree(workdir, ignore_errors=True)
 
     def _file(self, meta: DirectJobMetadata, source: Path, library: Path) -> str | None:
-        """Put the one file where the torrent organizer would put it. Returns the job note."""
+        """Put the one file where the torrent organizer would put it. Returns the job note.
+
+        One file from our own download is not a torrent pack: the sample/junk filters must not
+        throw a film called "The Sample" away. The names are cut to the file system's byte limit
+        (the planners only check the final file name, not the folder it goes into).
+        """
+        extension = source.suffix
         if meta.target == "video":
-            file_into(source, library, (meta.channel or "",), source.name)
+            channel = _fit_name(meta.channel or "")
+            file_into(source, library, (channel,), source.name)
             return None
         if meta.target == "movies":
+            title = _fit_name(meta.title, len(extension.encode()) + len(f" ({meta.year})"))
             plan = plan_movie(
-                MovieMetadata(type="movies", title=meta.title, year=meta.year), source, library
+                MovieMetadata(type="movies", title=title, year=meta.year),
+                source,
+                library,
+                ignore_sample=True,
             )
         elif meta.target == "series":
+            title = _fit_name(meta.title, len(extension.encode()) + len(" - S9999E9999"))
             plan = plan_series(
                 SeriesMetadata(
-                    type="series", title=meta.title, season=[meta.season], episode=meta.episode
+                    type="series", title=title, season=[meta.season], episode=meta.episode
                 ),
                 source,
                 library,
+                ignore_sample=True,
             )
         elif meta.target == "audiobooks":
-            plan = plan_audio(meta.author or "", meta.title, source, library)
+            plan = plan_audio(
+                _fit_name(meta.author or ""),
+                _fit_name(meta.title),
+                source,
+                library,
+                ignore_sample=True,
+            )
         else:
-            plan = plan_audio(meta.artist or "", meta.album or "", source, library)
+            plan = plan_audio(
+                _fit_name(meta.artist or ""),
+                _fit_name(meta.album or ""),
+                source,
+                library,
+                ignore_sample=True,
+            )
+        if _already_filed(plan, source):
+            # A crash (or a closed database) after the hardlink but before `done`: the library
+            # already has this exact file. Do not call it a conflict and fail forever (#91).
+            return None
         result = execute(plan, library, self.settings.downloads_dir)
         if result.conflicts:
             return (
@@ -326,9 +457,22 @@ class DirectWorker(QueueWorker):
 
     def _progress(self, job: Job):
         reached = {"quarter": 0}
+        checked = {"bytes": 0}
         started = time.monotonic()
 
         def hook(done: int, total: int | None) -> None:
+            # The start check used the plan's size, which can be absent or a lie. While the bytes
+            # stream in, stop before the volume is actually full (review #91).
+            if done - checked["bytes"] >= FREE_SPACE_CHECK_BYTES:
+                checked["bytes"] = done
+                try:
+                    free = shutil.disk_usage(self.settings.downloads_dir).free
+                except OSError:
+                    free = None
+                if free is not None and free < self._min_free:
+                    raise FetchError(
+                        "too_large", "not enough free space on the media volume; download stopped"
+                    )
             if not total:
                 return
             self.progress[job.id] = min(int(done * 100 / total), 100)

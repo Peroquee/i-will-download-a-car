@@ -372,6 +372,7 @@ async def set_job_priority(job_id: int, body: PriorityRequest, request: Request)
         worker = {
             YOUTUBE_JOB_TYPE: request.app.state.youtube_worker,
             PODCAST_JOB_TYPE: request.app.state.podcast_worker,
+            DIRECT_JOB_TYPE: request.app.state.direct_worker,
         }.get(updated.type)
         if worker is not None:
             worker.wake()
@@ -410,6 +411,7 @@ async def set_job_position(job_id: int, body: PositionRequest, request: Request)
     worker = {
         YOUTUBE_JOB_TYPE: request.app.state.youtube_worker,
         PODCAST_JOB_TYPE: request.app.state.podcast_worker,
+        DIRECT_JOB_TYPE: request.app.state.direct_worker,
     }.get(moved.type)
     if worker is not None:
         worker.wake()

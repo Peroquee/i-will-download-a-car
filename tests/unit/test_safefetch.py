@@ -111,6 +111,18 @@ def test_a_non_ascii_path_and_query_are_percent_encoded():
     assert target.url == "https://cdn.example.com/folge-%C3%A4.mp3?q=%C3%BC&x=1%202"
 
 
+def test_require_https_refuses_plain_http_before_resolving_or_dialling():
+    """Search downloads are gated to https; a redirect must not downgrade them (#91 review)."""
+    fetcher = SafeFetcher(
+        resolver=lambda host, port: (_ for _ in ()).throw(AssertionError("resolved")),
+        dialer=lambda target, ip: (_ for _ in ()).throw(AssertionError("dialled")),
+    )
+    with pytest.raises(FetchError) as error:
+        fetcher.fetch_bytes("http://example.org/x", kind="media", max_bytes=10, require_https=True)
+    assert error.value.kind == "blocked"
+    assert "not https" in error.value.message
+
+
 # --- which addresses count as public --------------------------------------------------------------
 
 
