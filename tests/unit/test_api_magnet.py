@@ -175,6 +175,26 @@ def test_high_priority_must_be_a_boolean(client, fake):
     assert rows(client) == []
 
 
+# --- a package of several films (#84) ------------------------------------------------------------
+
+
+def test_a_movie_package_is_stored_in_the_metadata(client, fake):
+    assert post(client, metadata={**MOVIE, "paket": True}).status_code == 201
+    assert json.loads(rows(client)[0]["metadata"])["paket"] is True
+
+
+def test_a_normal_movie_stores_the_same_metadata_as_before(client, fake):
+    assert post(client).status_code == 201
+    assert json.loads(rows(client)[0]["metadata"]) == MOVIE
+
+
+def test_paket_must_be_a_boolean(client, fake):
+    response = post(client, metadata={**MOVIE, "paket": "yes"})
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "metadata", "movies", "paket"]
+    assert rows(client) == []
+
+
 # --- validation: field-level 422, nothing stored or sent ----------------------------------------
 
 

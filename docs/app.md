@@ -253,6 +253,7 @@ debounced refresh of that library (`request_refresh(<folder>)`, #11).
 | type | target |
 |---|---|
 | movies | `Filme/Title (2008)/Title (2008).mkv`, subtitles next to it keep their language suffix (`Title (2008).de.srt`) |
+| movies, `paket` (#84) | every video file on its own: `Filme/Title (Year)/Title (Year).mkv`, the name read from the file name; without a year its cleaned file name; subtitles next to each film come along |
 | series | `Serien/Title/Season 03/Title - S03E07.mkv` |
 | audiobooks | `Hörbücher/Author/Title/<audio files as they are, disc folders kept>` + `cover.jpg`/`folder.jpg` |
 | music | `Musik/Artist/Album/<audio files as they are, disc folders kept>` + cover |
@@ -268,6 +269,13 @@ debounced refresh of that library (`request_refresh(<folder>)`, #11).
   metadata (it describes the content). Two files for one episode: the larger is kept. Files
   without an episode number are skipped (with a note in the log); a pack with none at all fails.
 - **Movies:** the largest video file; further videos are treated as extras and not linked.
+- **Movie packages (`"paket": true`, #84):** every remaining video file is filed on its own as
+  `Filme/Title (Year)/Title (Year).ext`. The title and year come from the file name (the last
+  19xx/20xx number; release tags such as `1080p`, `BluRay`, `x265`, `DTS-HD.MA.7.1`, `GERMAN` and a
+  trailing `-GROUP` are removed); without a year the cleaned file name is used. Subtitles next
+  to a film come along. Samples, trailers, featurettes and other extras are left out by name,
+  and a video below 10 % of the largest one is treated as an extra too; two files naming the
+  same `Title (Year)` keep the first and note the other. Without `paket` nothing changes.
 - **Junk is not linked:** `.nfo`, `.txt`, `.url`, checksums, executables, posters, sample files
   (a `sample` word in the name or a `Sample/` folder), screenshot folders; video types take only
   videos and subtitles, audio types only audio and covers.
@@ -542,7 +550,7 @@ schema and uses the qBittorrent category names (`movies`, `series`, `audiobooks`
 
 | `type` | required | optional |
 |---|---|---|
-| `movies` | `title`, `year` (1870 to next year) | |
+| `movies` | `title`, `year` (1870 to next year) | `paket` (true = the torrent holds several films, #84) |
 | `series` | `title`, `season` (1 to 9999) | `episode` (1 to 9999); none = a season pack |
 | `audiobooks` | `author`, `title` | |
 | `music` | `artist`, `album` | |
