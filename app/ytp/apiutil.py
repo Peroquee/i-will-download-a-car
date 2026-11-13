@@ -78,7 +78,11 @@ async def fetch_torrent_file(fetcher, url: str) -> bytes:
     or ValueError with a readable message. The caller has checked the address against the
     source's allowed hosts."""
     fetched = await asyncio.to_thread(
-        fetcher.fetch_bytes, url, kind="torrent", max_bytes=MAX_TORRENT_FILE_BYTES
+        fetcher.fetch_bytes,
+        url,
+        kind="torrent",
+        max_bytes=MAX_TORRENT_FILE_BYTES,
+        require_https=True,  # the gate allows https only; a redirect must not downgrade (#90)
     )
     inspect_torrent(fetched.body)
     return fetched.body
@@ -114,7 +118,7 @@ async def upload_torrent_file(
     """`add_torrent_file` for a queued job, with the failure handling of `hand_to_qbittorrent`."""
     try:
         await asyncio.to_thread(qbit.add_torrent_file, data, category)
-    except QbitError as exc:
+    except (QbitError, ValueError) as exc:
         reason = str(exc)
         await asyncio.to_thread(jobs.mark_failed, db, job.id, reason)
         logger.warning(

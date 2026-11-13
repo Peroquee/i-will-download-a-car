@@ -292,6 +292,13 @@ async def retry_job(job_id: int, request: Request):
     if qbit is None:
         return problem(503, "qBittorrent is not configured", job.id)
     source = await asyncio.to_thread(jobs.get_source, db, job.id)
+    if (
+        source is not None
+        and source.startswith(TORRENT_URL_PREFIX)
+        and request.app.state.fetcher is None
+    ):
+        # Do not requeue a job we cannot hand to qBittorrent: it would sit in the queue forever.
+        return problem(503, "the fetcher is not available; see /health", job.id)
     magnet = source or f"magnet:?xt=urn:btih:{job.external_id}"
     queued, outcome = await asyncio.to_thread(
         jobs.submit_magnet_job, db, job.external_id, metadata_json

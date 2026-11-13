@@ -18,7 +18,7 @@ from tests.helpers.fake_search import FakeAdapter, context, fake_registry, spec_
 from ytp import torrentfile
 from ytp.safefetch import Fetched, FetchError, SafeFetcher, content_type_ok
 from ytp.search.base import DownloadPlan, SourceError, SourceSpec
-from ytp.search.service import SearchService
+from ytp.search.service import MAX_RESOLVING_PER_ACCOUNT, SearchService
 from ytp.search_download import PlanRefused, check_plan
 
 TORRENT_FILE = Path(__file__).resolve().parents[2] / "tests/fixtures/torrents/hello.torrent"
@@ -36,7 +36,7 @@ class FakeFetcher:
         self.files: dict[str, bytes | FetchError] = {TORRENT_URL: TORRENT_FILE.read_bytes()}
         self.calls: list[tuple[str, str, int]] = []
 
-    def fetch_bytes(self, url, *, kind, max_bytes, deadline_seconds=None):
+    def fetch_bytes(self, url, *, kind, max_bytes, deadline_seconds=None, require_https=False):
         self.calls.append((kind, url, max_bytes))
         answer = self.files.get(url)
         if answer is None:
@@ -198,6 +198,30 @@ def test_a_hostile_plan_is_a_502_and_no_downloader_is_called(world, hostile, cap
 
 
 @pytest.mark.security
+@pytest.mark.parametrize(
+    "hostile",
+    [
+        DownloadPlan(kind="direct", url="https://[::1", title="T"),
+        DownloadPlan(kind="youtube", url="https://[::1", title="T"),
+        DownloadPlan(kind="direct", url=None, title="T"),  # type: ignore[arg-type]
+        DownloadPlan(kind="torrent", url=f"magnet://[::1?xt=urn:btih:{MAGNET_HASH}", title="T"),
+    ],
+)
+def test_a_malformed_plan_is_a_502_not_a_500(world, hostile, caplog):
+    """A source (or an adapter bug) can hand back an address `urlsplit()` cannot read. The
+    endpoint promises 502 and no downloader; it must not raise a 500 on the security boundary."""
+    world.archive.plans["bad"] = hostile
+    with caplog.at_level(logging.WARNING):
+        answer = post(world, item_id="bad", target="movies")
+    assert answer.status_code == 502, answer.text
+    assert (
+        "not one this app may use" in answer.json()["detail"]
+        or "no usable" in answer.json()["detail"]
+    )
+    nothing_happened(world)
+
+
+@pytest.mark.security
 def test_a_kind_the_source_may_not_hand_out_is_refused(world):
     world.tube.plans["t"] = plan("torrent", MAGNET)
     assert post(world, source="tube", item_id="t").status_code == 502
@@ -291,6 +315,16 @@ def test_a_source_that_fails_to_resolve_is_a_502(world):
     world.archive.resolve = lambda item_id, deadline: (_ for _ in ()).throw(SourceError("down"))
     assert post(world).status_code == 502
     nothing_happened(world)
+
+
+def test_an_adapter_bug_while_resolving_is_a_502_not_a_500(world, caplog):
+    world.archive.resolve = lambda item_id, deadline: (_ for _ in ()).throw(RuntimeError("boom"))
+    with caplog.at_level(logging.ERROR):
+        answer = post(world)
+    assert answer.status_code == 502, answer.text
+    assert "failed to resolve" in answer.json()["detail"]
+    nothing_happened(world)
+    assert any(r.getMessage() == "search adapter failed to resolve" for r in caplog.records)
 
 
 # --- the handoffs ------------------------------------------------------------------------------
@@ -489,6 +523,74 @@ def test_without_qbittorrent_a_torrent_is_a_503_but_a_direct_download_still_work
         assert client.post("/api/search/download", json=body).status_code == 201
     finally:
         client.__exit__(None, None, None)
+
+
+def test_a_download_ask_respects_the_source_rate_limit(world):
+    """`resolve()` uses the same token bucket as a search (#86): a page must not hammer a source."""
+    slow = FakeAdapter(
+        spec_for(
+            "archive",
+            kinds=ALL_KINDS,
+            allowed_hosts=("archive.example", "cdn.example"),
+            rate_limit_per_second=0.001,
+            burst=1,
+        )
+    )
+    slow.plans = {"direct1": plan("direct", FILE_URL, title="Tatort")}
+    world.app.state.search = SearchService(
+        fake_registry(slow), world.app.state.settings, lambda: world.app.state.db, context()
+    )
+    body = {
+        "source": "archive",
+        "item_id": "direct1",
+        "target": "video",
+        "metadata": {"channel": "ARD"},
+    }
+    assert world.client.post("/api/search/download", json=body).status_code == 201
+    second = world.client.post("/api/search/download", json=body)
+    assert second.status_code == 502, second.text
+    assert "too often" in second.json()["detail"]
+
+
+def test_too_many_resolves_of_one_account_are_a_429(world):
+    world.app.state.search._resolving[1] = MAX_RESOLVING_PER_ACCOUNT
+    answer = post(world, item_id="direct1", target="video", metadata={"channel": "ARD"})
+    assert answer.status_code == 429, answer.text
+    assert "still being prepared" in answer.json()["detail"]
+    nothing_happened(world)
+
+
+def test_a_duplicate_direct_job_reports_the_stored_target(world):
+    first = post(world, item_id="direct1", target="video", metadata={"channel": "ARD"})
+    assert first.status_code == 201, first.text
+    again = post(world, item_id="direct1", target="movies", metadata={"year": 2008})
+    assert again.status_code == 200, again.text
+    assert again.json()["duplicate"] is True
+    assert again.json()["target"] == "video", "the stored job is still a video, not a movie"
+    (row,) = rows(world)
+    assert json.loads(row["metadata"])["target"] == "video"
+
+
+def test_a_duplicate_torrent_job_reports_the_stored_target(world):
+    first = post(world, item_id="magnet1", target="movies", metadata=MOVIE)
+    assert first.status_code == 201, first.text
+    again = post(
+        world, item_id="magnet1", target="audiobooks", metadata={"author": "A", "title": "T"}
+    )
+    assert again.status_code == 200, again.text
+    assert again.json()["duplicate"] is True
+    assert again.json()["target"] == "movies", "the stored job is still a movie"
+    (row,) = rows(world)
+    assert json.loads(row["metadata"])["type"] == "movies"
+
+
+def test_retrying_a_torrent_file_without_a_fetcher_is_a_503_and_keeps_the_job_failed(world):
+    world.qbit.add_result = "Fails."
+    assert post(world, item_id="file1").status_code == 502
+    world.app.state.fetcher = None
+    answer = world.client.post("/api/jobs/1/retry")
+    assert answer.status_code == 503, answer.text
+    assert rows(world)[0]["status"] == "failed", "do not requeue a job we cannot hand over"
 
 
 @pytest.mark.parametrize(

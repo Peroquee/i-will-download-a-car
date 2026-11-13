@@ -26,9 +26,11 @@ called. Then the job is handed over the way the existing routes do it:
 
 The answer has the shape of the magnet and YouTube routes:
 201 {"id", "type", "kind", "target", "status": "queued", "duplicate": false}, 200 with
-`duplicate: true`, 422 for a bad body, an unknown or switched-off source, an item id of the wrong
-shape or metadata that does not fit the target, 502 when the source or its plan is unusable, 503
-when the needed downloader is not configured. Every account may call it.
+`duplicate: true` (and the target the STORED job uses), 422 for a bad body, an unknown or
+switched-off source, an item id of the wrong shape or metadata that does not fit the target, 429
+when too many downloads of one account are being prepared, 502 when the source or its plan is
+unusable, 503 when the needed downloader is not configured. Every account may call it.
+`resolve()` acquires the source's token bucket, so a download is as fair to sources as a search.
 """
 
 from __future__ import annotations
@@ -58,7 +60,7 @@ from .magnet import InvalidMagnet, infohash_from_magnet
 from .metadata import metadata_to_json, parse_metadata
 from .safefetch import FetchError
 from .search.base import DownloadPlan, InvalidItemId, SourceError, SourceSpec, validate_item_id
-from .search.service import SearchService, UnknownSource
+from .search.service import SearchBusy, SearchService, UnknownSource
 from .torrentfile import inspect as inspect_torrent
 from .youtube import InvalidVideoUrl, parse_video_url
 from .youtube_jobs import JOB_TYPE as YOUTUBE_JOB_TYPE
@@ -86,29 +88,49 @@ class PlanRefused(Exception):
     """The adapter's plan is not one this app may act on (wrong kind, scheme or host)."""
 
 
+def _safe_host(url: object) -> str:
+    """The host of a (possibly malformed) plan address, for a log line. Never raises."""
+    if not isinstance(url, str):
+        return ""
+    try:
+        return (urlsplit(url).hostname or "")[:80]
+    except ValueError:
+        return ""
+
+
 def check_plan(spec: SourceSpec, plan: DownloadPlan) -> None:
-    """The SSRF gate: raises PlanRefused unless the plan's address is one the source may use."""
+    """The SSRF gate: raises PlanRefused unless the plan's address is one the source may use.
+
+    Every failure mode is a `PlanRefused`; a malformed address from a source (or one of another
+    type than `str`) must be a 502, not an uncaught `ValueError`/`AttributeError` (review #90).
+    """
     if plan.kind not in spec.kinds:
         raise PlanRefused(f"{spec.label} may not hand out {plan.kind} downloads")
+    if not isinstance(plan.url, str):
+        raise PlanRefused("the plan has no usable address")
     url = plan.url.strip()
     if plan.kind == "youtube":
         try:
             parse_video_url(url)
-        except InvalidVideoUrl as exc:
+        except (InvalidVideoUrl, ValueError, TypeError) as exc:
             raise PlanRefused("not a YouTube video address") from exc
         return
     if plan.kind == "torrent" and url.lower().startswith("magnet:"):
         try:
             infohash_from_magnet(url)
-        except InvalidMagnet as exc:
+        except (InvalidMagnet, ValueError, TypeError) as exc:
             raise PlanRefused("not a usable magnet link") from exc
         return
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+        parts_host = parts.hostname
+    except ValueError as exc:
+        raise PlanRefused("the address cannot be read") from exc
     if parts.scheme != "https":
         raise PlanRefused("the address is not https")
     if parts.username is not None or parts.password is not None:
         raise PlanRefused("the address carries credentials")
-    host = (parts.hostname or "").lower()
+    host = (parts_host or "").lower()
     if not host or not spec.allows_host(host):
         raise PlanRefused(f"the host {host[:80] or '(none)'} is not one {spec.label} may use")
     if plan.kind == "direct" and looks_like_playlist(url, "", b""):
@@ -122,12 +144,24 @@ def _metadata_problem(error: ValidationError, target: str = "") -> JSONResponse:
     return problem(422, f"metadata{'.' + where if where else ''}: {first.get('msg')}")
 
 
+def _stored_target(job: jobs.Job, fallback: str) -> str:
+    """The target the STORED job uses. A duplicate must not report the target that was asked for
+    when the existing job was made for another one (review #90)."""
+    if job.type == "magnet":
+        return job.metadata.get("type", fallback)  # the organizer's `type` is the category
+    if job.type == "direct":
+        return job.metadata.get("target", fallback)
+    if job.type == "youtube":
+        return job.metadata.get("target", "video")
+    return fallback
+
+
 def _answer(job: jobs.Job, kind: str, target: str, duplicate: bool, **extra: Any) -> JSONResponse:
     body = {
         "id": job.id,
         "type": job.type,
         "kind": kind,
-        "target": target,
+        "target": _stored_target(job, target),
         "status": job.status,
         "duplicate": duplicate,
         **extra,
@@ -149,25 +183,32 @@ async def download(body: DownloadRequest, request: Request) -> JSONResponse:
         return problem(422, f"the source {spec.label} is switched off")
     account = request.state.account
 
-    # 1. The adapter turns the id into a plan; the browser never sent an address.
+    # 1. The adapter turns the id into a plan; the browser never sent an address. The service
+    # also acquires the source's token bucket (the same one a search uses) and caps how many
+    # resolves one account may have in flight (#86 fairness; review #90).
+    deadline = time.monotonic() + RESOLVE_SECONDS
     try:
         plan = await asyncio.wait_for(
-            asyncio.to_thread(
-                service.adapter(body.source).resolve, item_id, time.monotonic() + RESOLVE_SECONDS
-            ),
+            asyncio.to_thread(service.resolve, body.source, item_id, deadline, account.id),
             timeout=RESOLVE_SECONDS + 1.0,
         )
     except InvalidItemId as error:
         return problem(422, str(error))
     except SourceError as error:
         return problem(502, f"{spec.label}: {error}")
+    except SearchBusy as error:
+        return problem(429, str(error))
     except TimeoutError:
         return problem(502, f"{spec.label} did not answer in time")
+    except Exception:  # a bug in an adapter must not become a 500 on the security boundary
+        logger.exception("search adapter failed to resolve", extra={"source": body.source})
+        return problem(502, f"{spec.label} failed to resolve the result")
     if not isinstance(plan, DownloadPlan):
         logger.error("adapter returned no plan", extra={"source": body.source})
         return problem(502, f"{spec.label} gave no usable download")
 
-    # 2. The gate: scheme, host and kind against the source's registration.
+    # 2. The gate: scheme, host and kind against the source's registration. A malformed plan
+    # is a refusal (502), never an uncaught exception; the log line only carries the host.
     try:
         check_plan(spec, plan)
     except PlanRefused as error:
@@ -176,10 +217,13 @@ async def download(body: DownloadRequest, request: Request) -> JSONResponse:
             extra={
                 "source": body.source,
                 "kind": plan.kind,
-                "host": (urlsplit(plan.url).hostname or "")[:80],
+                "host": _safe_host(plan.url),
                 "reason": str(error),
             },
         )
+        return problem(502, f"the address {spec.label} gave is not one this app may use")
+    except Exception:  # belt and braces: a plan is untrusted input to this boundary
+        logger.exception("download plan could not be checked", extra={"source": body.source})
         return problem(502, f"the address {spec.label} gave is not one this app may use")
 
     # 3. The handoff, per kind.
@@ -233,7 +277,7 @@ async def _torrent(request: Request, body: DownloadRequest, plan: DownloadPlan) 
         reason = getattr(exc, "message", None) or str(exc)
         logger.warning(
             "torrent file unusable",
-            extra={"source": body.source, "host": urlsplit(url).hostname, "error": reason},
+            extra={"source": body.source, "host": _safe_host(url), "error": reason},
         )
         return problem(502, f"the .torrent file could not be used: {reason}")
     job, outcome = await asyncio.to_thread(
@@ -359,7 +403,7 @@ async def _direct(
         extra={
             "job_id": job.id,
             "source": body.source,
-            "host": urlsplit(plan.url).hostname,
+            "host": _safe_host(plan.url),
             "outcome": outcome,
         },
     )
