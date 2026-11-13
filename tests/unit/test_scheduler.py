@@ -107,6 +107,7 @@ def test_the_migration_creates_app_state_without_touching_the_first_tables(datab
         "0017_poll_settings.sql",
         "0018_indexes_and_constraints.sql",
         "0019_smart_checks.sql",
+        "0020_job_queue_position.sql",
     ]
 
 

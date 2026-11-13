@@ -109,6 +109,7 @@ def test_the_app_exposes_only_the_known_routes(tmp_path):
         "/api/jobs",  # the job list (#26)
         "/api/jobs/{job_id}/retry",
         "/api/jobs/{job_id}/priority",  # switch high priority on an existing job (#85)
+        "/api/jobs/{job_id}/position",  # move a waiting job in the queue (#85)
         "/api/jobs/{job_id}/dismiss",  # hide a failed job (dismissed, not deleted)
         "/api/jobs/dismiss-failed",
         "/api/subscriptions",  # channel subscriptions (#19)
