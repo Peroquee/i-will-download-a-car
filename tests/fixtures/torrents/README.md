@@ -1,0 +1,2 @@
+`hello.torrent` is a 174-byte single-file v1 .torrent (name `hello.txt`, length 12, one zero-filled 20-byte piece) written with `ytp.torrentfile.encode` for the torrent unit tests.
+Its expected infohash, `1211a2552cbe5a70fcd0c61660d464b3f625624c`, was computed independently of the module: the script found the `4:info` marker in the raw bytes and took the SHA-1 of the bytes after it up to, but excluding, the final `e` that closes the outer dict.

@@ -7,6 +7,7 @@ import socket
 import threading
 import time
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 
@@ -23,6 +24,10 @@ from ytp.clients.qbittorrent import (
 from ytp.magnet import InvalidMagnet
 
 HASH = "0123456789abcdef0123456789abcdef01234567"
+TORRENT_FILE = (
+    Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "torrents" / "hello.torrent"
+)
+TORRENT_HASH = "1211a2552cbe5a70fcd0c61660d464b3f625624c"
 MAGNET = f"magnet:?xt=urn:btih:{HASH}&dn=Debian%20ISO&tr=udp%3A%2F%2Ftracker.example%3A1%2Fannounce"
 
 
@@ -359,6 +364,78 @@ def test_an_unknown_category_is_refused_before_anything_is_sent(fake, category):
     with pytest.raises(ValueError, match="category"):
         client_for(fake).add_magnet(MAGNET, category)
     assert fake.seen == []
+
+
+# --- add a .torrent file (#89) ---------------------------------------------------------------
+
+
+def test_add_torrent_file_uploads_the_file_as_multipart_with_category_and_auto_tmm(fake):
+    data = TORRENT_FILE.read_bytes()
+    infohash = client_for(fake).add_torrent_file(data, "audiobooks")
+    assert infohash == TORRENT_HASH
+    (call,) = fake.calls("torrents/add")
+    assert call.method == "POST"
+    assert call.headers["content-type"].startswith("multipart/form-data; boundary=")
+    assert call.form == {"category": ["audiobooks"], "autoTMM": ["true"]}
+    assert call.files == {"torrents": (f"{TORRENT_HASH}.torrent", data)}
+    assert call.query == {}
+
+
+@pytest.mark.parametrize("category", CATEGORIES)
+def test_every_known_category_is_accepted_for_a_torrent_file(fake, category):
+    client_for(fake).add_torrent_file(TORRENT_FILE.read_bytes(), category)
+    assert fake.calls("torrents/add")[0].form["category"] == [category]
+
+
+@pytest.mark.parametrize("category", ["", "youtube", "Movies", "../etc"])
+def test_an_unknown_category_for_a_torrent_file_is_refused_before_anything_is_sent(fake, category):
+    with pytest.raises(ValueError, match="category"):
+        client_for(fake).add_torrent_file(TORRENT_FILE.read_bytes(), category)
+    assert fake.seen == []
+
+
+@pytest.mark.security
+@pytest.mark.parametrize(
+    "data", [b"", b"not a torrent", b"d4:infodee", TORRENT_FILE.read_bytes()[:-5]]
+)
+def test_a_file_that_is_not_a_torrent_is_refused_before_anything_is_sent(fake, data):
+    with pytest.raises(ValueError, match=r"."):
+        client_for(fake).add_torrent_file(data, "movies")
+    assert fake.seen == []
+
+
+def test_a_rejected_torrent_file_is_a_request_error_naming_the_infohash(fake):
+    fake.add_result = "Fails."
+    with pytest.raises(QbitRequestError, match=TORRENT_HASH):
+        client_for(fake).add_torrent_file(TORRENT_FILE.read_bytes(), "movies")
+
+
+def test_an_expired_session_is_renewed_once_and_the_upload_repeated(fake):
+    client = client_for(fake)
+    client.version()
+    fake.expire_session()
+    assert client.add_torrent_file(TORRENT_FILE.read_bytes(), "movies") == TORRENT_HASH
+    assert len(fake.calls("torrents/add")) == 2
+    assert fake.logins == 2
+
+
+@pytest.mark.security
+def test_the_torrent_file_content_is_never_logged(fake, caplog):
+    data = TORRENT_FILE.read_bytes()
+    fake.add_result = "Fails."
+    with caplog.at_level(logging.DEBUG):
+        with pytest.raises(QbitRequestError):
+            client_for(fake).add_torrent_file(data, "movies")
+        fake.add_result = "Ok."
+        client = client_for(fake)
+        client.version()
+        fake.expire_session()  # the client logs a warning and repeats the upload
+        client.add_torrent_file(data, "movies")
+    assert any("session expired" in r.getMessage() for r in caplog.records), "something was logged"
+    text = "\n".join(f"{r.getMessage()} {r.__dict__}" for r in caplog.records)
+    assert "hello.txt" not in text
+    assert "tracker.example" not in text
+    assert "announce" not in text
 
 
 # --- list torrents -------------------------------------------------------------------------

@@ -35,6 +35,7 @@ import http.client
 import json
 import logging
 import re
+import secrets
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -44,6 +45,7 @@ from typing import Any
 from urllib.parse import urlencode, urlsplit
 
 from ..magnet import infohash_from_magnet
+from ..torrentfile import inspect as inspect_torrent
 
 logger = logging.getLogger(__name__)
 
@@ -247,8 +249,10 @@ class QbitClient:
     def _send(
         self, method: str, path: str, *, query: Mapping[str, str] | None = None,
         form: Mapping[str, str] | None = None, cookie: str | None = None,
+        body: tuple[str, bytes] | None = None,
     ) -> tuple[int, str, http.client.HTTPMessage]:  # fmt: skip
-        """One HTTP round trip on a fresh connection. Network trouble becomes QbitUnavailable."""
+        """One HTTP round trip on a fresh connection. Network trouble becomes QbitUnavailable.
+        `body` is a prepared (content type, bytes) pair, e.g. a multipart upload (#89)."""
         target = f"/api/v2/{path}" + (f"?{urlencode(query)}" if query else "")
         headers = {
             "Host": self._host_header(),
@@ -257,10 +261,12 @@ class QbitClient:
             "Accept": "*/*",
             "User-Agent": "youtube-premium",
         }
-        body = None
+        payload = None
         if form is not None:
-            body = urlencode(form).encode()
+            payload = urlencode(form).encode()
             headers["Content-Type"] = "application/x-www-form-urlencoded"
+        elif body is not None:
+            headers["Content-Type"], payload = body
         if cookie:
             headers["Cookie"] = cookie
         conn_class = (
@@ -268,7 +274,7 @@ class QbitClient:
         )
         conn = conn_class(self._host, self._port, timeout=self._timeout)
         try:
-            conn.request(method, target, body=body, headers=headers)
+            conn.request(method, target, body=payload, headers=headers)
             response = conn.getresponse()
             text = response.read().decode("utf-8", errors="replace")
             return response.status, text, response.msg
@@ -337,15 +343,15 @@ class QbitClient:
 
     def _request(
         self, method: str, path: str, *, query: Mapping[str, str] | None = None,
-        form: Mapping[str, str] | None = None,
+        form: Mapping[str, str] | None = None, body: tuple[str, bytes] | None = None,
     ) -> tuple[int, str]:  # fmt: skip
         """An authenticated call: logs in if needed, re-logs in ONCE on 403 and repeats ONCE."""
         with self._lock:
             if self._cookie is None:
                 self._login_locked()
             for attempt in (1, 2):
-                status, body, _ = self._send(
-                    method, path, query=query, form=form, cookie=self._cookie
+                status, text, _ = self._send(
+                    method, path, query=query, form=form, cookie=self._cookie, body=body
                 )
                 if status != 403:
                     break
@@ -361,7 +367,7 @@ class QbitClient:
                 )
             if status >= 500:
                 raise QbitUnavailable(f"qBittorrent answered {status} for {path}")
-            return status, body
+            return status, text
 
     # ------------------------------------------------------------------ the API
 
@@ -400,6 +406,34 @@ class QbitClient:
             "torrents/add",
             # autoTMM makes the category's save path apply, whatever the global default is.
             form={"urls": magnet, "category": category, "autoTMM": "true"},
+        )
+        if status != 200 or body.strip() == "Fails.":
+            raise QbitRequestError(
+                f"qBittorrent did not accept torrent {infohash} (HTTP {status}: {body.strip()!r})",
+                status,
+            )
+        return infohash
+
+    def add_torrent_file(self, data: bytes, category: str) -> str:
+        """Upload a .torrent file into `category`; returns its infohash (lower-case hex, #89).
+
+        The same options as `add_magnet` (category, autoTMM), but the file travels as the
+        multipart field `torrents`: a search source like the Internet Archive offers .torrent
+        files with web seeds, which qBittorrent only knows about when it has the file itself.
+        The infohash is computed here, from the file, before anything is sent. A file that is not
+        a well-formed torrent is a ValueError (nothing is sent); the file's content is never
+        logged.
+        """
+        if category not in CATEGORIES:
+            raise ValueError(f"category must be one of {', '.join(CATEGORIES)}, got {category!r}")
+        infohash = inspect_torrent(data).infohash  # strict: name, pieces and files must be there
+        status, body = self._request(
+            "POST",
+            "torrents/add",
+            body=_multipart(
+                {"category": category, "autoTMM": "true"},
+                ("torrents", f"{infohash}.torrent", "application/x-bittorrent", data),
+            ),
         )
         if status != 200 or body.strip() == "Fails.":
             raise QbitRequestError(
@@ -489,6 +523,27 @@ class QbitClient:
 
 
 _INFOHASH = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+
+
+def _multipart(fields: Mapping[str, str], upload: tuple[str, str, str, bytes]) -> tuple[str, bytes]:
+    """A multipart/form-data body: the text fields, then ONE file (name, filename, type, bytes).
+    Returns (content type with boundary, body)."""
+    boundary = "----youtube-premium-" + secrets.token_hex(16)
+    parts: list[bytes] = []
+    for name, value in fields.items():
+        head = f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n'
+        parts.append(f"{head}{value}\r\n".encode())
+    name, filename, content_type, data = upload
+    parts.append(
+        (
+            f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"; '
+            f'filename="{filename}"\r\nContent-Type: {content_type}\r\n\r\n'
+        ).encode()
+        + data
+        + b"\r\n"
+    )
+    parts.append(f"--{boundary}--\r\n".encode())
+    return f"multipart/form-data; boundary={boundary}", b"".join(parts)
 
 
 def _hash_list(hashes: list[str]) -> str:
