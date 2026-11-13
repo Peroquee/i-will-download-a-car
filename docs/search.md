@@ -21,7 +21,8 @@ direct-download worker through the VPN proxy. The result lands in the normal Jel
   `SafeFetcher` ([podcasts.md](podcasts.md#how-feeds-and-files-are-fetched-and-why-that-is-safe)): public addresses only, through
   the VPN proxy, with size and time limits.
 * **The query is never logged.** The log line of a search holds the sources asked, the query's
-  length and 8 hex characters of its SHA-1, nothing else.
+  length and a `query_tag` (8 hex characters of an HMAC under a random per-process key, so a
+  repeat is visible within one run but nothing can be reversed from a log), nothing else.
 * **No new service, no headless browser:** it fits in the app's 1.8 GB.
 
 ## Settings

@@ -5,6 +5,7 @@ never holds the query. No network: the sources are the fakes of tests/helpers/fa
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import threading
@@ -32,7 +33,6 @@ from ytp.search.service import (
     StateUnavailable,
     TokenBucket,
     UnknownSource,
-    query_digest,
 )
 
 QUERY = "big buck bunny"
@@ -419,22 +419,26 @@ def log_lines(caplog) -> list[str]:
 
 
 @pytest.mark.security
-def test_the_search_log_line_has_the_sources_length_and_a_short_hash_but_never_the_query(
+def test_the_search_log_line_has_the_sources_length_and_a_keyed_tag_but_never_the_query(
     tmp_path, database, caplog
 ):
     secret = "Verschlusssache Nordlicht 1987"
     one = FakeAdapter(spec_for("one"), [result("one", "a")])
     two = FakeAdapter(spec_for("two"), error=SourceError("Two is down"))
+    svc = service(tmp_path, database, one, two)
     with caplog.at_level(logging.INFO, logger="ytp.search"):
-        run(service(tmp_path, database, one, two).search(secret, account_id=1))
+        run(svc.search(secret, account_id=1))
     lines = log_lines(caplog)
     search_lines = [json.loads(line) for line in lines if '"msg": "search"' in line]
     assert len(search_lines) == 1
     entry = search_lines[0]
     assert entry["sources"] == ["one", "two"]
     assert entry["query_len"] == len(secret)
-    assert entry["query_sha1_8"] == query_digest(secret)
-    assert len(entry["query_sha1_8"]) == 8
+    assert "query_sha1_8" not in entry
+    tag = entry["query_tag"]
+    assert tag == svc.query_tag(secret), "the same search repeats with the same tag in this run"
+    assert len(tag) == 8
+    assert int(tag, 16) >= 0
     assert entry["results"] == 1
     assert entry["failed"] == ["two"]
     # The negative proof of the privacy rule: not one word of the query is in any log record,
@@ -442,6 +446,27 @@ def test_the_search_log_line_has_the_sources_length_and_a_short_hash_but_never_t
     for line in lines:
         for word in secret.split():
             assert word not in line, f"the log leaks the query: {line}"
+
+
+@pytest.mark.security
+def test_the_query_tag_cannot_be_recomputed_from_the_query_alone(tmp_path, database):
+    """A plain digest of the query could be reversed with a dictionary of common titles; the tag
+    is keyed with a random per-process key, so recomputing it from the text must FAIL."""
+    secret = "Big Buck Bunny"
+    one = FakeAdapter(spec_for("one"))
+    svc = service(tmp_path, database, one)
+    tag = svc.query_tag(secret)
+    digest = secret.encode()
+    for plain in (
+        hashlib.sha1(digest, usedforsecurity=False).hexdigest(),
+        hashlib.sha256(digest).hexdigest(),
+        hashlib.md5(digest, usedforsecurity=False).hexdigest(),
+    ):
+        assert tag != plain[:8]
+    other = service(tmp_path, database, one)
+    assert other.query_tag(secret) != tag, "another process (key) gives another tag"
+    assert svc.query_tag(secret) == tag, "within one process the tag is stable"
+    assert svc.query_tag("Big Buck Bunny 2") != tag
 
 
 @pytest.mark.security

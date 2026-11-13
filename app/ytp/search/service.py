@@ -13,8 +13,10 @@ Fairness towards the sources (#86):
 * one search in flight per account: a second one answers 429 (`SearchBusy`).
 
 Privacy: the query is never logged. The log line of a search has the sources asked, the length of
-the query and the first 8 hex characters of its SHA-1, enough to see that the same search repeats,
-not what it was. tests/unit/test_search_service.py proves it.
+the query and a `query_tag`: 8 hex characters of an HMAC-SHA256 of the query under a random key
+made when the service starts (never stored or logged). Within one run the same search carries the
+same tag, so repeats are visible; without the key nobody can reverse a tag, not even for a common
+title with a dictionary. tests/unit/test_search_service.py proves it.
 
 Which sources are on: `SEARCH_SOURCES` (.env) names the ones switched on at start, empty = every
 source whose spec says `enabled_by_default` (YouTube says no). An admin's switch
@@ -26,7 +28,9 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import hmac
 import logging
+import secrets
 import threading
 import time
 from collections import OrderedDict
@@ -152,11 +156,6 @@ class SearchOutcome:
         return {"results": self.results, "warnings": self.warnings, "sources": self.sources}
 
 
-def query_digest(query: str) -> str:
-    """What the log gets instead of the query: 8 hex characters of its SHA-1."""
-    return hashlib.sha1(query.encode(), usedforsecurity=False).hexdigest()[:8]
-
-
 class SearchService:
     def __init__(
         self,
@@ -188,6 +187,8 @@ class SearchService:
             for name, entry in self._entries.items()
         }
         self._cache = ResultCache(clock=clock)
+        # The key of the log tag: random per process, never stored or logged (see the module doc).
+        self._tag_key = secrets.token_bytes(32)
         self._busy: set[int] = set()
         self._busy_lock = threading.Lock()
 
@@ -244,6 +245,10 @@ class SearchService:
     def sources_view(self) -> list[dict[str, Any]]:
         """GET /api/search/sources: what the page needs, in registry order, no secrets."""
         return [entry.spec.public_view(self.enabled(name)) for name, entry in self._entries.items()]
+
+    def query_tag(self, query: str) -> str:
+        """What the log gets instead of the query: a keyed, truncated digest (see module doc)."""
+        return hmac.new(self._tag_key, query.encode(), hashlib.sha256).hexdigest()[:8]
 
     # -- the search -------------------------------------------------------------------------
 
@@ -322,7 +327,7 @@ class SearchService:
             extra={
                 "sources": enabled,
                 "query_len": len(text),
-                "query_sha1_8": query_digest(text),
+                "query_tag": self.query_tag(text),
                 "results": len(outcome.results),
                 "failed": [warning["source"] for warning in outcome.warnings],
                 "seconds": round(self._clock() - started, 3),
