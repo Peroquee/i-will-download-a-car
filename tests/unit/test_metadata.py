@@ -58,6 +58,24 @@ def test_a_movie():
     assert (movie.title, movie.year) == ("Big Buck Bunny", 2008)
 
 
+def test_a_movie_is_not_a_package_and_keeps_its_old_json():
+    """A normal movie stores exactly the same metadata as before #84 (no `paket` key)."""
+    movie = parse_metadata(MOVIE)
+    assert movie.paket is False
+    assert "paket" not in json.loads(metadata_to_json(movie))
+
+
+def test_a_movie_package_is_stored_as_true():
+    movie = parse_metadata({**MOVIE, "paket": True})
+    assert movie.paket is True
+    assert json.loads(metadata_to_json(movie))["paket"] is True
+
+
+@pytest.mark.parametrize("value", ["true", 1, 0, None, "yes"])
+def test_paket_must_be_a_real_boolean(value):
+    assert ("movies.paket", "bool_type") in errors({**MOVIE, "paket": value})
+
+
 def test_an_episode_and_a_season_pack():
     episode = parse_metadata(SERIES)
     assert isinstance(episode, SeriesMetadata)
@@ -463,7 +481,7 @@ def client() -> TestClient:
 def test_a_valid_body_is_accepted_through_fastapi(client):
     response = client.post("/echo", json=MOVIE)
     assert response.status_code == 200
-    assert response.json() == MOVIE
+    assert response.json() == {**MOVIE, "paket": False}
 
 
 def test_a_bad_body_gets_field_level_422_errors(client):

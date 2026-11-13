@@ -575,6 +575,7 @@ def test_only_a_video_address_triggers_the_lookup(text, expected):
 def test_payloads_match_what_the_server_expects(client):
     cases = [
         ("movies", {"title": " Big Buck Bunny ", "year": "2008"}),
+        ("movies", {"title": "Trilogy", "year": "2001", "paket": True}),
         ("series", {"title": "Tatort", "season": "3", "episode": "7", "pack": False}),
         ("series", {"title": "Tatort", "season": "3", "episode": "7", "pack": True}),
         ("series", {"title": "Tatort", "season": "3", "episode": "", "pack": False}),
@@ -588,7 +589,13 @@ def test_payloads_match_what_the_server_expects(client):
         response = client.post("/api/magnet", json=payload)
         assert response.status_code in {201, 503}, (media_type, response.status_code, response.text)
         assert response.status_code != 422
-    pack = run_node(f"L.magnetPayload({json.dumps(MAGNET)}, 'series', {json.dumps(cases[2][1])})")
+    normal = run_node(f"L.magnetPayload({json.dumps(MAGNET)}, 'movies', {json.dumps(cases[0][1])})")
+    assert "paket" not in normal["metadata"], "a normal movie sends no paket key (#84)"
+    package = run_node(
+        f"L.magnetPayload({json.dumps(MAGNET)}, 'movies', {json.dumps(cases[1][1])})"
+    )
+    assert package["metadata"]["paket"] is True
+    pack = run_node(f"L.magnetPayload({json.dumps(MAGNET)}, 'series', {json.dumps(cases[3][1])})")
     assert "episode" not in pack["metadata"], "a season pack has no episode"
 
 

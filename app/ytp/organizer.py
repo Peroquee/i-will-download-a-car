@@ -4,6 +4,8 @@ For a finished torrent it builds the target paths from the job's stored metadata
 the wanted files into the library folder of the media type and asks Jellyfin (#11) to look.
 
     movies      Filme/Title (2008)/Title (2008).mkv            (+ subtitles next to it)
+    movies,     Filme/Each Film (Year)/Each Film (Year).mkv    (a package, #84: every video file
+    package     gets its own folder, named from its file name)
     series      Serien/Title/Season 03/Title - S03E07.mkv       (a pack: every episode by its
                                                                  number in the file name)
     audiobooks  Hörbücher/Author/Title/<the audio files as they are>
@@ -74,6 +76,29 @@ JUNK_DIRECTORIES = frozenset(
 MAX_NAME_BYTES = 255  # what ext4 and ZFS allow for one name
 
 _SAMPLE_WORD = re.compile(r"(^|[^a-z0-9])sample([^a-z0-9]|$)", re.IGNORECASE)
+# A package (#84) is a torrent with several films. Extras and trailers are left out by name;
+# anything much smaller than the largest video is treated as one too.
+_PACKAGE_EXTRA = re.compile(
+    r"(^|[^a-z0-9])(sample|samples|trailer|trailers|teaser|teasers|extra|extras|featurette|"
+    r"featurettes|bonus|bloopers|outtakes|interview|interviews|making[ ._-]?of|"
+    r"behind[ ._-]?the[ ._-]?scenes|deleted[ ._-]?scenes)([^a-z0-9]|$)",
+    re.IGNORECASE,
+)
+# Release tags that are not part of a film's title, e.g. "The.Matrix.1999.1080p.BluRay.x264".
+_RELEASE_TAG = re.compile(
+    r"\b("
+    r"\d{3,4}p|4k|uhd|hdr10|hdr|dv|sdr|"
+    r"blu-?ray|bdrip|brrip|web-?dl|webrip|web|hdtv|dvdrip|dvd|remux|hdcam|cam|"
+    r"x264|x265|h\.?264|h\.?265|hevc|avc|xvid|divx|av1|vp9|"
+    r"(?:aac|ac3|eac3|ddp?|dts)(?:[ .-]?hd)?(?:[ .-]?ma)?[ .-]?\d[ .-]?\d|"
+    r"aac|ac3|eac3|dts(-hd)?|truehd|atmos|ddp?|flac|mp3|opus|"
+    r"10bit|8bit|proper|repack|extended|unrated|remastered|multi|dual|dubbed|"
+    r"german|deutsch|eng|english|subs|subbed"
+    r")\b",
+    re.IGNORECASE,
+)
+_MOVIE_YEAR = re.compile(r"(?<!\d)((?:19|20)\d{2})(?!\d)")
+PACKAGE_MIN_SHARE = 0.10  # a video below 10% of the largest is an extra, not a film
 _SXXEYY = re.compile(r"(?<![A-Za-z0-9])[Ss](\d{1,4})[ ._-]*[Ee](\d{1,4})((?:[ ._-]*[Ee-]\d{1,4})*)")
 _NXNN = re.compile(r"(?<![A-Za-z0-9])(\d{1,2})x(\d{2,3})(?![A-Za-z0-9])")
 _EPISODE_ONLY = re.compile(r"(?<![A-Za-z])[Ee](?:p|pisode)?[ ._-]?(\d{1,4})(?![A-Za-z0-9])")
@@ -149,6 +174,104 @@ def _size(path: Path) -> int:
 
 
 # ------------------------------------------------------------------ the planners
+
+
+def _strip_release_tags(text: str) -> str:
+    """Remove the usual release tags from a file-name title (#84)."""
+    cleaned = _RELEASE_TAG.sub(" ", text)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" -:.,()[]{}")
+    # A trailing "-GROUP" (all caps, or letters with digits) is a release group, not the title.
+    match = re.match(r"^(.*\S)\s*-\s*([A-Za-z0-9]{2,20})$", cleaned)
+    if match and (match[2].isupper() or any(ch.isdigit() for ch in match[2])):
+        cleaned = match[1].strip()
+    return cleaned
+
+
+def movie_name_from_file(path: Path) -> str | None:
+    """The Jellyfin name `Title (Year)` from a film file name, or None if it cannot be a name.
+
+    The year is the LAST 19xx/20xx number (a title may itself begin with a year, like "2012" or
+    "1917"); the title is what comes before it, with release tags removed. A file without a
+    year keeps its cleaned name, as the issue asks.
+    """
+    stem = unicodedata.normalize("NFC", path.stem)
+    text = re.sub(r"\[[^\]]*\]", " ", stem)  # "[1080p]" is never part of a title
+    text = re.sub(r"[._]+", " ", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    matches = list(_MOVIE_YEAR.finditer(text))
+    year = int(matches[-1][1]) if matches else None
+    title_text = text[: matches[-1].start()] if matches else text
+    title_text = _strip_release_tags(title_text)
+    title_text = re.sub(r"^[\s\-:.,()\[\]{}]+|[\s\-:.,()\[\]{}]+$", "", title_text)
+    if not title_text:  # a name made only of tags: fall back to the cleaned file name
+        title_text = _strip_release_tags(re.sub(r"[._]+", " ", stem))
+    title = _component(title_text)
+    if title is None:
+        return None
+    return f"{title} ({year})" if year else title
+
+
+def _is_package_extra(path: Path, root: Path) -> bool:
+    """A sample, trailer, featurette or an obvious extra in a multi-film package (#84)."""
+    return _is_sample(path, root) or bool(_PACKAGE_EXTRA.search(path.stem))
+
+
+def plan_movie_package(root: Path, library: Path) -> Plan:
+    """A torrent that holds several films: each video file gets its own folder (#84).
+
+    Names come from the file names (`Title (Year)/Title (Year).ext`); subtitles next to a film
+    come with it. Samples, extras and trailers are left out by name, and a video much smaller
+    than the largest one is treated as an extra too. Without a year the cleaned file name is
+    used, so nothing is guessed.
+    """
+    plan = Plan()
+    files = _walk_files(root)
+    videos: list[Path] = []
+    for path in files:
+        if path.suffix.lower() not in VIDEO_EXTENSIONS:
+            continue
+        if _is_package_extra(path, root):
+            plan.skipped.append(f"{path.name}: sample, extra or trailer")
+            continue
+        videos.append(path)
+    if not videos:
+        raise OrganizeError("no video file found in the torrent")
+    largest = max(_size(path) for path in videos)
+    named: list[tuple[Path, str]] = []
+    for video in videos:
+        if len(videos) > 1 and _size(video) < largest * PACKAGE_MIN_SHARE:
+            plan.skipped.append(f"{video.name}: too small to be a film in this package")
+            continue
+        name = movie_name_from_file(video)
+        if name is None:
+            plan.skipped.append(f"{video.name}: name cannot be used as a file name here")
+            continue
+        named.append((video, name))
+    if not named:
+        raise OrganizeError("no film could be named from the file names in this package")
+
+    targets: set[Path] = set()
+    for video, name in named:
+        target = library / name / f"{name}{video.suffix.lower()}"
+        if target in targets:
+            plan.skipped.append(f"{video.name}: another file already names this film")
+            continue
+        targets.add(target)
+        plan.links.append(Link(video, target))
+        for subtitle in files:
+            if subtitle.suffix.lower() not in SUBTITLE_EXTENSIONS or _is_sample(subtitle, root):
+                continue
+            if subtitle.parent != video.parent or not subtitle.stem.casefold().startswith(
+                video.stem.casefold()
+            ):
+                continue
+            suffix = subtitle.name[len(video.stem) :]
+            subtitle_target = library / name / f"{name}{suffix}"
+            if subtitle_target in targets:
+                continue
+            targets.add(subtitle_target)
+            plan.links.append(Link(subtitle, subtitle_target))
+    return plan
 
 
 def plan_movie(meta: MovieMetadata, root: Path, library: Path) -> Plan:
@@ -431,7 +554,9 @@ class FileOrganizer:
             )
 
         if isinstance(meta, MovieMetadata):
-            plan = plan_movie(meta, root, library)
+            plan = (
+                plan_movie_package(root, library) if meta.paket else plan_movie(meta, root, library)
+            )
         elif isinstance(meta, SeriesMetadata):
             plan = plan_series(meta, root, library)
         elif isinstance(meta, AudiobookMetadata):

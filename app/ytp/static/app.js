@@ -83,8 +83,10 @@
   function values() {
     var type = mediaType();
     var box = document.querySelector('.type-fields[data-type="' + type + '"]');
-    var result = { pack: $("pack").checked };
-    box.querySelectorAll("[data-field]").forEach(function (input) { result[input.dataset.field] = input.value; });
+    var result = { pack: $("pack").checked, paket: $("movie-paket").checked };
+    box.querySelectorAll("[data-field]").forEach(function (input) {
+      result[input.dataset.field] = input.type === "checkbox" ? input.checked : input.value;
+    });
     return result;
   }
 
@@ -618,6 +620,7 @@
   function resetFields() {
     document.querySelectorAll("#form input[type=text]").forEach(function (input) { input.value = ""; });
     $("pack").checked = false;
+    $("movie-paket").checked = false;
     $("high-priority").checked = false;
     $("subscribe").checked = false;
     $("yt-backfill").value = "0";

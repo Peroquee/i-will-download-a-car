@@ -122,6 +122,115 @@ def test_no_video_is_an_organize_error(world):
     assert world.tree("Filme") == []
 
 
+# --- a package of several films (#84) ----------------------
+
+
+def test_a_package_files_each_film_in_its_own_folder_named_from_the_file(world):
+    world.make("trilogy/The.Lord.of.the.Rings.The.Fellowship.of.the.Ring.2001.1080p.mkv", 5000)
+    world.make("trilogy/The.Lord.of.the.Rings.The.Two.Towers.2002.1080p.mkv", 5000)
+    world.make("trilogy/The.Lord.of.the.Rings.The.Return.of.the.King.2003.1080p.mkv", 5000)
+
+    world.run({**MOVIE, "paket": True}, "trilogy")
+
+    assert world.tree("Filme") == [
+        "The Lord of the Rings The Fellowship of the Ring (2001)/"
+        "The Lord of the Rings The Fellowship of the Ring (2001).mkv",
+        "The Lord of the Rings The Return of the King (2003)/"
+        "The Lord of the Rings The Return of the King (2003).mkv",
+        "The Lord of the Rings The Two Towers (2002)/"
+        "The Lord of the Rings The Two Towers (2002).mkv",
+    ]
+
+
+def test_a_package_file_without_a_year_keeps_its_cleaned_name(world):
+    world.make("pack/Some.Movie.1080p.WEB-DL.mkv", 5000)
+    world.make("pack/Another.Film.x264-GROUP.mkv", 5000)
+
+    world.run({**MOVIE, "paket": True}, "pack")
+
+    assert world.tree("Filme") == ["Another Film/Another Film.mkv", "Some Movie/Some Movie.mkv"]
+
+
+def test_a_package_leaves_out_samples_trailers_and_extras(world):
+    world.make("pack/Film.One.2001.mkv", 5000)
+    world.make("pack/Film.Two.2002.mkv", 5000)
+    world.make("pack/sample.mkv", 5000)
+    world.make("pack/Film.Two.2002.trailer.mkv", 4000)
+    world.make("pack/Behind.The.Scenes.2002.mkv", 4000)
+
+    note = world.run({**MOVIE, "paket": True}, "pack")
+
+    assert world.tree("Filme") == [
+        "Film One (2001)/Film One (2001).mkv",
+        "Film Two (2002)/Film Two (2002).mkv",
+    ]
+    assert note == ("3 of 5 files skipped: Behind.The.Scenes.2002.mkv: sample, extra or trailer")
+
+
+def test_a_package_leaves_out_a_video_much_smaller_than_the_largest(world):
+    world.make("pack/Film.One.2001.mkv", 5000)
+    world.make("pack/Film.Two.2002.mkv", 5000)
+    world.make("pack/Short.1999.mkv", 100)  # 2 % of the largest
+
+    note = world.run({**MOVIE, "paket": True}, "pack")
+
+    assert world.tree("Filme") == [
+        "Film One (2001)/Film One (2001).mkv",
+        "Film Two (2002)/Film Two (2002).mkv",
+    ]
+    assert "Short.1999.mkv: too small" in note
+
+
+def test_a_package_brings_the_subtitles_of_each_film_along(world):
+    world.make("pack/Film.One.2001.mkv", 5000)
+    world.make("pack/Film.One.2001.de.srt", 10)
+    world.make("pack/Film.One.2001.en.forced.srt", 10)
+    world.make("pack/Film.Two.2002.mkv", 5000)
+    world.make("pack/Film.Two.2002.de.srt", 10)
+
+    world.run({**MOVIE, "paket": True}, "pack")
+
+    assert world.tree("Filme") == [
+        "Film One (2001)/Film One (2001).de.srt",
+        "Film One (2001)/Film One (2001).en.forced.srt",
+        "Film One (2001)/Film One (2001).mkv",
+        "Film Two (2002)/Film Two (2002).de.srt",
+        "Film Two (2002)/Film Two (2002).mkv",
+    ]
+
+
+def test_a_package_hardlinks_every_film_the_original_stays_for_seeding(world):
+    one = world.make("pack/Film.One.2001.mkv", content=b"one")
+    two = world.make("pack/Film.Two.2002.mkv", content=b"two")
+
+    world.run({**MOVIE, "paket": True}, "pack")
+
+    for source, target in [
+        (one, "Filme/Film One (2001)/Film One (2001).mkv"),
+        (two, "Filme/Film Two (2002)/Film Two (2002).mkv"),
+    ]:
+        linked = world.data / target
+        assert os.path.samestat(source.stat(), linked.stat())
+        assert source.stat().st_nlink == 2
+        assert source.exists()
+
+
+def test_a_package_with_two_files_for_the_same_film_keeps_the_first(world):
+    world.make("pack/Movie.2001.720p.mkv", 5000)
+    world.make("pack/Movie.2001.1080p.mkv", 5000)
+
+    note = world.run({**MOVIE, "paket": True}, "pack")
+
+    assert world.tree("Filme") == ["Movie (2001)/Movie (2001).mkv"]
+    assert "another file already names this film" in note
+
+
+def test_a_package_without_a_video_is_an_error(world):
+    world.make("pack/readme.txt")
+    with pytest.raises(OrganizeError, match="no video file"):
+        world.run({**MOVIE, "paket": True}, "pack")
+
+
 # --- hardlinks: never move ----------------------
 
 

@@ -34,6 +34,14 @@ The Magnet Form Requires Its Fields
     Assert Field Error    f-movie-title-error    Please fill this in.
     Assert Field Error    f-year-error    Please fill this in.
 
+The Movie Package Checkbox Is Only Shown For Movies
+    Select Mode    magnet
+    Element Should Be Visible    id:movie-paket
+    Select From List By Value    id:media-type    series
+    Element Should Not Be Visible    id:movie-paket
+    Select From List By Value    id:media-type    movies
+    Element Should Be Visible    id:movie-paket
+
 An Invalid Magnet Link Is Refused
     Select Mode    magnet
     Input Text    id:link    magnet:?xt=urn:btih:not-a-valid-hash

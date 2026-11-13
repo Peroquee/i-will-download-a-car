@@ -71,10 +71,15 @@
     return Object.keys(seen).map(Number).sort(function (a, b) { return a - b; });
   }
 
-  /* values: {title, year, season, episode, pack, author, artist, album} */
+  /* values: {title, year, season, episode, pack, paket, author, artist, album} */
   function magnetMetadata(type, values) {
     var text = function (key) { return String(values[key] == null ? "" : values[key]).trim(); };
-    if (type === "movies") return { type: type, title: text("title"), year: toNumber(values.year) };
+    if (type === "movies") {
+      var movie = { type: type, title: text("title"), year: toNumber(values.year) };
+      /* Only send it when it is on: a normal movie stores exactly what it did before (#84). */
+      if (values.paket) movie.paket = true;
+      return movie;
+    }
     if (type === "series") {
       /* The season stays text here: it may be a range or a list, and the server parses it. */
       var meta = { type: type, title: text("title"), season: text("season") };

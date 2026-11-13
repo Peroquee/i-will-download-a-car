@@ -33,6 +33,7 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    StrictBool,
     TypeAdapter,
     ValidationInfo,
     field_validator,
@@ -224,6 +225,9 @@ class MovieMetadata(_Metadata):
     type: Literal["movies"]
     title: Name
     year: Year
+    # A torrent that holds several films (a trilogy, a collection, #84). Every video file is
+    # filed on its own, named after its file name; the normal behaviour (one film) is unchanged.
+    paket: StrictBool = False
 
 
 class SeriesMetadata(_Metadata):
@@ -295,6 +299,9 @@ def metadata_to_json(metadata: _Metadata) -> str:
     `season` integer, so existing readers and jobs keep working (#52).
     """
     data = metadata.model_dump(mode="json", exclude_none=True)
+    if isinstance(metadata, MovieMetadata) and data.get("paket") is False:
+        # Older readers know no `paket`; a normal movie stores exactly what it did before (#84).
+        data.pop("paket", None)
     if isinstance(metadata, SeriesMetadata):
         seasons = data.pop("season")
         data["seasons"] = seasons
