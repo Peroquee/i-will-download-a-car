@@ -836,6 +836,7 @@
     /* The tab of the page you are on. */
     function renderNav() {
       setCurrent($("nav-input"), view === "input");
+      setCurrent($("nav-search"), view === "search");
       setCurrent($("nav-dashboard"), view === "dashboard");
       setCurrent($("nav-subs"), view === "subscriptions");
       setCurrent($("nav-accounts"), view === "accounts");

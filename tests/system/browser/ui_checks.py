@@ -10,7 +10,10 @@ while the page is open) end in a clear message instead of a silent native submit
 also opens a subscription's Settings window, changes the resolution and check interval, and saves
 the server defaults; since #80 it switches the check mode there and saves the smart-mode numbers;
 #109 has a slow /api/youtube/options answer arrive after typing and checks that nothing is lost.
-Each check prints its name; the run goes on after a failure and exits 1 at the end.
+Since #95/#96 it also checks the search page: a search shows the hits with a hostile title as
+text, a failing source warns next to the others' hits, a hit on a disallowed host has no link,
+and downloading a YouTube or a torrent hit makes a job. Each check prints its name; the run goes
+on after a failure and exits 1 at the end.
 
 The admin (YTP_ADMIN / YTP_ADMIN_PASSWORD) exists when the app starts; the user "alice" is made
 by the accounts page in a check below.
@@ -139,11 +142,12 @@ def a_visitor_sees_only_the_sign_in_form_and_nothing_is_asked_of_the_app(ctx):
     page.wait_for_timeout(1500)
     others = [u for u in asked if not u.endswith("/api/auth/me") and not u.endswith("/api/version")]
     assert not others, f"a visitor's page asked the app for: {others}"
-    for path in ("/dashboard", "/accounts"):
+    for path in ("/dashboard", "/accounts", "/search"):
         page.goto(BASE + path)
         expect(page.locator("#login-form")).to_be_visible()
         expect(page.locator("#dashboard")).to_be_hidden()
         expect(page.locator("#accounts")).to_be_hidden()
+        expect(page.locator("#search")).to_be_hidden()
 
 
 @check
@@ -215,7 +219,7 @@ def scripts_start_and_urls_are_versioned(ctx):
 @check
 def navigation_reads_in_order(ctx):
     expect(ctx.page.locator("#topnav > *:visible")).to_have_text(
-        ["Input", "Dashboard", "Subscriptions", "Accounts", "How to"]
+        ["Input", "Search", "Dashboard", "Subscriptions", "Accounts", "How to"]
     )
     expect(ctx.page.locator("#nav-input")).to_have_attribute("aria-current", "page")
 
@@ -542,7 +546,7 @@ def on_a_phone_the_navigation_is_touchable_and_the_page_does_not_scroll_sideways
         assert box["height"] >= 44, f"too small to touch: {box}"
     phone.locator("#nav-dashboard").tap()
     expect(phone).to_have_url(re.compile(r"/dashboard$"))
-    for path in ("/", "/#subscriptions", "/dashboard", "/accounts"):
+    for path in ("/", "/#subscriptions", "/search", "/dashboard", "/accounts"):
         phone.goto(BASE + path)
         phone.wait_for_load_state()
         probe = phone.evaluate(OVERFLOW_PROBE)
@@ -629,7 +633,7 @@ def the_admin_makes_an_account_on_the_accounts_page(ctx):
 def a_user_sees_other_tabs_than_the_admin_and_none_of_the_admins_jobs(ctx):
     page = signed_in(ctx, USER, USER_PASSWORD)
     expect(page.locator("#topnav > *:visible")).to_have_text(
-        ["Input", "Dashboard", "Subscriptions", "How to"]
+        ["Input", "Search", "Dashboard", "Subscriptions", "How to"]
     )
     expect(page.locator("#nav-accounts")).to_be_hidden()
     expect(page.locator("#account-open")).to_have_text(USER[0].upper())
@@ -649,6 +653,104 @@ def a_user_sees_other_tabs_than_the_admin_and_none_of_the_admins_jobs(ctx):
     assert page.request.get(BASE + "/api/accounts").status == 403
     assert page.request.get(BASE + "/api/alerts").status == 403
     expect(page.locator("#account-open")).to_have_text(USER[0].upper())
+
+
+@check
+def the_navigation_shows_search_and_the_page_sets_aria_current(ctx):
+    """#96: the new entry reads "Search" and /search is the current tab."""
+    page = ctx.page
+    page.goto(BASE + "/")
+    expect(page.locator("#nav-search")).to_have_text("Search")
+    page.click("#nav-search")
+    expect(page).to_have_url(re.compile(r"/search$"))
+    expect(page.locator("#search")).to_be_visible()
+    expect(page.locator("#nav-search")).to_have_attribute("aria-current", "page")
+    expect(page.locator("#search-results")).to_have_attribute("aria-busy", "false")
+
+
+SEARCH_QUERY = "bunny"
+
+
+def run_search(page):
+    """Type the query, press Enter and wait for the three fake hits and the slow source."""
+    expect(page.locator("#search-sources input[type=checkbox]")).to_have_count(3, timeout=20000)
+    page.fill("#search-query", SEARCH_QUERY)
+    page.press("#search-query", "Enter")
+    expect(page.locator("#search-results li")).to_have_count(3, timeout=20000)
+    expect(page.locator("#search-status")).to_be_focused()
+
+
+@check
+def a_search_shows_the_hits_escaped_with_the_failing_source_warned(ctx):
+    """#96: a hostile title stays text, a disallowed host gets no link, a timeout is a warning."""
+    page = ctx.page
+    page.goto(BASE + "/search")
+    expect(page.locator("#search-sources input[type=checkbox]")).to_have_count(3, timeout=20000)
+    # The disabled source is greyed out and the other two are offered.
+    assert page.locator("#search-sources input:disabled").count() == 1
+    assert page.locator("#search-sources input:checked").count() == 2
+    run_search(page)
+    expect(page.locator("#search-results")).to_contain_text("<img src=x onerror=alert(1)>")
+    expect(page.locator("#search-results img")).to_have_count(0)
+    expect(page.locator("#search-results")).to_contain_text("Licence unknown")
+    expect(page.locator("#search-warnings")).to_be_visible()
+    expect(page.locator("#search-warnings li")).to_have_count(1)
+    expect(page.locator("#search-warnings")).to_contain_text("Slow")
+    # The hit on evil.example has no link; the one on archive.example has a safe one.
+    refused = page.locator("#search-results li", has_text="Blender Open Movie")
+    expect(refused.locator("a.search-hit-link")).to_have_count(0)
+    allowed = page.locator("#search-results li", has_text="Big Buck Bunny")
+    expect(allowed.locator("a.search-hit-link")).to_have_count(1)
+    expect(allowed.locator("a.search-hit-link")).to_have_attribute("rel", "noopener noreferrer")
+    expect(allowed.locator("a.search-hit-link")).to_have_attribute(
+        "href", "https://archive.example/item/magnet1"
+    )
+
+
+def start_download(page, title: str):
+    """Open a hit's prefilled metadata fields and send them (the two-step Download)."""
+    row = page.locator("#search-results li", has_text=title)
+    row.locator("button.search-download").click()
+    expect(row.locator(".search-hit-editor")).to_be_visible()
+    row.locator("button.search-confirm").click()
+    expect(row.locator(".search-hit-result")).to_contain_text("queued (job #", timeout=20000)
+    return row
+
+
+@check
+def downloading_a_youtube_hit_shows_the_job_and_a_torrent_hit_makes_a_magnet(ctx):
+    """#96: the YouTube hit reaches #jobs-mini; the torrent hit becomes a magnet job."""
+    page = ctx.page
+    page.goto(BASE + "/search")
+    run_search(page)
+    youtube = page.locator("#search-results li", has_text="Blender Open Movie")
+    youtube.locator("button.search-download").click()
+    expect(youtube.locator(".search-hit-editor")).to_be_visible()
+    assert youtube.locator(".search-hit-editor input").first.input_value() == "Blender"
+    youtube.locator("button.search-confirm").click()
+    expect(youtube.locator(".search-hit-result")).to_contain_text("queued (job #", timeout=20000)
+    start_download(page, "Big Buck Bunny")
+    jobs = page.request.get(BASE + "/api/jobs").json()["jobs"]
+    assert any(job["type"] == "magnet" for job in jobs), jobs
+    page.goto(BASE + "/")
+    expect(page.locator("#jobs-mini-text")).not_to_have_text("", timeout=15000)
+
+
+@check
+def an_account_without_admin_rights_can_search_and_download(ctx):
+    """#96: searching and downloading do not need an admin (only the source switches do)."""
+    page = signed_in(ctx, USER, USER_PASSWORD)
+    watch(page, "search-user", ctx.problems)
+    try:
+        page.goto(BASE + "/search")
+        expect(page.locator("#search")).to_be_visible(timeout=20000)
+        expect(page.locator("#nav-accounts")).to_be_hidden()
+        run_search(page)
+        start_download(page, "Big Buck Bunny")
+        jobs = page.request.get(BASE + "/api/jobs").json()["jobs"]
+        assert any(job["type"] == "magnet" for job in jobs), jobs
+    finally:
+        page.context.close()
 
 
 @check

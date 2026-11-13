@@ -564,6 +564,36 @@ body:not([data-auth="in"]) .page-head { display: none; }
 .jobs-mini-bar { flex: 1 1 80px; max-width: 160px; height: 6px; accent-color: var(--gold); }
 .jobs-mini-more { margin-left: auto; color: var(--gold); white-space: nowrap; }
 
+/* The search page (#95): sources, warnings and one card per hit. Everything wraps; a hit's
+   buttons and fields keep the 44 px touch target on every screen. */
+.search { max-width: 100%; min-width: 0; }
+.search form { margin-top: 4px; }
+.search-sources { display: grid; gap: 2px; }
+.search-source { align-items: center; }
+.search-source-off { margin-left: 6px; font-size: 12px; color: var(--muted); }
+.search-source-disabled, .search-source-disabled .search-source-label { opacity: 0.6; }
+.search-status:focus { outline: none; box-shadow: 0 0 0 3px var(--gold-soft); border-radius: 4px; }
+.search-warnings { list-style: none; margin: 4px 0 0; padding: 10px 14px; display: grid; gap: 6px;
+  border-left: 3px solid var(--warn); background: rgba(232, 145, 58, 0.12); color: var(--ink);
+  font-size: 14px; overflow-wrap: anywhere; }
+.search-results { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 0; }
+.search-hit { padding: 12px 0; border-bottom: 1px solid var(--line); display: grid; gap: 8px; min-width: 0; }
+.search-hit:last-child { border-bottom: 0; }
+.search-hit-title { margin: 0; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
+.search-hit-meta { margin: 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.search-licence-unknown { color: var(--warn); font-weight: 600; }
+.search-hit-link { justify-self: start; color: var(--gold); font-size: 14px; min-height: 44px;
+  display: inline-flex; align-items: center; }
+.search-hit-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 10px; min-width: 0; }
+.search-hit-controls .field { width: 100%; margin: 0; }
+.search-hit-controls select { flex: 1 1 12em; width: auto; min-width: 0; }
+.search-hit-editor { display: grid; gap: 8px; min-width: 0; }
+.search-hit-editor input[type="text"] { min-height: 44px; }
+.search-editor-actions { justify-content: flex-start; }
+.search-hit-result:empty { display: none; }
+.search button, .search select, .search input[type="text"],
+.search .search-hit-link { min-height: 44px; }
+
 /* Phones: the parts stack, the navigation scrolls and everything stays touchable. */
 @media (max-width: 520px) {
   .page-title { font-size: 28px; }

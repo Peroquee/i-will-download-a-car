@@ -1,0 +1,71 @@
+*** Settings ***
+Resource    resources/common.resource
+Suite Setup       Open The App And Sign In As Admin
+Suite Teardown    Close All Browsers
+Test Setup        Open Search Page
+
+*** Keywords ***
+Open Search Page
+    Go To    ${BASE_URL}/search
+    Wait Until Element Is Visible    id:search
+    Wait Until Element Is Not Visible    id:js-warning
+    Use English
+    Wait Until Element Is Visible    xpath=//div[@id='search-sources']//input[@type='checkbox']
+
+Search For Bunny
+    Input Text    id:search-query    bunny
+    Press Keys    id:search-query    ENTER
+    Wait Until Keyword Succeeds    20s    0.5s    Search Shows Three Hits
+
+Search Shows Three Hits
+    ${count}=    Get Element Count    xpath=//ol[@id='search-results']/li
+    Should Be Equal As Integers    ${count}    3
+
+The Row Of A Hit
+    [Arguments]    ${title}
+    ${row}=    Set Variable
+    ...    xpath=//li[contains(@class,'search-hit')][contains(.,'${title}')]
+    RETURN    ${row}
+
+*** Test Cases ***
+The Search Shows Three Hits And Warns About The Failing Source
+    Search For Bunny
+    Element Should Contain    id:search-status    hits
+    Element Should Contain    id:search-results    <img src=x onerror=alert(1)>
+    Element Should Contain    id:search-results    Licence unknown
+    Element Should Contain    id:search-warnings    Slow
+    ${images}=    Get Element Count    xpath=//ol[@id='search-results']//img
+    Should Be Equal As Integers    ${images}    0
+
+A Hit On A Disallowed Host Has No Link
+    Search For Bunny
+    ${row}=    The Row Of A Hit    Blender Open Movie
+    ${links}=    Get Element Count    ${row}//a[contains(@class,'search-hit-link')]
+    Should Be Equal As Integers    ${links}    0
+    ${allowed}=    The Row Of A Hit    Big Buck Bunny
+    Element Should Be Visible    ${allowed}//a[contains(@class,'search-hit-link')]
+
+A Torrent Hit Can Be Downloaded
+    Search For Bunny
+    ${row}=    The Row Of A Hit    Big Buck Bunny
+    Click Button    ${row}//button[contains(@class,'search-download')]
+    Wait Until Element Is Visible    ${row}//div[contains(@class,'search-hit-editor')]
+    Textfield Value Should Be    ${row}//input[@type='text'][1]    Big Buck Bunny
+    Click Button    ${row}//button[contains(@class,'search-confirm')]
+    Wait Until Keyword Succeeds    20s    0.5s
+    ...    Element Should Contain    ${row}//p[contains(@class,'search-hit-result')]    queued (job #
+
+A YouTube Hit Can Be Downloaded
+    Search For Bunny
+    ${row}=    The Row Of A Hit    Blender Open Movie
+    Click Button    ${row}//button[contains(@class,'search-download')]
+    Wait Until Element Is Visible    ${row}//div[contains(@class,'search-hit-editor')]
+    Textfield Value Should Be    ${row}//input[@type='text'][1]    Blender
+    Click Button    ${row}//button[contains(@class,'search-confirm')]
+    Wait Until Keyword Succeeds    20s    0.5s
+    ...    Element Should Contain    ${row}//p[contains(@class,'search-hit-result')]    queued (job #
+
+The Disabled Source Is Greyed Out With A Reason
+    ${disabled}=    Get Element Count    xpath=//div[@id='search-sources']//input[@type='checkbox' and @disabled]
+    Should Be Equal As Integers    ${disabled}    1
+    Element Should Contain    id:search-sources    Switched off by an admin

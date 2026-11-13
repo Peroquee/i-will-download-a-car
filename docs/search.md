@@ -40,6 +40,21 @@ filled with every merged adapter.
 | Name | What | Legal basis | Download kind |
 |---|---|---|---|
 
+## The page
+
+`GET /search` is a view of the one page (like `/dashboard`). It shows the query field, the
+sources from `GET /api/search/sources` (a source an admin switched off stays visible but greyed
+out with the reason) and the hits of every switched-on source. A hit is rendered with
+`textContent` only; its source link is shown only when the address is `https` on one of the
+source's `allowed_hosts` (and then with `rel="noopener noreferrer"`). A failing source is a
+visible warning next to the other sources' hits.
+
+The Download button opens the existing metadata fields (title/year, author/title, ...) prefilled
+from the hit's `suggested_metadata`; confirming sends
+`{source, item_id, target, metadata}` to `POST /api/search/download`. The browser never sends a
+download address. Changes to `static/search.js` keep the CSP (`script-src 'self'`, no inline
+code) as it is.
+
 ## How a search runs
 
 1. `POST /api/search {query, sources?}`: the query is 2 to 120 printable characters.

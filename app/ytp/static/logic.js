@@ -416,12 +416,13 @@
   }
 
   /* Which view of the one page is wanted: "dashboard" for /dashboard, "accounts" for /accounts
-     (#44), "subscriptions" for /#subscriptions (the list of subscriptions, a view of its own),
-     else the form. */
+     (#44), "search" for /search (#95), "subscriptions" for /#subscriptions (the list of
+     subscriptions, a view of its own), else the form. */
   function pageView(pathname, hash) {
     var path = String(pathname || "");
     if (/^\/dashboard\/?$/.test(path)) return "dashboard";
     if (/^\/accounts\/?$/.test(path)) return "accounts";
+    if (/^\/search\/?$/.test(path)) return "search";
     return String(hash || "") === "#subscriptions" ? "subscriptions" : "input";
   }
 
@@ -465,6 +466,107 @@
     });
   }
 
+  /* ---------------------------------------------------------------- the search page (#95) */
+
+  /* The targets the search page offers for a hit, in that order. `video` is the YouTube
+     library's folder (and the library a plain video file lands in). */
+  var SEARCH_TARGETS = ["movies", "series", "audiobooks", "music", "video"];
+
+  function cleanHost(host) {
+    return String(host == null ? "" : host).trim().toLowerCase().replace(/\.$/, "");
+  }
+
+  /* The address a hit may link to: only `https` on one of the source's allowed hosts (or a
+     subdomain), never one with credentials in it. Anything else gives null, so no link is
+     made. The server applies the same rule to downloads (`SourceSpec.allows_host`). */
+  function searchLink(url, allowedHosts) {
+    var value = String(url == null ? "" : url);
+    var hosts = Array.isArray(allowedHosts) ? allowedHosts : [];
+    var parsed;
+    try {
+      parsed = new URL(value);
+    } catch (e) {
+      return null;
+    }
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password) return null;
+    var host = cleanHost(parsed.hostname);
+    var allowed = hosts.some(function (candidate) {
+      var base = cleanHost(candidate);
+      return base !== "" && (host === base || host.slice(-(base.length + 1)) === "." + base);
+    });
+    return allowed ? value : null;
+  }
+
+  function searchValue(values, key) {
+    return String(values && values[key] != null ? values[key] : "").trim();
+  }
+
+  /* The fields a target needs before `/api/search/download` can take it. The keys are the
+     input names on the page; the labels are the existing `field.*` / `yt.*` texts. */
+  function searchFields(target) {
+    return {
+      movies: [["title", "field.title"], ["year", "field.year"]],
+      series: [["title", "field.show"], ["season", "field.season"], ["episode", "field.episode"]],
+      audiobooks: [["author", "field.author"], ["title", "field.book"]],
+      music: [["artist", "field.artist"], ["album", "field.album"]],
+      video: [["channel", "yt.channel"], ["title", "yt.title"]],
+    }[target] || [];
+  }
+
+  /* Which of those fields are required. `episode` is optional (a season pack, like the form). */
+  function searchRequired(target) {
+    return searchFields(target).map(function (field) { return field[0]; })
+      .filter(function (key) { return key !== "episode"; });
+  }
+
+  /* The `metadata` object of POST /api/search/download for one target, from the values the
+     prefilled fields hold. Empty fields stay out (the server then says which one is missing). */
+  function searchMetadata(target, values) {
+    var text = function (key) { return searchValue(values, key); };
+    var meta = {};
+    if (target === "movies") {
+      if (text("title")) meta.title = text("title");
+      if (text("year")) meta.year = toNumber(text("year"));
+    } else if (target === "series") {
+      if (text("title")) meta.title = text("title");
+      if (text("season")) meta.season = text("season");
+      if (text("episode")) meta.episode = toNumber(text("episode"));
+    } else if (target === "audiobooks") {
+      if (text("author")) meta.author = text("author");
+      if (text("title")) meta.title = text("title");
+    } else if (target === "music") {
+      if (text("artist")) meta.artist = text("artist");
+      if (text("album")) meta.album = text("album");
+    } else if (target === "video") {
+      if (text("channel")) meta.channel = text("channel");
+      if (text("title")) meta.title = text("title");
+    }
+    return meta;
+  }
+
+  /* The body the browser may send: the source and item id only; the server resolves the
+     address itself (never a URL from the page). */
+  function searchPayload(hit, target, values) {
+    return {
+      source: String(hit && hit.source ? hit.source : ""),
+      item_id: String(hit && hit.item_id ? hit.item_id : ""),
+      target: target,
+      metadata: searchMetadata(target, values),
+    };
+  }
+
+  /* "10:35" or "1:02:03" for a hit's duration in seconds; null if the source did not say. */
+  function searchDuration(seconds) {
+    if (typeof seconds !== "number" || !isFinite(seconds) || seconds < 0) return null;
+    var total = Math.round(seconds);
+    var hours = Math.floor(total / 3600);
+    var minutes = Math.floor((total % 3600) / 60);
+    var rest = total % 60;
+    var mm = hours ? (minutes < 10 ? "0" : "") + minutes : String(minutes);
+    var ss = (rest < 10 ? "0" : "") + rest;
+    return (hours ? hours + ":" : "") + mm + ":" + ss;
+  }
+
   return {
     formatBytes: formatBytes,
     formatSpeed: formatSpeed,
@@ -496,6 +598,13 @@
     subscribePayload: subscribePayload,
     clientErrors: clientErrors,
     serverErrors: serverErrors,
+    SEARCH_TARGETS: SEARCH_TARGETS,
+    searchLink: searchLink,
+    searchFields: searchFields,
+    searchRequired: searchRequired,
+    searchMetadata: searchMetadata,
+    searchPayload: searchPayload,
+    searchDuration: searchDuration,
     MIN_YEAR: MIN_YEAR,
     MAX_NUMBER: MAX_NUMBER,
   };

@@ -47,6 +47,7 @@
     </div>
     <nav id="topnav" class="topnav" aria-label="Main" data-i18n-label="nav.label" data-auth-only>
       <a id="nav-input" class="nav-item" href="/"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10"/><path d="m8 9 4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg><span data-i18n="nav.input"></span></a>
+      <a id="nav-search" class="nav-item" href="/search"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><span data-i18n="nav.search"></span></a>
       <a id="nav-dashboard" class="nav-item" href="/dashboard"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span data-i18n="nav.dashboard"></span></a>
       <a id="nav-subs" class="nav-item" href="/#subscriptions"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></svg><span data-i18n="nav.subs"></span></a>
       <a id="nav-accounts" class="nav-item" href="/accounts" data-admin-only><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.2"/><path d="M5 20c0-3.5 3.1-5.5 7-5.5s7 2 7 5.5"/></svg><span data-i18n="nav.accounts"></span></a>
@@ -302,6 +303,28 @@
       <progress id="jobs-mini-bar" class="jobs-mini-bar" max="100" hidden></progress>
       <span class="jobs-mini-more" data-i18n="mini.open"></span>
     </a>
+
+    <section id="search" class="search" data-view="search" data-auth-only aria-labelledby="search-title" hidden>
+      <h1 id="search-title" class="page-title" data-i18n="nav.search"></h1>
+      <form id="search-form" method="post" action="/reload-needed" novalidate autocomplete="off">
+        <div class="row">
+          <label class="field" for="search-query" data-i18n="search.label"></label>
+          <input id="search-query" type="text" minlength="2" maxlength="120" required
+                 autocomplete="off" data-i18n-placeholder="search.placeholder">
+        </div>
+        <fieldset class="panel search-sources-panel">
+          <legend class="field" data-i18n="search.sources"></legend>
+          <div id="search-sources" class="search-sources"></div>
+          <p id="search-sources-error" class="error" role="status"></p>
+        </fieldset>
+        <div class="actions">
+          <button type="submit" class="primary" id="search-submit" data-i18n="search.submit"></button>
+        </div>
+        <p id="search-status" class="result search-status" role="status" aria-live="polite" tabindex="-1"></p>
+        <ul id="search-warnings" class="search-warnings" role="alert" hidden></ul>
+        <ol id="search-results" class="search-results" aria-live="polite" aria-busy="false"></ol>
+      </form>
+    </section>
 
     <section id="subscriptions" class="subs" data-view="subscriptions" data-auth-only aria-labelledby="subs-title" hidden>
       <h1 id="subs-title" class="page-title" data-i18n="subs.title"></h1>
@@ -1034,9 +1057,32 @@
     "deploy.result.resumed": "wieder eingeschaltet",
     "nav.label": "Hauptmenü",
     "nav.input": "Eingabe",
+    "nav.search": "Suche",
     "nav.dashboard": "Dashboard",
     "nav.subs": "Abonnements",
     "nav.accounts": "Konten",
+    "search.label": "Suchbegriff",
+    "search.placeholder": "Titel eingeben",
+    "search.sources": "Quellen",
+    "search.source_off": "Von der Verwaltung ausgeschaltet",
+    "search.submit": "Suchen",
+    "search.query_length": "Bitte 2 bis 120 Zeichen eingeben.",
+    "search.no_source": "Bitte mindestens eine Quelle wählen.",
+    "search.searching": "Suche läuft …",
+    "search.hits": "{n} Treffer",
+    "search.none": "Keine Treffer.",
+    "search.failed": "Die Suche hat nicht geklappt.",
+    "search.source_error": "Quelle {label}: {message}",
+    "search.licence": "Lizenz: {licence}",
+    "search.licence_unknown": "Lizenz unbekannt",
+    "search.source_link": "Zur Quelle",
+    "search.target": "Ziel",
+    "search.download": "Herunterladen",
+    "search.cancel": "Abbrechen",
+    "search.required": "Bitte alle Felder ausfüllen.",
+    "search.queued": "in Warteschlange (Job #{id})",
+    "search.download_failed": "Der Download hat nicht geklappt.",
+    "search.load_sources_failed": "Die Quellen konnten nicht geladen werden.",
     "login.title": "Anmelden",
     "login.user": "Name",
     "login.password": "Passwort",
@@ -1606,9 +1652,32 @@
     "deploy.result.resumed": "switched on again",
     "nav.label": "Main menu",
     "nav.input": "Input",
+    "nav.search": "Search",
     "nav.dashboard": "Dashboard",
     "nav.subs": "Subscriptions",
     "nav.accounts": "Accounts",
+    "search.label": "Search text",
+    "search.placeholder": "Enter a title",
+    "search.sources": "Sources",
+    "search.source_off": "Switched off by an admin",
+    "search.submit": "Search",
+    "search.query_length": "Please enter 2 to 120 characters.",
+    "search.no_source": "Please choose at least one source.",
+    "search.searching": "Searching …",
+    "search.hits": "{n} hits",
+    "search.none": "No hits.",
+    "search.failed": "The search did not work.",
+    "search.source_error": "Source {label}: {message}",
+    "search.licence": "Licence: {licence}",
+    "search.licence_unknown": "Licence unknown",
+    "search.source_link": "At the source",
+    "search.target": "Target",
+    "search.download": "Download",
+    "search.cancel": "Cancel",
+    "search.required": "Please fill in every field.",
+    "search.queued": "queued (job #{id})",
+    "search.download_failed": "The download did not work.",
+    "search.load_sources_failed": "The sources could not be loaded.",
     "login.title": "Sign in",
     "login.user": "Name",
     "login.password": "Password",
@@ -1819,6 +1888,7 @@
 <script src="/static/logic.js"></script>
 <script src="/static/dashboard.js"></script>
 <script src="/static/auth.js"></script>
+<script src="/static/search.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>
