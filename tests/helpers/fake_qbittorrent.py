@@ -6,6 +6,8 @@ tests can assert what was sent (and that a password never appears where it must 
 
 from __future__ import annotations
 
+import email.parser
+import email.policy
 import http.server
 import json
 import threading
@@ -23,6 +25,8 @@ class Seen:
     query: dict[str, list[str]]
     form: dict[str, list[str]]
     headers: dict[str, str]
+    # Multipart uploads (torrents/add with a .torrent file, #89): field name -> (filename, bytes).
+    files: dict[str, tuple[str, bytes]] = field(default_factory=dict)
 
 
 @dataclass
@@ -99,8 +103,14 @@ class FakeQbittorrent:
             def handle_any(self, method: str):
                 parts = urlsplit(self.path)
                 size = int(self.headers.get("Content-Length") or 0)
-                form = parse_qs(self.rfile.read(size).decode()) if size else {}
+                raw = self.rfile.read(size) if size else b""
                 headers = {k.lower(): v for k, v in self.headers.items()}
+                content_type = headers.get("content-type", "")
+                files: dict[str, tuple[str, bytes]] = {}
+                if content_type.startswith("multipart/form-data"):
+                    form, files = parse_multipart(content_type, raw)
+                else:
+                    form = parse_qs(raw.decode()) if raw else {}
                 fake.seen.append(
                     Seen(
                         method,
@@ -108,6 +118,7 @@ class FakeQbittorrent:
                         parse_qs(parts.query),
                         form,
                         headers,
+                        files,
                     )
                 )
                 path = parts.path.removeprefix("/api/v2/")
@@ -207,6 +218,26 @@ class FakeQbittorrent:
         if self.server is not None:
             self.server.shutdown()
             self.server.server_close()
+
+
+def parse_multipart(
+    content_type: str, raw: bytes
+) -> tuple[dict[str, list[str]], dict[str, tuple[str, bytes]]]:
+    """Text fields and file parts of a multipart/form-data body (stdlib email parser)."""
+    message = email.parser.BytesParser(policy=email.policy.HTTP).parsebytes(
+        f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode() + raw
+    )
+    form: dict[str, list[str]] = {}
+    files: dict[str, tuple[str, bytes]] = {}
+    for part in message.iter_parts():
+        name = part.get_param("name", header="content-disposition")
+        filename = part.get_filename()
+        payload = part.get_payload(decode=True) or b""
+        if filename is not None:
+            files[str(name)] = (filename, payload)
+        else:
+            form.setdefault(str(name), []).append(payload.decode())
+    return form, files
 
 
 def qbit_env(server: FakeQbittorrent) -> dict[str, str]:
