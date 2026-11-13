@@ -47,7 +47,13 @@ from fastapi import FastAPI, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
 from . import accounts, jobs
-from .apiutil import hand_to_qbittorrent, problem, visible_to
+from .apiutil import (
+    TORRENT_URL_PREFIX,
+    hand_to_qbittorrent,
+    hand_torrent_file_to_qbittorrent,
+    problem,
+    visible_to,
+)
 from .clients.qbittorrent import QbitClient, QbitError, Torrent
 from .direct_jobs import JOB_TYPE as DIRECT_JOB_TYPE
 from .jobs import Job
@@ -286,6 +292,13 @@ async def retry_job(job_id: int, request: Request):
     if qbit is None:
         return problem(503, "qBittorrent is not configured", job.id)
     source = await asyncio.to_thread(jobs.get_source, db, job.id)
+    if (
+        source is not None
+        and source.startswith(TORRENT_URL_PREFIX)
+        and request.app.state.fetcher is None
+    ):
+        # Do not requeue a job we cannot hand to qBittorrent: it would sit in the queue forever.
+        return problem(503, "the fetcher is not available; see /health", job.id)
     magnet = source or f"magnet:?xt=urn:btih:{job.external_id}"
     queued, outcome = await asyncio.to_thread(
         jobs.submit_magnet_job, db, job.external_id, metadata_json
@@ -307,7 +320,13 @@ async def retry_job(job_id: int, request: Request):
     if existing:
         await _revive_torrent(qbit, existing[0], job.id)
         return summarize(queued, {}, {})
-    answer = await hand_to_qbittorrent(db, qbit, queued, magnet, category)
+    if source is not None and source.startswith(TORRENT_URL_PREFIX):
+        # A torrent that came as a .torrent file from a search source (#90): fetch it again.
+        answer = await hand_torrent_file_to_qbittorrent(
+            db, qbit, request.app.state.fetcher, queued, source[len(TORRENT_URL_PREFIX) :], category
+        )
+    else:
+        answer = await hand_to_qbittorrent(db, qbit, queued, magnet, category)
     if answer is not None:
         return answer
     return summarize(queued, {}, {})

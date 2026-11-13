@@ -137,6 +137,7 @@ def test_the_app_exposes_only_the_known_routes(tmp_path):
         "/api/settings/defaults",  # the server-wide defaults (#79)
         "/api/search/sources",  # the search page (#86, #88)
         "/api/search",
+        "/api/search/download",
         "/api/settings/search",  # a source's on/off switch, admins
         "/api/accounts",
         "/api/accounts/{account_id}",

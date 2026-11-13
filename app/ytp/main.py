@@ -130,6 +130,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Podcast episodes (#34): the same kind of queue and worker thread. Feeds and files are
     # fetched through SafeFetcher (public addresses only, through the VPN proxy).
     fetcher = SafeFetcher(settings.podcast_proxy, blocked_networks=settings.fetch_blocked_networks)
+    app.state.fetcher = fetcher  # .torrent files from a search source come through it too (#90)
     app.state.podcast_feeds = PodcastFeedClient(fetcher)
     # The search page (#86): the sources are fixed in code (ytp.search.REGISTRY); their requests
     # go out through the same fetcher as the podcasts, i.e. public addresses only, through the VPN.
@@ -360,6 +361,7 @@ def create_app(
     app.state.defaults = ServerDefaults(lambda: app.state.db, resolved)
     app.state.poller = None
     app.state.podcast_feeds = None
+    app.state.fetcher = None  # the one SafeFetcher (podcasts, search sources, .torrent files)
     app.state.search = None  # set in the lifespan (#86)
     app.state.podcast_worker = None
     app.state.podcast_poller = None

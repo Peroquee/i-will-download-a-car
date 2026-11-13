@@ -15,6 +15,8 @@ from .clients.qbittorrent import QbitAuthError, QbitClient, QbitError, QbitUnava
 from .db import Database
 from .jobs import Job
 from .poll_schedule import effective
+from .safefetch import FetchError
+from .torrentfile import inspect as inspect_torrent
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +59,70 @@ async def hand_to_qbittorrent(
         await asyncio.to_thread(jobs.mark_failed, db, job.id, reason)
         logger.warning(
             "adding the torrent failed",
+            extra={"job_id": job.id, "infohash": job.external_id, "error": reason},
+        )
+        unavailable = isinstance(exc, (QbitUnavailable, QbitAuthError))
+        return problem(
+            503 if unavailable else 502, f"qBittorrent did not take the torrent: {reason}", job.id
+        )
+    return None
+
+
+TORRENT_URL_PREFIX = "torrent-url:"  # jobs.source of a torrent that came as a .torrent file (#90)
+MAX_TORRENT_FILE_BYTES = 2 * 1024 * 1024
+
+
+async def fetch_torrent_file(fetcher, url: str) -> bytes:
+    """A .torrent file through the SafeFetcher (public addresses only, through the VPN proxy,
+    2 MiB at most, redirects re-checked), checked to be a well-formed torrent. Raises FetchError
+    or ValueError with a readable message. The caller has checked the address against the
+    source's allowed hosts."""
+    fetched = await asyncio.to_thread(
+        fetcher.fetch_bytes,
+        url,
+        kind="torrent",
+        max_bytes=MAX_TORRENT_FILE_BYTES,
+        require_https=True,  # the gate allows https only; a redirect must not downgrade (#90)
+    )
+    inspect_torrent(fetched.body)
+    return fetched.body
+
+
+async def hand_torrent_file_to_qbittorrent(
+    db: Database, qbit: QbitClient, fetcher, job: Job, url: str, category: str
+) -> JSONResponse | None:
+    """Fetch a .torrent file again and give it to qBittorrent for a retried job (#90).
+
+    Its infohash must be the job's external_id, or the source handed out another torrent than
+    the one the job was made for. None = fine, else the error answer; like `hand_to_qbittorrent`
+    the job is then `failed` with the reason.
+    """
+    try:
+        data = await fetch_torrent_file(fetcher, url)
+        if inspect_torrent(data).infohash != job.external_id.lower():
+            raise ValueError("the source gave a torrent with another infohash than it announced")
+    except (FetchError, ValueError) as exc:
+        reason = getattr(exc, "message", None) or str(exc)
+        await asyncio.to_thread(jobs.mark_failed, db, job.id, f"the .torrent file: {reason}")
+        logger.warning(
+            "fetching the torrent file failed",
+            extra={"job_id": job.id, "infohash": job.external_id, "error": reason},
+        )
+        return problem(502, f"the .torrent file could not be used: {reason}", job.id)
+    return await upload_torrent_file(db, qbit, job, data, category)
+
+
+async def upload_torrent_file(
+    db: Database, qbit: QbitClient, job: Job, data: bytes, category: str
+) -> JSONResponse | None:
+    """`add_torrent_file` for a queued job, with the failure handling of `hand_to_qbittorrent`."""
+    try:
+        await asyncio.to_thread(qbit.add_torrent_file, data, category)
+    except (QbitError, ValueError) as exc:
+        reason = str(exc)
+        await asyncio.to_thread(jobs.mark_failed, db, job.id, reason)
+        logger.warning(
+            "adding the torrent file failed",
             extra={"job_id": job.id, "infohash": job.external_id, "error": reason},
         )
         unavailable = isinstance(exc, (QbitUnavailable, QbitAuthError))

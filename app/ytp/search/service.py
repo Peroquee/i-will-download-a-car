@@ -10,7 +10,9 @@ Fairness towards the sources (#86):
   a token until the source's deadline, then gives up with a warning;
 * a cache of the last 200 (source, query) answers for 10 minutes, keyed by a hash, so the same
   question is not asked twice while someone refines their search;
-* one search in flight per account: a second one answers 429 (`SearchBusy`).
+* one search in flight per account: a second one answers 429 (`SearchBusy`). A download's
+  `resolve()` takes the same source token and allows at most `MAX_RESOLVING_PER_ACCOUNT` calls
+  in flight per account, so the search page cannot bypass the source limits (#90 review).
 
 Privacy: the query is never logged. The log line of a search has the sources asked, the length of
 the query and a `query_tag`: 8 hex characters of an HMAC-SHA256 of the query under a random key
@@ -50,6 +52,9 @@ CACHE_ENTRIES = 200
 DEFAULT_LIMIT = 25
 MAX_TITLE = 300
 STATE_KEY = "search.{name}.enabled"
+# One account may have this many `resolve()` calls in flight (a download request). The search
+# itself stays at one. The cap keeps a single account from occupying the shared thread pool.
+MAX_RESOLVING_PER_ACCOUNT = 2
 
 
 class UnknownSource(ValueError):
@@ -57,7 +62,7 @@ class UnknownSource(ValueError):
 
 
 class SearchBusy(Exception):
-    """This account already has a search running."""
+    """This account already has a search or too many downloads being prepared."""
 
 
 class NoSourceEnabled(Exception):
@@ -191,6 +196,9 @@ class SearchService:
         self._tag_key = secrets.token_bytes(32)
         self._busy: set[int] = set()
         self._busy_lock = threading.Lock()
+        # account id -> how many download resolves are running for it (see resolve()).
+        self._resolving: dict[int, int] = {}
+        self._resolving_lock = threading.Lock()
 
     # -- the sources ------------------------------------------------------------------------
 
@@ -249,6 +257,36 @@ class SearchService:
     def query_tag(self, query: str) -> str:
         """What the log gets instead of the query: a keyed, truncated digest (see module doc)."""
         return hmac.new(self._tag_key, query.encode(), hashlib.sha256).hexdigest()[:8]
+
+    # -- resolving one download --------------------------------------------------------------
+
+    def resolve(self, name: str, item_id: str, deadline: float, account_id: int):
+        """`adapter.resolve(item_id)`, with the fairness rules a download must obey too (#86).
+
+        The same token bucket a search uses is acquired first, so a page that resolves many
+        results cannot hammer a source. One account may have `MAX_RESOLVING_PER_ACCOUNT`
+        resolves in flight; more raises `SearchBusy` (the route answers 429). The adapter runs
+        in the caller's worker thread and must honour `deadline`.
+        """
+        spec = self.spec(name)
+        with self._resolving_lock:
+            running = self._resolving.get(account_id, 0)
+            if running >= MAX_RESOLVING_PER_ACCOUNT:
+                raise SearchBusy(
+                    "a download of this account is still being prepared; try again in a moment"
+                )
+            self._resolving[account_id] = running + 1
+        try:
+            if not self._buckets[name].acquire(deadline):
+                raise SourceError(f"{spec.label} is being asked too often; try again in a moment")
+            return self.adapter(name).resolve(item_id, deadline)
+        finally:
+            with self._resolving_lock:
+                running = self._resolving.get(account_id, 1) - 1
+                if running:
+                    self._resolving[account_id] = running
+                else:
+                    self._resolving.pop(account_id, None)
 
     # -- the search -------------------------------------------------------------------------
 
