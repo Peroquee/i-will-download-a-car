@@ -83,11 +83,11 @@ A Waiting Download Can Be Moved With The Keyboard
     ${handle}=    Set Variable    ${row}//button[contains(@class,'queue-handle')]
     Wait Until Element Is Visible    ${handle}
     Wait Until Keyword Succeeds    15s    0.5s    Element Should Contain    ${row}    Position 2
-    Focus    ${handle}
+    Set Focus To Element    ${handle}
     Press Keys    ${handle}    ARROW_UP
     Wait Until Keyword Succeeds    15s    0.5s    Element Should Contain    id:queue-announcer    Now at position 1
     Wait Until Keyword Succeeds    15s    0.5s    Element Should Contain    ${row}    Position 1
-    Focus    ${handle}
+    Set Focus To Element    ${handle}
     Press Keys    ${handle}    ARROW_DOWN
     Wait Until Keyword Succeeds    15s    0.5s    Element Should Contain    id:queue-announcer    Now at position 2
     Wait Until Keyword Succeeds    15s    0.5s    Element Should Contain    ${row}    Position 2
