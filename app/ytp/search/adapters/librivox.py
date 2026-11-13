@@ -393,7 +393,10 @@ class LibriVoxAdapter:
             search_url(query, wanted),
             user_agent=USER_AGENT,
             deadline=deadline,
+            not_found_empty=True,  # the API answers "no matches" with HTTP 404
         )
+        if not payload:
+            return []
         return parse_search(payload, wanted)
 
     def resolve(self, item_id: str, deadline: float) -> DownloadPlan:
@@ -406,7 +409,10 @@ class LibriVoxAdapter:
             resolve_url(wanted),
             user_agent=USER_AGENT,
             deadline=deadline,
+            not_found_empty=True,
         )
+        if not payload:
+            raise SourceError("LibriVox does not know this recording; please search again")
         book = _find_book(_books(payload), wanted)
         if book is None:
             raise SourceError("LibriVox does not know this recording; please search again")

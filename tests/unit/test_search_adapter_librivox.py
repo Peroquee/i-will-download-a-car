@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from ytp.metadata import sanitize_name
-from ytp.safefetch import Fetched
+from ytp.safefetch import Fetched, FetchError
 from ytp.search import REGISTRY, AdapterContext, find
 from ytp.search.adapters import librivox as lv
 from ytp.search.base import InvalidItemId, SourceError
@@ -39,15 +39,23 @@ def deadline(seconds: float = 5.0) -> float:
 class FixtureFetcher:
     """The SafeFetcher stand-in: it hands back one recorded answer and remembers the call."""
 
-    def __init__(self, fixture: Path | None = None, *, body: bytes | None = None):
+    def __init__(
+        self,
+        fixture: Path | None = None,
+        *,
+        body: bytes | None = None,
+        error: FetchError | None = None,
+    ):
         if body is None:
-            assert fixture is not None
-            body = fixture.read_bytes()
+            body = fixture.read_bytes() if fixture is not None else b""
         self.body = body
+        self.error = error
         self.calls: list[tuple[str, dict]] = []
 
     def fetch_bytes(self, url: str, **kwargs):
         self.calls.append((url, kwargs))
+        if self.error is not None:
+            raise self.error
         return Fetched(url, "application/json", self.body, len(self.body))
 
 
@@ -73,6 +81,18 @@ def test_the_spec_states_the_source_and_the_rules():
     assert spec.kinds == ("torrent", "direct")
     assert spec.default_target == "audiobooks"
     assert spec.allowed_hosts == ("librivox.org", "archive.org")
+
+
+def test_a_search_without_matches_is_an_empty_result_not_a_warning():
+    fetcher = FixtureFetcher(error=FetchError("not_found", "not found (HTTP 404)"))
+    assert adapter_for(fetcher).search("no such book", 25, deadline()) == []
+    assert fetcher.calls[0][1]["require_https"] is True
+
+
+def test_an_unknown_id_answers_with_the_readable_search_again_message():
+    fetcher = FixtureFetcher(error=FetchError("not_found", "not found (HTTP 404)"))
+    with pytest.raises(SourceError, match="does not know this recording"):
+        adapter_for(fetcher).resolve("314", deadline())
 
 
 def test_the_rate_limit_is_at_most_one_request_per_second():
