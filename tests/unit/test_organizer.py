@@ -167,6 +167,19 @@ def test_a_package_leaves_out_samples_trailers_and_extras(world):
     assert note == ("3 of 5 files skipped: Behind.The.Scenes.2002.mkv: sample, extra or trailer")
 
 
+def test_a_package_does_not_mistake_a_film_title_for_an_extra(world):
+    """ "The Interview" and "Bonus Track" are films, not the extras the filter looks for."""
+    world.make("pack/The.Interview.2014.1080p.mkv", 5000)
+    world.make("pack/Bonus.Track.2020.1080p.mkv", 5000)
+
+    assert world.run({**MOVIE, "paket": True}, "pack") is None
+
+    assert world.tree("Filme") == [
+        "Bonus Track (2020)/Bonus Track (2020).mkv",
+        "The Interview (2014)/The Interview (2014).mkv",
+    ]
+
+
 def test_a_package_leaves_out_a_video_much_smaller_than_the_largest(world):
     world.make("pack/Film.One.2001.mkv", 5000)
     world.make("pack/Film.Two.2002.mkv", 5000)

@@ -80,7 +80,7 @@ _SAMPLE_WORD = re.compile(r"(^|[^a-z0-9])sample([^a-z0-9]|$)", re.IGNORECASE)
 # anything much smaller than the largest video is treated as one too.
 _PACKAGE_EXTRA = re.compile(
     r"(^|[^a-z0-9])(sample|samples|trailer|trailers|teaser|teasers|extra|extras|featurette|"
-    r"featurettes|bonus|bloopers|outtakes|interview|interviews|making[ ._-]?of|"
+    r"featurettes|bloopers|outtakes|making[ ._-]?of|"
     r"behind[ ._-]?the[ ._-]?scenes|deleted[ ._-]?scenes)([^a-z0-9]|$)",
     re.IGNORECASE,
 )
