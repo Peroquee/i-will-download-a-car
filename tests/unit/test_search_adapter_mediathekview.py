@@ -19,8 +19,11 @@ from ytp.search.adapters.mediathekview import (
     LICENCE_NOTE,
     SPEC,
     MediathekViewAdapter,
+    _download_url,
     _Item,
+    _number,
     _RecentItems,
+    _year,
 )
 from ytp.search.base import InvalidItemId, SourceError
 
@@ -28,14 +31,10 @@ ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tests" / "fixtures" / "search" / "mediathekview"
 REAL_ID = "vhxKV1Hah6N/xRvltckOAMKZNcZFPx2lW6AOfJNDazw="
 EXPECTED_HOSTS = {
-    "ardmediathek.de",
     "daserste.de",
     "ard-mcdn.de",
     "br.de",
-    "sr-mediathek.de",
     "zdf.de",
-    "zdfheute.de",
-    "phoenix.de",
     "nrodlzdf-a.akamaihd.net",
     "rodlzdf-a.akamaihd.net",
     "srstorage01-a.akamaihd.net",
@@ -113,9 +112,9 @@ def test_the_allowed_hosts_are_the_recorded_broadcasters_and_cdns():
         assert ":" not in host
 
 
-def test_every_host_of_the_recorded_answer_is_on_the_allowed_list():
+def test_every_download_host_of_the_recorded_answer_is_on_the_allowed_list():
     for hit in fixture("search.json")["result"]["results"]:
-        for field in ("url_website", "url_video", "url_video_hd", "url_video_low"):
+        for field in ("url_video", "url_video_hd", "url_video_low"):
             url = hit.get(field) or ""
             if not url:
                 continue
@@ -163,7 +162,9 @@ def test_search_maps_the_recorded_hits():
     assert first.source == "mediathekview"
     assert first.item_id == REAL_ID
     assert first.title == "Bundestag beschließt große Geheimdienstreform"
-    assert first.page_url.startswith("https://www.zdfheute.de/")
+    # zdfheute.de is a page-only host: it is not in allowed_hosts (the download gate), so the
+    # hit carries no source link. The page still opens at the source.
+    assert first.page_url == ""
     assert first.size_bytes == 30408704
     assert first.duration_s == 91
     assert first.licence == LICENCE_NOTE
@@ -285,9 +286,15 @@ def test_resolve_prefers_the_hd_address_and_needs_no_request():
     [
         ("hostileNoHd000000001", "url_video"),
         ("hostileLowOnly000001", "url_video_low"),
+        # A bad HD address must not hide the valid normal one.
+        ("hostileUnknownHost0001", "url_video"),
+        ("hostileStreamM3U80001", "url_video"),
+        ("hostileHtmlPage00001", "url_video"),
+        ("hostileHttpAddress01", "url_video"),
+        ("hostileCredentials01", "url_video"),
     ],
 )
-def test_resolve_falls_back_when_hd_is_missing(item_id, field):
+def test_resolve_falls_back_when_the_hd_address_is_unusable(item_id, field):
     instance, _ = searched("hostile.json")
     hit = next(
         raw
@@ -297,10 +304,55 @@ def test_resolve_falls_back_when_hd_is_missing(item_id, field):
     assert instance.resolve(item_id, deadline()).url == hit[field]
 
 
-def test_an_unknown_host_is_refused_with_the_reason_and_logged(caplog):
-    instance, _ = searched("hostile.json")
+def _item_with(url_hd: str, url: str = "", url_low: str = "") -> _Item:
+    return _Item(
+        item_id="synthetic",
+        title="T",
+        topic="",
+        page_url="",
+        url_hd=url_hd,
+        url=url,
+        url_low=url_low,
+        size_bytes=None,
+        duration_s=None,
+        year=None,
+    )
+
+
+@pytest.mark.parametrize(
+    ("item", "needle"),
+    [
+        (_item_with("https://nrodlzdf-a.akamaihd.net/x/index.m3u8"),
+         "stream playlist"),
+        (_item_with("https://nrodlzdf-a.akamaihd.net/x/index.html"), "web page"),
+        (_item_with("http://nrodlzdf-a.akamaihd.net/x.mp4"), "not https"),
+        (_item_with("https://user:secret@nrodlzdf-a.akamaihd.net/x.mp4"), "login"),
+        (_item_with("https://evil.example/x.mp4"), "evil.example"),
+    ],
+)  # fmt: skip
+def test_an_item_whose_only_address_is_dangerous_is_refused(item, needle):
+    with pytest.raises(SourceError, match=needle) as error:
+        _download_url(item)
+    text = str(error.value)
+    assert "m3u8" not in text
+    assert "index.html" not in text
+    assert "secret" not in text
+
+
+def test_an_item_without_any_address_is_refused():
+    with pytest.raises(SourceError, match="no downloadable address"):
+        _download_url(_item_with(""))
+
+
+def test_absurd_numbers_and_out_of_range_years_are_dropped_not_raised():
+    assert _number("9" * 5000) is None
+    assert _year(4102444800) is None  # 2100: outside the metadata form's range
+    assert _year(-5364662400) is None  # 1800: before MIN_YEAR
+
+
+def test_an_unknown_download_host_is_refused_with_the_reason_and_logged(caplog):
     with caplog.at_level(logging.WARNING), pytest.raises(SourceError) as error:
-        instance.resolve("hostileUnknownHost0001", deadline())
+        _download_url(_item_with("https://evil.example/video.mp4"))
     message = str(error.value)
     assert "evil.example" in message
     assert "extended" in message
@@ -308,26 +360,6 @@ def test_an_unknown_host_is_refused_with_the_reason_and_logged(caplog):
     assert "video.mp4" not in message  # the address itself is never echoed
     assert any(getattr(record, "host", None) == "evil.example" for record in caplog.records)
     assert "video.mp4" not in caplog.text
-
-
-@pytest.mark.parametrize(
-    ("item_id", "needle"),
-    [
-        ("hostileStreamM3U80001", "stream playlist"),
-        ("hostileHtmlPage00001", "web page"),
-        ("hostileHttpAddress01", "not https"),
-        ("hostileCredentials01", "login"),
-        ("hostileNoDownload001", "no downloadable address"),
-    ],
-)
-def test_dangerous_or_missing_download_addresses_are_refused(item_id, needle):
-    instance, _ = searched("hostile.json")
-    with pytest.raises(SourceError, match=needle) as error:
-        instance.resolve(item_id, deadline())
-    text = str(error.value)
-    assert "m3u8" not in text
-    assert "index.html" not in text
-    assert "secret" not in text
 
 
 def test_a_missing_address_is_refused_after_the_hit_was_shown():

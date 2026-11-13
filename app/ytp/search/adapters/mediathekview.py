@@ -49,7 +49,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from ... import __version__
-from ...metadata import sanitize_name
+from ...metadata import MIN_YEAR, sanitize_name
 from ..base import (
     DownloadPlan,
     InvalidItemId,
@@ -113,17 +113,15 @@ SPEC = SourceSpec(
     rate_limit_per_second=1.0,
     burst=1,  # one request at a time, one per second (the adapter's self-limitation)
     user_agent=f"youtube-premium/{__version__} (+{REPO_URL})",
-    # Derived from tests/fixtures/search/mediathekview/search.json. Each entry is documented;
-    # a host outside this list is refused at resolve time so the list grows only by review.
+    # The download gate, derived from the recorded video URLs. Page-only hosts (ardmediathek.de,
+    # phoenix.de, sr-mediathek.de, zdfheute.de) are deliberately absent: `allowed_hosts` is what
+    # a download may come from, not what a hit may link to. Keep the list minimal; a host outside
+    # it is refused at resolve time so the list grows only by review.
     allowed_hosts=(
-        "ardmediathek.de",  # ARD Mediathek pages (page_url)
         "daserste.de",  # Das Erste's own video CDN (ctv-videos.daserste.de)
         "ard-mcdn.de",  # ARD stations' progressive CDN (mdr-, ndr-, swr-, tagesschau-…)
         "br.de",  # Bayerischer Rundfunk's CDN (cdn-storage.br.de)
-        "sr-mediathek.de",  # Saarländischer Rundfunk pages (page_url)
-        "zdf.de",  # ZDF pages and its own CDN
-        "zdfheute.de",  # ZDFheute pages (page_url)
-        "phoenix.de",  # PHOENIX pages (page_url)
+        "zdf.de",  # ZDF's own CDN
         # The exact Akamai hostnames seen in the recorded answers. The apex akamaihd.net would
         # allow every Akamai customer's subdomain; keep the list minimal.
         "nrodlzdf-a.akamaihd.net",
@@ -234,8 +232,11 @@ def _number(value: object) -> int | None:
         number = value
     elif isinstance(value, float) and value.is_integer():
         number = int(value)
-    elif isinstance(value, str) and value.strip().isdigit():
-        number = int(value.strip())
+    elif isinstance(value, str) and value.strip().isdigit() and len(value.strip()) <= 20:
+        try:
+            number = int(value.strip())
+        except ValueError:  # absurdly long digit strings are not a size or timestamp
+            return None
     else:
         return None
     return number if number > 0 else None
@@ -250,7 +251,8 @@ def _year(timestamp: int | None) -> int | None:
         year = datetime.fromtimestamp(seconds, tz=UTC).year
     except (OverflowError, OSError, ValueError):
         return None
-    return year if 1900 <= year <= 2100 else None
+    # The metadata form rejects a year outside MIN_YEAR..next year; do not prefill one.
+    return year if MIN_YEAR <= year <= datetime.now(UTC).year + 1 else None
 
 
 def _is_allowed_https(url: object) -> bool:
@@ -336,14 +338,24 @@ def _request_body(query: str) -> dict[str, Any]:
 
 
 def _download_url(item: _Item) -> str:
-    """The preferred address: HD, then the normal one, then the low one."""
-    for value in (item.url_hd, item.url, item.url_low):
-        if value:
+    """The preferred usable address: HD, then the normal one, then the low one.
+
+    An HD address from an unapproved host (or with a bad scheme) must not hide a valid normal
+    address; validate each candidate and fall back. Log only if none works.
+    """
+    candidates = [value for value in (item.url_hd, item.url, item.url_low) if value]
+    for value in candidates:
+        try:
+            _check_download_url(value, log=False)
             return value
+        except SourceError:
+            continue
+    if candidates:
+        _check_download_url(candidates[-1])  # logs a refused host and raises its reason
     raise SourceError("this MediathekView result has no downloadable address")
 
 
-def _check_download_url(url: str) -> None:
+def _check_download_url(url: str, *, log: bool = True) -> None:
     """Refuse anything the download pipeline must not fetch; names the host, never the URL."""
     try:
         parts = urlsplit(url)
@@ -364,10 +376,11 @@ def _check_download_url(url: str) -> None:
         raise SourceError("the download address is a web page, not a file")
     if not SPEC.allows_host(host):
         shown = host[:80]
-        logger.warning(
-            "mediathekview download host refused",
-            extra={"source": SPEC.name, "host": shown},
-        )
+        if log:
+            logger.warning(
+                "mediathekview download host refused",
+                extra={"source": SPEC.name, "host": shown},
+            )
         raise SourceError(
             f"the download host {shown} is not on MediathekView's allowed-host list; "
             "the list can be extended in a merge request"
