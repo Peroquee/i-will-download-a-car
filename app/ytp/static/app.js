@@ -12,6 +12,7 @@
   var feedSerial = 0;
   var dash = null;   // the alert strip and the dashboard (dashboard.js, #38)
   var auth = null;   // sign-in, account menu, accounts page (auth.js, #44)
+  var searchPage = null;   // the search page (search.js, #95)
   var catalogue = null;       // what "all episodes" would do for the feed in the form (#45)
   var allConfirmed = false;   // the question "download N episodes?" has been shown
   var ytDefaultMaxHeight = null;   // the account's effective default resolution (#47, #65)
@@ -59,6 +60,7 @@
     renderServerDefaults();
     if (dash) dash.render();
     if (auth) auth.render();
+    if (searchPage) searchPage.render();
   }
 
   /* ---------------------------------------------------------------- state */
@@ -1569,6 +1571,12 @@
         resolutionChoices: function () { return ytChoices; },
       }) : null;
     } catch (e) { auth = null; }
+    try {
+      searchPage = window.Search ? window.Search.create({
+        t: t, $: $, lang: function () { return lang; }, getJson: getJson, post: post,
+        refreshJobs: pollJobs,
+      }) : null;
+    } catch (e) { searchPage = null; }
     applyLanguage();
     document.querySelectorAll("input[name=mode]").forEach(function (radio) {
       radio.addEventListener("change", function () { setMode(radio.value); scheduleProbe(); });
@@ -1630,6 +1638,7 @@
       if (document.visibilityState === "visible") { pollVpn(); if (dash) dash.refreshAlerts(); }
     });
     if (dash) dash.start();
+    if (searchPage) searchPage.start();
     startJobPolling();
     startSubs();
   }

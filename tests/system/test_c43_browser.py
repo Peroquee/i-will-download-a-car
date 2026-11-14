@@ -11,8 +11,11 @@ sees only the form, a wrong password is refused and braked, the session cookie i
 SameSite=Strict, logout ends the session, an admin and a user see different tabs, and the admin
 makes the user on the accounts page. Since #79 it opens a subscription's Settings window, changes
 the resolution and the check interval, and saves the server defaults. Since #80 it switches the
-check mode in that window and saves the smart-mode numbers on the accounts page. Not part of the
-pipeline: the image is large; run it on the VM. `YTP_PLAYWRIGHT_IMAGE` overrides the image (Python
+check mode in that window and saves the smart-mode numbers on the accounts page. Since #95/#96 it
+also drives the search page with fake sources (#96): a hostile title stays text, a source that
+times out warns next to the hits, a disallowed host gets no link, and a YouTube or torrent hit
+becomes a job (the fake qBittorrent receives the magnet). Not part of the pipeline: the image is
+large; run it on the VM. `YTP_PLAYWRIGHT_IMAGE` overrides the image (Python
 and the browsers); the matching `playwright` package is installed with pip inside the container
 (`YTP_PLAYWRIGHT_VERSION`).
 """
@@ -31,10 +34,14 @@ import uvicorn
 
 from tests.helpers import docker
 from tests.helpers.accounts_app import ADMIN, PASSWORD, fast_hash
+from tests.helpers.fake_qbittorrent import FakeQbittorrent, qbit_env
+from tests.helpers.fake_search import FakeAdapter, context, fake_registry, result, spec_for
 from tests.helpers.net import free_port
 from ytp import subscriptions
 from ytp.config import Settings
 from ytp.main import create_app
+from ytp.search.base import DownloadPlan
+from ytp.search.service import SearchService
 from ytp.youtube import VideoInfo
 
 pytestmark = [
@@ -85,6 +92,74 @@ class NoDownload:
         raise RuntimeError("the browser test downloads nothing")
 
 
+VIDEO_URL = "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
+MAGNET = "magnet:?xt=urn:btih:" + "a" * 40 + "&dn=Big%20Buck%20Bunny"
+
+
+def search_service(app):
+    """The fake sources of the search page (#95, #96): three hits and one source that times out.
+
+    Built like in the unit tests (`tests/helpers/fake_search.py`); nothing here uses the network.
+    `slow` misses its deadline, so the page must show its warning next to the hits.
+    """
+    archive = FakeAdapter(
+        spec_for(
+            "archive",
+            label="Archive",
+            kinds=("torrent", "direct", "youtube"),
+            allowed_hosts=("archive.example",),
+        ),
+        results=[
+            result(
+                "archive",
+                "hostile1",
+                title="<img src=x onerror=alert(1)>",
+                page_url="https://archive.example/item/hostile1",
+                size_bytes=1234,
+                licence="",
+                kind="direct",
+                suggested_target="movies",
+                suggested_metadata={"title": "Hostile", "year": 2024},
+            ),
+            result(
+                "archive",
+                "magnet1",
+                title="Big Buck Bunny",
+                page_url="https://archive.example/item/magnet1",
+                size_bytes=1234,
+                licence="CC BY 3.0",
+                kind="torrent",
+                suggested_target="movies",
+                suggested_metadata={"title": "Big Buck Bunny", "year": 2008},
+            ),
+            result(
+                "archive",
+                "video1",
+                title="Blender Open Movie",
+                page_url="https://evil.example/item/video1",
+                duration_s=635,
+                licence="CC BY 4.0",
+                kind="youtube",
+                suggested_target="video",
+                suggested_metadata={"title": "Blender Open Movie", "channel": "Blender"},
+            ),
+        ],
+    )
+    archive.plans = {
+        "magnet1": DownloadPlan("torrent", MAGNET, "Big Buck Bunny"),
+        "video1": DownloadPlan("youtube", VIDEO_URL, "Blender Open Movie"),
+    }
+    slow = FakeAdapter(spec_for("slow", label="Slow"), delay=5.0)
+    off = FakeAdapter(spec_for("off", label="Off", enabled_by_default=False))
+    return SearchService(
+        fake_registry(archive, slow, off),
+        app.state.settings,
+        lambda: app.state.db,
+        context(),
+        source_timeout=0.8,
+    )
+
+
 @pytest.fixture(scope="module")
 def base_url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     root = tmp_path_factory.mktemp("browser-app")
@@ -92,9 +167,11 @@ def base_url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     (root / "downloads").mkdir()
     for name in ("Filme", "Serien", "Hörbücher", "Musik", "Podcasts", "Youtube"):
         (root / name).mkdir()
+    qbit = FakeQbittorrent().start()
     settings = Settings.from_env(
         {
             **ENV,
+            **qbit_env(qbit),
             "DATA_ROOT": str(root),
             "CONFIG_DIR": str(root / "config"),
             "APP_ADMIN_USER": ADMIN,
@@ -112,11 +189,14 @@ def base_url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     assert server.started, "the app did not start"
     app.state.youtube = StandInProbe()
     app.state.youtube_worker.downloader = NoDownload()
+    # The search page's sources and the fake qBittorrent for a torrent hit (#96).
+    app.state.search = search_service(app)
     # one channel to open the Settings window of (#79); the admin sees every subscription
     subscriptions.add(app.state.db, "UCSMOQeBJ2RAnuFungnQOxLg", "Blender")
     yield f"http://127.0.0.1:{port}"
     server.should_exit = True
     thread.join(timeout=15)
+    qbit.stop()
 
 
 def test_the_page_works_in_a_real_browser(base_url):
@@ -137,4 +217,4 @@ def test_the_page_works_in_a_real_browser(base_url):
     output = result.stdout + "\n" + result.stderr
     assert result.returncode == 0, output
     assert re.search(r"all \d+ checks passed", output), output
-    assert output.count("ok  ") >= 18, output
+    assert output.count("ok  ") >= 33, output

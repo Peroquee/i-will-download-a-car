@@ -145,6 +145,7 @@ def test_the_app_exposes_only_the_known_routes(tmp_path):
         "/",
         "/dashboard",  # the same page, in its dashboard view (#38)
         "/accounts",  # the same page, in its accounts view (#44)
+        "/search",  # the same page, in its search view (#95)
         "/static",  # the form's files (#25)
     }
 
