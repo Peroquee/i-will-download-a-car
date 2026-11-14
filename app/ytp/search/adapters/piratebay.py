@@ -182,13 +182,19 @@ def _text(value: object, limit: int) -> str:
 
 
 def _positive_int(
-    value: object, maximum: int = MAX_SIZE, *, allow_zero: bool = False
+    value: object,
+    maximum: int = MAX_SIZE,
+    *,
+    allow_zero: bool = False,
+    allow_float: bool = True,
 ) -> int | None:
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
         number = value
     elif isinstance(value, float):
+        if not allow_float:
+            return None
         try:
             number = int(value)
         except (ValueError, OverflowError):
@@ -317,8 +323,8 @@ def _result(entry: object) -> SearchResult | None:
         suggested_target=target,
         suggested_metadata=metadata,
         published=added,
-        seeders=_positive_int(entry.get("seeders"), 10**9, allow_zero=True),
-        leechers=_positive_int(entry.get("leechers"), 10**9, allow_zero=True),
+        seeders=_positive_int(entry.get("seeders"), 10**9, allow_zero=True, allow_float=False),
+        leechers=_positive_int(entry.get("leechers"), 10**9, allow_zero=True, allow_float=False),
     )
 
 
