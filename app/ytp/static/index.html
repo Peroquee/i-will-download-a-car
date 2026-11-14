@@ -312,11 +312,19 @@
           <input id="search-query" type="text" minlength="2" maxlength="120" required
                  autocomplete="off" data-i18n-placeholder="search.placeholder">
         </div>
-        <fieldset class="panel search-sources-panel">
-          <legend class="field" data-i18n="search.sources"></legend>
-          <div id="search-sources" class="search-sources"></div>
+        <div id="search-options" class="search-options">
+          <button type="button" id="search-options-toggle" class="ghost search-options-toggle"
+                  aria-expanded="false" aria-controls="search-options-panel">
+            <span class="search-options-arrow" aria-hidden="true"></span>
+            <span class="search-options-label" data-i18n="search.options"></span>
+            <span id="search-options-summary" class="search-options-summary"></span>
+          </button>
           <p id="search-sources-error" class="error" role="status"></p>
-        </fieldset>
+          <fieldset id="search-options-panel" class="panel search-sources-panel" hidden>
+            <legend class="field" data-i18n="search.sources"></legend>
+            <div id="search-sources" class="search-sources"></div>
+          </fieldset>
+        </div>
         <div class="actions">
           <button type="submit" class="primary" id="search-submit" data-i18n="search.submit"></button>
         </div>
@@ -1166,6 +1174,10 @@
     "search.label": "Suchbegriff",
     "search.placeholder": "Titel eingeben",
     "search.sources": "Quellen",
+    "search.options": "Suchoptionen",
+    "search.options_summary": "{n} Quellen",
+    "search.options_summary_one": "{n} Quelle",
+    "search.options_summary_none": "Keine Quelle",
     "search.source_off": "Von der Verwaltung ausgeschaltet",
     "search.submit": "Suchen",
     "search.query_length": "Bitte 2 bis 120 Zeichen eingeben.",
@@ -1201,7 +1213,8 @@
     "search.bulk_failed": "{n} fehlgeschlagen",
     "search.bulk_missing": "Bitte ergänzen: {title}",
     "search.bulk_apply": "Übernehmen",
-    "search.group_count": "{n} Treffer",
+    "search.group_counter": "{n} von {total}",
+    "search.group_counter_more": "{n} · weitere verfügbar",
     "search.group_select": "Alle dieser Quelle auswählen",
     "search.group_more": "Weitere Treffer laden",
     "search.group_all": "Alle laden",
@@ -1819,6 +1832,10 @@
     "search.label": "Search text",
     "search.placeholder": "Enter a title",
     "search.sources": "Sources",
+    "search.options": "Search options",
+    "search.options_summary": "{n} sources",
+    "search.options_summary_one": "{n} source",
+    "search.options_summary_none": "No source",
     "search.source_off": "Switched off by an admin",
     "search.submit": "Search",
     "search.query_length": "Please enter 2 to 120 characters.",
@@ -1854,7 +1871,8 @@
     "search.bulk_failed": "{n} failed",
     "search.bulk_missing": "Please complete: {title}",
     "search.bulk_apply": "Apply",
-    "search.group_count": "{n} hits",
+    "search.group_counter": "{n} of {total}",
+    "search.group_counter_more": "{n} · more available",
     "search.group_select": "Select all of this source",
     "search.group_more": "Load more hits",
     "search.group_all": "Load all",

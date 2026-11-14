@@ -4,7 +4,11 @@
 // whose scripts "do not run to the end" (issue #43) needs.
 // Usage: node page_harness.js <static dir> <pathname> <hash> <language> <answers json> [steps json]
 // Steps (run after the scripts): {set: sel, value}, {check: sel, value}, {fire: sel, type},
-// {submit: sel}, {click: sel}, {tick}, {wait}, {read: sel}, {release: key, answer}. Answers:
+// (check/fire take an optional `nth`: the n-th match of the selector, 0-based)
+// {submit: sel}, {click: sel}, {tick}, {wait}, {read: sel}, {count: sel}, {release: key, answer}.
+// `read` reports text, hidden, value, checked, children, disabled, cls, open, active and attrs (all
+// attributes); `count` reports how many elements match (reads["#sel"] is overwritten by the next one
+// with the same selector; counts are in `counts`). Answers:
 // "METHOD /path" or "/path"; {"__hold": true} leaves the request pending until a release step.
 const fs = require("fs");
 const path = require("path");
@@ -198,28 +202,29 @@ function run(file) {
   catch (e) { errors.push({ file, message: String(e && e.message), stack: String(e && e.stack).split("\n").slice(0, 6).join("\n") }); }
 }
 for (const f of ["dashboard.js", "auth.js", "search.js", "app.js"]) run(f);   // the order the page loads them in (logic.js is window.Logic)
-function select(sel) { const el = document.querySelector(sel); if (!el) throw new Error("no element for " + sel); return el; }
+function select(sel, nth = 0) { const el = document.querySelectorAll(sel)[nth]; if (!el) throw new Error("no element for " + sel + (nth ? " #" + nth : "")); return el; }
 const pause = (ms = 15) => new Promise((resolve) => setTimeout(resolve, ms));
 (async () => {
   await pause(30);
-  const reads = {}; const prevented = {};
+  const reads = {}; const prevented = {}; const counts = {};
   for (const step of steps) {
     try {
       if ("set" in step) { select(step.set).value = step.value; }
-      else if ("check" in step) { select(step.check).checked = step.value; }
-      else if ("fire" in step) { fireEvent(select(step.fire), step.type); }
+      else if ("check" in step) { select(step.check, step.nth).checked = step.value; }
+      else if ("fire" in step) { fireEvent(select(step.fire, step.nth), step.type); }
       else if ("submit" in step) { prevented[step.submit] = fireEvent(select(step.submit), "submit").defaultPrevented; }
       else if ("click" in step) { fireEvent(select(step.click), "click"); }
       else if ("close" in step) { select(step.close).close(); }   // what Esc does: closes, then "close"
       else if ("tick" in step) { const due = timers.filter((t) => t.once).splice(0); timers.splice(0, timers.length, ...timers.filter((t) => !t.once)); due.forEach((t) => { try { t.f(); } catch (e) { errors.push({ file: "timer", message: String(e && e.message), stack: String(e && e.stack).split("\n").slice(0, 5).join("\n") }); } }); }
-      else if ("read" in step) { const el = select(step.read); reads[step.read] = { text: el.textContent, hidden: el.hidden, value: el.value, checked: el.checked, children: el.children.length, disabled: el.disabled, cls: el.className, open: el.open, active: document.activeElement ? document.activeElement.id : null, bodyCls: tree.className }; }
+      else if ("read" in step) { const el = select(step.read); reads[step.read] = { text: el.textContent, hidden: el.hidden, value: el.value, checked: el.checked, children: el.children.length, disabled: el.disabled, cls: el.className, open: el.open, attrs: { ...el.attrs }, active: document.activeElement ? document.activeElement.id : null, bodyCls: tree.className }; }
+      else if ("count" in step) { counts[step.count] = queryAll(tree, step.count).length; }
       else if ("release" in step) { const release = held[step.release]; if (!release) throw new Error("nothing held for " + step.release); delete held[step.release]; release(step.answer); }
     } catch (e) { errors.push({ file: "step " + JSON.stringify(step), message: String(e && e.message), stack: "" }); }
     await pause();
   }
   const warning = document.getElementById("js-warning");
   console.log(JSON.stringify({
-    errors, warningHidden: warning ? warning.hidden : null, fetched, sent, reads, prevented, reloads, scrolled,
+    errors, warningHidden: warning ? warning.hidden : null, fetched, sent, reads, counts, prevented, reloads, scrolled,
     auth: tree.attrs["data-auth"] || null, role: tree.attrs["data-role"] || null, href: location.href,
     version: (document.querySelector('meta[name="ytp-static-version"]') || { attrs: {} }).attrs.content || null,
     banner: document.getElementById("update-banner").hidden,

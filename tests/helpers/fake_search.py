@@ -53,6 +53,7 @@ class FakeAdapter:
     delay: float = 0.0  # seconds search() sleeps (in small steps, so it can stop at the deadline)
     error: Exception | None = None  # raised by search() instead of answering
     honour_deadline: bool = True
+    total: object = None  # what the source says the whole query has (#104); None = it does not say
     plans: dict[str, DownloadPlan] = field(default_factory=dict)
     queries: list[str] = field(default_factory=list)
     offsets: list[int] = field(default_factory=list)
@@ -78,6 +79,7 @@ class FakeAdapter:
         # One page of the list, like a source with real paging; `more` tells a next page exists.
         page = SearchList(list(self.results)[offset : offset + limit])
         page.more = offset + limit < len(self.results)
+        page.total = self.total
         return page
 
     def resolve(self, item_id: str, deadline: float) -> DownloadPlan:
@@ -170,6 +172,7 @@ class FakeMany(FakeAdapter):
 def many_adapter() -> FakeMany:
     return FakeMany(
         spec_for("many", label="Many", kinds=("direct",), allowed_hosts=("many.example",)),
+        total=MANY_HITS,
         results=[
             result(
                 "many",

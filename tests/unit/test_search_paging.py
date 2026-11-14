@@ -162,7 +162,7 @@ def test_the_answer_dict_carries_more_and_capped(tmp_path, database):
     body = run(service(tmp_path, database, one).search("query", 1)).as_dict()
     assert body["more"] == {"one": False}
     assert body["capped"] == {"one": False}
-    assert set(body) == {"results", "warnings", "sources", "more", "capped"}
+    assert set(body) == {"results", "warnings", "sources", "more", "capped", "total"}
 
 
 # --- the cap ----------------------------------------------------------------------------------
@@ -355,3 +355,72 @@ def test_the_log_line_names_the_pages_but_never_the_query(client, caplog):
     assert "stichwort" not in text
     record = next(record for record in caplog.records if record.getMessage() == "search")
     assert record.pages == {"one": 2}
+
+
+# --- the total of the whole query (#104) -------------------------------------------------------
+
+
+def test_the_total_an_adapter_reports_is_passed_through_per_source(tmp_path, database):
+    counted = FakeAdapter(spec_for("counted"), many("counted", 120), total=1234)
+    silent = FakeAdapter(spec_for("silent"), many("silent", 5))
+    outcome = run(service(tmp_path, database, counted, silent).search("query", 1))
+    assert outcome.total == {"counted": 1234, "silent": None}
+    assert outcome.as_dict()["total"] == {"counted": 1234, "silent": None}
+
+
+def test_an_adapter_that_returns_a_plain_list_has_no_total(tmp_path, database):
+    class Plain(FakeAdapter):
+        def search(self, query, limit, deadline, offset=0):
+            return list(self.results)[offset : offset + limit]
+
+    plain = Plain(spec_for("one"), many("one", 5))
+    outcome = run(service(tmp_path, database, plain).search("query", 1))
+    assert outcome.total == {"one": None}
+
+
+@pytest.mark.parametrize("value", [-1, True, False, "120", 1.5, [120], {"n": 1}, float("nan")])
+def test_an_unusable_total_is_dropped_not_shown(tmp_path, database, value):
+    one = FakeAdapter(spec_for("one"), many("one", 5), total=value)
+    outcome = run(service(tmp_path, database, one).search("query", 1))
+    assert outcome.total == {"one": None}
+
+
+def test_a_total_of_zero_is_a_total(tmp_path, database):
+    one = FakeAdapter(spec_for("one"), [], total=0)
+    assert run(service(tmp_path, database, one).search("query", 1)).total == {"one": 0}
+
+
+def test_a_cached_page_keeps_its_total(tmp_path, database):
+    one = FakeAdapter(spec_for("one"), many("one", 120), total=120)
+    svc = service(tmp_path, database, one)
+    run(svc.search("query", 1))
+    again = run(svc.search("query", 2))
+    assert one.calls == 1, "the second answer came from the cache"
+    assert again.total == {"one": 120}
+
+
+def test_a_source_that_failed_has_no_total_entry(tmp_path, database):
+    from ytp.search.base import SourceError
+
+    one = FakeAdapter(spec_for("one"), many("one", 5), total=5)
+    bad = FakeAdapter(spec_for("bad"), error=SourceError("Bad is down"))
+    outcome = run(service(tmp_path, database, one, bad).search("query", 1))
+    assert outcome.total == {"one": 5}
+
+
+def test_the_route_answers_the_total_on_every_page(client):
+    one = FakeAdapter(spec_for("one"), many("one", 120), total=120)
+    two = FakeAdapter(spec_for("two"), many("two", 30))
+    install(client, one, two)
+    first = client.post("/api/search", json={"query": "big buck"}).json()
+    assert first["total"] == {"one": 120, "two": None}
+    second = client.post(
+        "/api/search", json={"query": "big buck", "sources": ["one"], "page": {"one": 2}}
+    ).json()
+    assert second["total"] == {"one": 120}
+
+
+def test_counting_costs_no_extra_request(tmp_path, database):
+    one = FakeAdapter(spec_for("one"), many("one", 120), total=120)
+    run(service(tmp_path, database, one).search("query", 1))
+    assert one.calls == 1

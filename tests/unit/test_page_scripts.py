@@ -558,14 +558,16 @@ def hit(source, number, **extra):
     }
 
 
-def page_answer(source, start, count, *, more, capped=False, warnings=()):
-    """The answer of POST /api/search for one source's page: `count` hits from number `start`."""
+def page_answer(source, start, count, *, more, capped=False, warnings=(), total=None):
+    """The answer of POST /api/search for one source's page: `count` hits from number `start`.
+    `total` is what the source says the whole query has (#104), None when it does not say."""
     return {
         "results": [hit(source, number) for number in range(start, start + count)],
         "warnings": list(warnings),
         "sources": [source],
         "more": {source: more},
         "capped": {source: capped},
+        "total": {source: total},
     }
 
 
@@ -610,6 +612,7 @@ def test_the_hits_are_grouped_by_source_with_a_heading_a_count_and_the_sources_w
     out = grouped_page(
         [
             {"read": "#search-group-alpha"},
+            {"read": "#search-group-alpha-count"},
             {"read": "#search-group-alpha-hits"},
             {"read": "#search-group-beta-hits"},
             {"read": "#search-group-gamma-warning"},
@@ -626,7 +629,7 @@ def test_the_hits_are_grouped_by_source_with_a_heading_a_count_and_the_sources_w
     assert reads["#search-group-beta-hits"]["children"] == 1
     assert reads["#search-group-gamma-hits"]["children"] == 0
     assert "Alpha" in reads["#search-group-alpha"]["text"]
-    assert "2 hits" in reads["#search-group-alpha"]["text"]
+    assert reads["#search-group-alpha-count"]["text"] == "2", "no total, no more: just the number"
     assert "Gamma is down" in reads["#search-group-gamma-warning"]["text"]
     everything = reads["#search-results"]["text"]
     assert "Delta" not in everything, "a source with neither hits nor a warning is no group"

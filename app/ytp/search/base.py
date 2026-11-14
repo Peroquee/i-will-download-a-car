@@ -171,13 +171,18 @@ class SearchList(list):
     None when the adapter cannot tell (the service then takes a full page to mean "maybe more").
     Only the adapter knows: it may have skipped unusable entries of the answer, so the number of
     hits it returns is not the number the source sent.
+
+    `total` (#104) is how many hits the whole query has, only when the source's own answer says so
+    (no extra request is ever made to count); None otherwise.
     """
 
     more: bool | None
+    total: int | None
 
-    def __init__(self, items=(), more: bool | None = None):
+    def __init__(self, items=(), more: bool | None = None, total: int | None = None):
         super().__init__(items)
         self.more = more
+        self.total = total
 
 
 @dataclass(frozen=True)
