@@ -77,8 +77,8 @@ html, body {
    the content sits to its right (#56, #57). */
 .layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: "logo" "nav" "page" "lang";
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "logo menu" "page page" "lang lang";
   gap: 14px;
   padding: 24px 16px 40px;
 }
@@ -337,13 +337,7 @@ body.modal-open { overflow: hidden; }
 .alert-more { color: var(--muted); }
 .dashboard { margin-top: 8px; }
 
-/* The dashboard has tabs for overview, jobs, VPN details and the alert log (#62). */
-.dash-tabs { display: flex; gap: 4px; margin: 4px 0 18px; overflow-x: auto; }
-.dash-tab { flex: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; font-size: 14px; color: var(--muted); text-decoration: none; border-bottom: 3px solid transparent; }
-.dash-tab:hover { color: var(--ink); }
-.dash-tab[aria-current="page"] { color: var(--ink); font-weight: 600; border-bottom-color: var(--gold); }
-.dash-tab:focus-visible { outline: none; box-shadow: inset 0 0 0 3px var(--gold-soft); }
-/* The settings page's tabs (#103): the same row as the dashboard's, scrolls on a phone. */
+/* The settings sub-pages (#103); their navigation is in the sidebar (#107). */
 .settings-view { min-width: 0; }
 .settings-sources { display: grid; gap: 2px; }
 .settings-source { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; }
@@ -408,7 +402,6 @@ body:not([data-role="admin"]) .dash-status + .dash-summary + .dash-summary { bor
   .summary-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 520px) {
-  .dash-tab { padding: 0 9px; font-size: 13px; }
   .status-state { font-size: 19px; }
 }
 .dash-vpn-now { margin: 0 0 6px; font-weight: 600; }
@@ -430,18 +423,52 @@ body:not([data-role="admin"]) .dash-status + .dash-summary + .dash-summary { bor
 .alert-part { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
 .alert-item button { justify-self: start; }
 
-/* The main navigation (#43): real tabs. On a phone they stay a row; on a computer they are a
-   list under the logo, each item with a small icon (#56). */
-.topnav {
-  grid-area: nav;
-  display: flex;
-  gap: 4px;
-  min-width: 0;
-  margin: 0;
+/* The main navigation (#43, #107): on a phone a menu button opens a panel with the same tree;
+   on a computer the tree sits in the sidebar under the logo. Groups expand into sub-pages. */
+.nav-menu {
+  grid-area: menu;
+  justify-self: end;
+  align-self: start;
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: 0;
-  border-bottom: 1px solid var(--line);
-  overflow-x: auto;
+  background: var(--button);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  cursor: pointer;
 }
+.nav-menu svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+.nav-menu:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--gold-soft); }
+.topnav { display: none; }
+.topnav.open {
+  display: flex;
+  position: fixed;
+  top: 64px;
+  left: 12px;
+  right: 12px;
+  z-index: 30;
+  flex-direction: column;
+  gap: 2px;
+  max-height: calc(100vh - 76px);
+  overflow-y: auto;
+  padding: 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+}
+body.nav-open { overflow: hidden; }
 .nav-icon {
   flex: none;
   width: 18px;
@@ -458,20 +485,76 @@ body:not([data-role="admin"]) .dash-status + .dash-summary + .dash-summary { bor
   align-items: center;
   gap: 10px;
   min-height: 44px;
-  padding: 0 14px;
+  padding: 0 12px;
   font: inherit;
   font-size: 15px;
   color: var(--muted);
   text-decoration: none;
   background: none;
   border: 0;
-  border-bottom: 3px solid transparent;
+  border-radius: 10px;
   cursor: pointer;
 }
 .nav-item:hover { color: var(--ink); }
-.nav-item[aria-current="page"] { color: var(--ink); font-weight: 600; border-bottom-color: var(--gold); }
+.nav-item[aria-current="page"] {
+  color: var(--ink);
+  font-weight: 600;
+  background: var(--button);
+}
 .nav-item:focus-visible { outline: none; box-shadow: inset 0 0 0 3px var(--gold-soft); }
-.nav-howto { margin-left: auto; color: var(--gold); }
+.nav-group-current { color: var(--ink); font-weight: 600; }
+.nav-group { display: grid; gap: 2px; min-width: 0; }
+.nav-group-head { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.nav-group-head .nav-item { flex: 1; min-width: 0; }
+.nav-toggle {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: none;
+  color: var(--muted);
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.nav-toggle:hover { color: var(--ink); }
+.nav-toggle:focus-visible { outline: none; box-shadow: inset 0 0 0 3px var(--gold-soft); }
+.nav-chevron {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.15s ease;
+}
+.nav-toggle[aria-expanded="true"] .nav-chevron { transform: rotate(180deg); }
+.nav-sub { display: grid; gap: 2px; padding: 0 0 4px 18px; }
+.nav-sub-item {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 12px;
+  font-size: 14px;
+  color: var(--muted);
+  text-decoration: none;
+  border-radius: 10px;
+}
+.nav-sub-item:hover { color: var(--ink); }
+.nav-sub-item[aria-current="page"] {
+  color: var(--ink);
+  font-weight: 600;
+  background: var(--button);
+}
+.nav-sub-item:focus-visible { outline: none; box-shadow: inset 0 0 0 3px var(--gold-soft); }
+.nav-howto { color: var(--gold); margin-top: 8px; }
+@media (prefers-reduced-motion: reduce) {
+  .nav-chevron { transition: none; }
+}
 @media (min-width: 800px) {
   .layout { display: block; padding: 0; }
   /* Glued to the top-left corner of the screen, independent of how far the page scrolls (#57). */
@@ -491,10 +574,22 @@ body:not([data-role="admin"]) .dash-status + .dash-summary + .dash-summary { bor
   .sidebar-foot { align-self: stretch; margin-top: auto; }
   #vpn, #update-banner, #alert-strip, .wrap { margin-left: 210px; }
   .wrap { padding: 24px 32px 40px; }
-  .topnav { flex-direction: column; border-bottom: 0; overflow: visible; }
-  .nav-item { padding: 0 12px; border-bottom: 0; border-radius: 10px; }
-  .nav-item[aria-current="page"] { background: var(--button); border-bottom-color: transparent; }
-  .nav-howto { margin-left: 0; margin-top: 8px; }
+  .nav-menu { display: none; }
+  .topnav,
+  .topnav.open {
+    display: flex;
+    position: static;
+    flex-direction: column;
+    gap: 4px;
+    max-height: none;
+    overflow: visible;
+    padding: 0;
+    background: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .nav-item { width: auto; }
 }
 /* Shown until the scripts have started; they hide it. If it stays, the scripts did not load. */
 .js-warning {

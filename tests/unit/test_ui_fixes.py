@@ -232,7 +232,10 @@ def test_there_is_a_real_navigation_with_its_places_in_order():
         "nav-settings",
         "howto-open",
     ]
-    assert 'id="nav-settings" class="nav-item" href="/settings"' in nav
+    assert 'id="nav-settings" class="nav-item nav-group-label" href="/settings"' in nav
+    assert 'data-nav-group="settings"' in nav
+    assert 'id="nav-settings-toggle" class="nav-toggle"' in nav
+    assert 'aria-controls="nav-settings-sub"' in nav
     assert "data-admin-only" not in nav.split('id="nav-settings"')[1].split(">")[0], (
         "Konto is for every signed-in account"
     )
@@ -270,10 +273,12 @@ def test_the_guide_is_a_nav_item_and_the_language_switch_sits_at_the_bottom():
 
 def test_the_navigation_is_big_enough_to_touch_and_marks_the_current_page():
     assert re.search(r"\.nav-item \{[^}]*min-height: 44px", CSS, re.S)
+    assert re.search(r"\.nav-sub-item \{[^}]*min-height: 44px", CSS, re.S)
     assert '.nav-item[aria-current="page"]' in CSS
-    assert "overflow-x: auto" in re.search(r"\.topnav \{[^}]*\}", CSS, re.S).group(0), (
-        "phones scroll it"
-    )
+    assert '.nav-sub-item[aria-current="page"]' in CSS
+    menu = re.search(r"\.nav-menu \{[^}]*\}", CSS, re.S).group(0)
+    assert "width: 44px" in menu, "the menu button is a touch target"
+    assert ".topnav.open" in CSS, "phones show the tree as a panel"
 
 
 # --- the VPN bar --------------------------------------------------------------------------------
@@ -459,7 +464,7 @@ def test_opening_the_dashboard_vpn_tab_shows_it_without_a_frame_or_a_scroll():
     assert out["nodes"]["dash-vpn-view"]["hidden"] is False
     assert out["nodes"]["dash-vpn-now"]["text"], "the current VPN state is shown"
     assert out["nodes"]["dash-tab-vpn"]["attrs"].get("aria-current") == "page"
-    assert out["nodes"]["nav-dashboard"]["attrs"].get("aria-current") == "page"
+    assert "nav-group-current" in out["nodes"]["nav-dashboard"]["cls"]
 
 
 @needs_node

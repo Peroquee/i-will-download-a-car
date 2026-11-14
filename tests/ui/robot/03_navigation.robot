@@ -9,16 +9,49 @@ The Navigation Opens Every Page
     Click Element    id:nav-dashboard
     Wait Until Element Is Visible    id:dashboard
     Location Should Contain    /dashboard
-    Element Attribute Value Should Be    id:nav-dashboard    aria-current    page
+    Element Attribute Value Should Be    id:dash-tab-overview    aria-current    page
+    Element Attribute Value Should Be    id:nav-dashboard-toggle    aria-expanded    true
     Click Element    id:nav-subs
     Wait Until Element Is Visible    id:subscriptions
     Element Attribute Value Should Be    id:nav-subs    aria-current    page
     Click Element    id:nav-settings
     Wait Until Element Is Visible    id:settings
     Location Should Contain    /settings
-    Element Attribute Value Should Be    id:nav-settings    aria-current    page
+    Element Attribute Value Should Be    id:settings-tab-account    aria-current    page
+    Element Attribute Value Should Be    id:nav-settings-toggle    aria-expanded    true
     Click Element    id:nav-input
     Wait Until Element Is Visible    id:form
+
+The Navigation Groups Expand And Collapse
+    Click Element    id:nav-dashboard
+    Wait Until Element Is Visible    id:dashboard
+    Element Attribute Value Should Be    id:nav-dashboard-toggle    aria-expanded    true
+    Wait Until Element Is Visible    id:nav-dashboard-sub
+    Click Element    id:nav-dashboard-toggle
+    Wait Until Element Is Not Visible    id:nav-dashboard-sub
+    Element Attribute Value Should Be    id:nav-dashboard-toggle    aria-expanded    false
+    Click Element    id:nav-dashboard-toggle
+    Wait Until Element Is Visible    id:nav-dashboard-sub
+    Element Attribute Value Should Be    id:nav-dashboard-toggle    aria-expanded    true
+    Click Element    id:nav-dashboard-toggle
+    Wait Until Element Is Not Visible    id:nav-dashboard-sub
+    Click Element    id:nav-dashboard
+    Wait Until Element Is Visible    id:dashboard
+    Wait Until Element Is Visible    id:nav-dashboard-sub
+
+A Deep Link Expands Its Group
+    Go To    ${BASE_URL}/dashboard#jobs
+    Wait Until Element Is Visible    id:dash-jobs-view
+    Element Attribute Value Should Be    id:nav-dashboard-toggle    aria-expanded    true
+    Element Attribute Value Should Be    id:dash-tab-jobs    aria-current    page
+    Go To    ${BASE_URL}/settings#experimental
+    Wait Until Element Is Visible    id:settings-experimental
+    Element Attribute Value Should Be    id:nav-settings-toggle    aria-expanded    true
+    Element Attribute Value Should Be    id:settings-tab-experimental    aria-current    page
+
+The In-page Tab Rows Are Gone
+    Page Should Not Contain Element    id:dash-tabs
+    Page Should Not Contain Element    id:settings-tabs
 
 The VPN Indicator Opens The VPN Section
     Click Element    id:vpn-indicator
@@ -59,7 +92,7 @@ Every Page Shows Its Headline
     Assert Page Headline    settings-title    Settings
 
 
-The Settings Tabs Are Deep Links
+The Settings Sub-pages Are Deep Links
     Click Element    id:nav-settings
     Wait Until Element Is Visible    id:settings-account
     Element Attribute Value Should Be    id:settings-tab-account    aria-current    page
@@ -82,7 +115,8 @@ The Settings Tabs Are Deep Links
 The Old Accounts Link Opens The Users Tab
     Go To    ${BASE_URL}/accounts
     Wait Until Element Is Visible    id:settings-users
-    Element Attribute Value Should Be    id:nav-settings    aria-current    page
+    ${cls}=    Get Element Attribute    id:nav-settings    class
+    Should Contain    ${cls}    nav-group-current
     Element Attribute Value Should Be    id:settings-tab-users    aria-current    page
 
 
@@ -106,8 +140,17 @@ A Phone Layout Does Not Scroll Sideways
     Set Window Size    390    900
     Go To    ${BASE_URL}/
     Wait Until Element Is Visible    id:form
+    Element Should Be Visible    id:menu-open
+    ${menu}=    Get Element Size    id:menu-open
+    Should Be True    ${menu}[1] >= 44
+    Click Element    id:menu-open
+    Wait Until Element Is Visible    id:nav-input
     ${fits}=    Execute JavaScript    return document.documentElement.scrollWidth <= window.innerWidth + 1
     Should Be True    ${fits}
     ${size}=    Get Element Size    id:nav-input
     Should Be True    ${size}[1] >= 44
+    Click Element    id:nav-dashboard
+    Wait Until Element Is Visible    id:dashboard
+    Element Should Not Be Visible    id:topnav
+    Element Attribute Value Should Be    id:menu-open    aria-expanded    false
     Set Window Size    1280    900

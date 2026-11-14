@@ -3590,3 +3590,92 @@ def test_the_subscription_resolution_is_sent_with_the_subscription():
     )
     assert out["errors"] == [], out["errors"]
     assert sent_body(out, "POST", "/api/subscriptions")["max_height"] == 720
+
+
+@needs_node
+def test_a_deep_link_expands_the_navigation_group():
+    out = page(
+        "/dashboard",
+        "#jobs",
+        steps=[
+            {"read": "#nav-dashboard-toggle"},
+            {"read": "#nav-dashboard-sub"},
+            {"read": "#dash-tab-jobs"},
+            {"read": "#nav-dashboard"},
+        ],
+    )
+    assert out["errors"] == [], out["errors"]
+    assert out["reads"]["#nav-dashboard-toggle"]["attrs"]["aria-expanded"] == "true"
+    assert out["reads"]["#nav-dashboard-sub"]["hidden"] is False
+    assert out["reads"]["#dash-tab-jobs"]["attrs"]["aria-current"] == "page"
+    assert "nav-group-current" in out["reads"]["#nav-dashboard"]["cls"]
+
+    settings = page(
+        "/settings",
+        "#experimental",
+        steps=[
+            {"read": "#nav-settings-toggle"},
+            {"read": "#nav-settings-sub"},
+            {"read": "#settings-tab-experimental"},
+        ],
+    )
+    assert settings["errors"] == [], settings["errors"]
+    assert settings["reads"]["#nav-settings-toggle"]["attrs"]["aria-expanded"] == "true"
+    assert settings["reads"]["#nav-settings-sub"]["hidden"] is False
+    assert settings["reads"]["#settings-tab-experimental"]["attrs"]["aria-current"] == "page"
+
+
+@needs_node
+def test_a_chevron_toggles_only_its_group_and_the_label_expands_it():
+    closed = page("/", steps=[{"read": "#nav-dashboard-sub"}, {"read": "#nav-dashboard-toggle"}])
+    assert closed["reads"]["#nav-dashboard-sub"]["hidden"] is True
+    assert closed["reads"]["#nav-dashboard-toggle"]["attrs"]["aria-expanded"] == "false"
+
+    opened = page(
+        "/",
+        steps=[
+            {"click": "#nav-dashboard-toggle"},
+            {"read": "#nav-dashboard-sub"},
+            {"read": "#nav-dashboard-toggle"},
+            {"read": "#nav-settings-sub"},
+        ],
+    )
+    assert opened["errors"] == [], opened["errors"]
+    assert opened["reads"]["#nav-dashboard-sub"]["hidden"] is False
+    assert opened["reads"]["#nav-dashboard-toggle"]["attrs"]["aria-expanded"] == "true"
+    assert opened["reads"]["#nav-settings-sub"]["hidden"] is True, "only this group opened"
+
+    label = page(
+        "/dashboard",
+        steps=[
+            {"click": "#nav-dashboard-toggle"},
+            {"click": "#nav-dashboard"},
+            {"read": "#nav-dashboard-sub"},
+        ],
+    )
+    assert label["errors"] == [], label["errors"]
+    assert label["reads"]["#nav-dashboard-sub"]["hidden"] is False
+
+
+@needs_node
+def test_the_phone_menu_opens_and_closes_after_a_choice():
+    opened = page(
+        "/",
+        steps=[{"click": "#menu-open"}, {"read": "#topnav"}, {"read": "#menu-open"}],
+    )
+    assert opened["errors"] == [], opened["errors"]
+    assert "open" in opened["reads"]["#topnav"]["cls"].split()
+    assert opened["reads"]["#menu-open"]["attrs"]["aria-expanded"] == "true"
+
+    chosen = page(
+        "/",
+        steps=[
+            {"click": "#menu-open"},
+            {"click": "#nav-settings"},
+            {"read": "#topnav"},
+            {"read": "#menu-open"},
+        ],
+    )
+    assert chosen["errors"] == [], chosen["errors"]
+    assert "open" not in chosen["reads"]["#topnav"]["cls"].split()
+    assert chosen["reads"]["#menu-open"]["attrs"]["aria-expanded"] == "false"

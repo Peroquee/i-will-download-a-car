@@ -585,18 +585,20 @@ builds a path from.
   to reload with Ctrl+F5, instead of a GET with the pasted link in the address. A red notice on the
   page (`#js-warning`) stays visible until the scripts have run to the end; they hide it.
   `dashboard.js` is optional for the form: an old cached copy does not take the form down.
-* **Layout (#56, #57):** the logo and the navigation are a fixed sidebar glued to the screen's
-  top-left corner, with a small icon per item and the language switch at its bottom; the status
-  bars and the content sit to its right. The signed-in account is a circle with the first letter
-  of the name at the top right. Each page has a large headline with its name (#58); there is no
-  page description above the content. On a phone the sidebar becomes a normal part of the page:
-  logo first, then a scrollable navigation row, the content, and the language switch at the
-  bottom.
-* **Navigation:** *Eingabe | Dashboard | Abonnements | Anleitung* (Input | Dashboard |
-  Subscriptions | How to), 44 px high, the current one marked with `aria-current`.
-  *Subscriptions* is the section of the input page (`/#subscriptions`).
-* **The VPN indicator is a link** (the dot, and the problem banner) to `/dashboard#vpn`: the VPN tab with the state and
-  the history of changes, scrolled into view.
+* **Layout (#56, #57, #107):** the logo and the navigation are a fixed sidebar glued to the
+  screen's top-left corner, with a small icon per item and the language switch at its bottom; the
+  status bars and the content sit to its right. The signed-in account is a circle with the first
+  letter of the name at the top right. Each page has a large headline with its name (#58); there
+  is no page description above the content. On a phone the sidebar is a logo and a menu button
+  (☰); the button opens the same navigation tree as a panel, and the panel closes after a choice.
+* **Navigation:** *Eingabe | Suche | Dashboard | Abonnements | Einstellungen | Anleitung* (Input |
+  Search | Dashboard | Subscriptions | Settings | How to), 44 px high. *Dashboard* and *Settings*
+  are expandable groups: the chevron toggles the indented sub-entries, the label opens the group's
+  first page and expands it, and the group of the current page is expanded automatically. The
+  current sub-entry is marked with `aria-current`; admin-only sub-entries are hidden for other
+  accounts. *Subscriptions* is the section of the input page (`/#subscriptions`).
+* **The VPN indicator is a link** (the dot, and the problem banner) to `/dashboard#vpn`: the VPN
+  sub-page with the state and the history of changes, scrolled into view.
 * **"The watchdog does not answer" in the first minute** after the app started is reported as
   `starting` by `GET /api/vpn` (during an install or update the containers restart one after the
   other); later it is `unknown` as before.

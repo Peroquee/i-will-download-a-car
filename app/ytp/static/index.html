@@ -45,12 +45,38 @@
         <path d="M22 45 C26 41 29.5 46.5 32 44.5 C34.5 46.5 38 41 42 45 C39.5 49.5 34.5 47 32 48 C29.5 47 24.5 49.5 22 45 Z" fill="#2a1c10"/>
       </svg>
     </div>
+    <button type="button" id="menu-open" class="nav-menu" aria-label="Menu" data-i18n-label="nav.menu" aria-expanded="false" aria-controls="topnav" data-auth-only>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    </button>
     <nav id="topnav" class="topnav" aria-label="Main" data-i18n-label="nav.label" data-auth-only>
       <a id="nav-input" class="nav-item" href="/"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10"/><path d="m8 9 4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg><span data-i18n="nav.input"></span></a>
       <a id="nav-search" class="nav-item" href="/search"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><span data-i18n="nav.search"></span></a>
-      <a id="nav-dashboard" class="nav-item" href="/dashboard"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span data-i18n="nav.dashboard"></span></a>
+      <div class="nav-group" data-nav-group="dashboard">
+        <div class="nav-group-head">
+          <a id="nav-dashboard" class="nav-item nav-group-label" href="/dashboard"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span data-i18n="nav.dashboard"></span></a>
+          <button type="button" id="nav-dashboard-toggle" class="nav-toggle" data-nav-toggle aria-expanded="false" aria-controls="nav-dashboard-sub" data-i18n-label="nav.dashboard_sub"><svg class="nav-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 10 4 4 4-4"/></svg></button>
+        </div>
+        <div id="nav-dashboard-sub" class="nav-sub" data-nav-sub hidden>
+          <a id="dash-tab-overview" class="nav-sub-item" href="/dashboard#overview" data-dash-tab="overview" aria-current="page" data-i18n="dash.overview"></a>
+          <a id="dash-tab-jobs" class="nav-sub-item" href="/dashboard#jobs" data-dash-tab="jobs" data-i18n="dash.jobs"></a>
+          <a id="dash-tab-vpn" class="nav-sub-item" href="/dashboard#vpn" data-dash-tab="vpn" data-i18n="dash.vpn_tab"></a>
+          <a id="dash-tab-alerts" class="nav-sub-item" href="/dashboard#alerts" data-dash-tab="alerts" data-admin-only data-i18n="dash.alerts"></a>
+        </div>
+      </div>
       <a id="nav-subs" class="nav-item" href="/#subscriptions"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></svg><span data-i18n="nav.subs"></span></a>
-      <a id="nav-settings" class="nav-item" href="/settings"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.1 2.1-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21h-3v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1-2.1-2.1.1-.1A1.7 1.7 0 0 0 5 15a1.7 1.7 0 0 0-1.5-1H3v-3h.5A1.7 1.7 0 0 0 5 9.4a1.7 1.7 0 0 0-.3-1.9l-.1-.1 2.1-2.1.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 4.2V4h3v.2a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1 2.1 2.1-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.5 1H21v3h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg><span data-i18n="nav.settings"></span></a>
+      <div class="nav-group" data-nav-group="settings">
+        <div class="nav-group-head">
+          <a id="nav-settings" class="nav-item nav-group-label" href="/settings"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.1 2.1-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21h-3v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1-2.1-2.1.1-.1A1.7 1.7 0 0 0 5 15a1.7 1.7 0 0 0-1.5-1H3v-3h.5A1.7 1.7 0 0 0 5 9.4a1.7 1.7 0 0 0-.3-1.9l-.1-.1 2.1-2.1.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 4.2V4h3v.2a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1 2.1 2.1-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.5 1H21v3h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg><span data-i18n="nav.settings"></span></a>
+          <button type="button" id="nav-settings-toggle" class="nav-toggle" data-nav-toggle aria-expanded="false" aria-controls="nav-settings-sub" data-i18n-label="nav.settings_sub"><svg class="nav-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 10 4 4 4-4"/></svg></button>
+        </div>
+        <div id="nav-settings-sub" class="nav-sub" data-nav-sub hidden>
+          <a id="settings-tab-account" class="nav-sub-item" href="/settings#account" data-settings-tab="account" aria-current="page" data-i18n="settings.account"></a>
+          <a id="settings-tab-users" class="nav-sub-item" href="/settings#users" data-settings-tab="users" data-admin-only data-i18n="settings.users"></a>
+          <a id="settings-tab-subscriptions" class="nav-sub-item" href="/settings#subscriptions" data-settings-tab="subscriptions" data-admin-only data-i18n="settings.subscriptions"></a>
+          <a id="settings-tab-sources" class="nav-sub-item" href="/settings#sources" data-settings-tab="sources" data-admin-only data-i18n="settings.sources"></a>
+          <a id="settings-tab-experimental" class="nav-sub-item" href="/settings#experimental" data-settings-tab="experimental" data-admin-only data-i18n="settings.experimental"></a>
+        </div>
+      </div>
       <button type="button" id="howto-open" class="nav-item nav-howto" aria-haspopup="dialog"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5v-15Z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></svg><span data-i18n="howto.button"></span></button>
     </nav>
     <div class="sidebar-foot">
@@ -383,12 +409,6 @@
 
     <section id="dashboard" class="dashboard" data-view="dashboard" data-auth-only hidden>
       <h1 id="dashboard-title" class="page-title" data-i18n="nav.dashboard"></h1>
-      <nav id="dash-tabs" class="dash-tabs" aria-label="Dashboard sections" data-i18n-label="dash.tabs_label">
-        <a id="dash-tab-overview" class="dash-tab" href="/dashboard#overview" data-dash-tab="overview" aria-current="page" data-i18n="dash.overview"></a>
-        <a id="dash-tab-jobs" class="dash-tab" href="/dashboard#jobs" data-dash-tab="jobs" data-i18n="dash.jobs"></a>
-        <a id="dash-tab-vpn" class="dash-tab" href="/dashboard#vpn" data-dash-tab="vpn" data-i18n="dash.vpn_tab"></a>
-        <a id="dash-tab-alerts" class="dash-tab" href="/dashboard#alerts" data-dash-tab="alerts" data-i18n="dash.alerts" data-admin-only></a>
-      </nav>
       <p id="dash-error" class="error" role="status"></p>
 
       <div id="dash-overview" class="dash-view" data-dash-view="overview">
@@ -505,13 +525,6 @@
 
     <section id="settings" class="subs settings" data-view="settings" data-auth-only aria-labelledby="settings-title" hidden>
       <h1 id="settings-title" class="page-title" data-i18n="settings.title"></h1>
-      <nav id="settings-tabs" class="dash-tabs settings-tabs" aria-label="Settings sections" data-i18n-label="settings.tabs_label">
-        <a id="settings-tab-account" class="dash-tab" href="/settings#account" data-settings-tab="account" aria-current="page" data-i18n="settings.account"></a>
-        <a id="settings-tab-users" class="dash-tab" href="/settings#users" data-settings-tab="users" data-admin-only data-i18n="settings.users"></a>
-        <a id="settings-tab-subscriptions" class="dash-tab" href="/settings#subscriptions" data-settings-tab="subscriptions" data-admin-only data-i18n="settings.subscriptions"></a>
-        <a id="settings-tab-sources" class="dash-tab" href="/settings#sources" data-settings-tab="sources" data-admin-only data-i18n="settings.sources"></a>
-        <a id="settings-tab-experimental" class="dash-tab" href="/settings#experimental" data-settings-tab="experimental" data-admin-only data-i18n="settings.experimental"></a>
-      </nav>
 
       <div id="settings-account" class="settings-view" data-settings-view="account">
         <section class="panel" aria-labelledby="account-title">
@@ -1152,6 +1165,9 @@
     "nav.dashboard": "Dashboard",
     "nav.subs": "Abonnements",
     "nav.settings": "Einstellungen",
+    "nav.menu": "Menü",
+    "nav.dashboard_sub": "Dashboard-Unterseiten",
+    "nav.settings_sub": "Einstellungen-Unterseiten",
     "settings.title": "Einstellungen",
     "settings.tabs_label": "Einstellungen-Bereiche",
     "settings.account": "Konto",
@@ -1810,6 +1826,9 @@
     "nav.dashboard": "Dashboard",
     "nav.subs": "Subscriptions",
     "nav.settings": "Settings",
+    "nav.menu": "Menu",
+    "nav.dashboard_sub": "Dashboard sub-pages",
+    "nav.settings_sub": "Settings sub-pages",
     "settings.title": "Settings",
     "settings.tabs_label": "Settings sections",
     "settings.account": "Account",
