@@ -149,6 +149,13 @@ def test_categories_and_names_suggest_the_library():
         ("Some.Film.1920x1080.2010.WEB-DL", "Some Film 1920x1080", 2010),
         ("Some.Film.2008.x264", "Some Film", 2008),
         ("Some.Film.2008.Xvid", "Some Film", 2008),
+        # A codec after an `x` is not a resolution: the year stays.
+        ("Some.Film.2008x264-GROUP", "Some Film", 2008),
+        # `WIDTHxHEIGHT` is still not a year.
+        ("Some.Film.2008x1080.WEB-DL", "Some Film 2008x1080 WEB-DL", None),
+        # A title that carries a year keeps it; the release year after it wins.
+        ("Wonder.Woman.1984.2020.1080p", "Wonder Woman 1984", 2020),
+        ("Death.Race.2000.2008", "Death Race 2000", 2008),
         # A four-digit token the form would refuse as a year never cuts the title.
         ("Some.Film.2099.WEB-DL", "Some Film 2099 WEB-DL", None),
         # A title that starts with digits keeps them; the year is the one after it.
@@ -165,6 +172,15 @@ def test_the_year_and_the_title_cut_agree_and_skip_resolution_tokens(name, title
     assert target == "movies"
     assert metadata.get("year") == year
     assert metadata["title"] == title
+
+
+@pytest.mark.parametrize("value", ["²", "²³", "١٢", "1²", "  ", "-5", "0", "1" * 21])
+def test_only_ascii_decimal_digits_are_numbers(value):
+    assert tpb._positive_int(value) is None
+
+
+def test_ascii_decimal_digits_are_still_numbers():
+    assert tpb._positive_int("123") == 123
 
 
 def test_the_no_results_placeholder_is_an_empty_list_not_a_hit():
@@ -280,11 +296,14 @@ def test_an_audiobook_name_suggests_author_and_title():
 
 def test_a_hostile_answer_is_skipped_or_kept_as_plain_text():
     hits = adapter_for(FixtureFetcher("hostile.json")).search("x", 25, deadline())
-    assert [h.item_id for h in hits] == ["20001", "20006"]
+    assert [h.item_id for h in hits] == ["20001", "20006", "20007"]
     assert hits[0].title.startswith("<script>")  # text; the page escapes it
     assert hits[1].size_bytes is None
     assert hits[1].published is None
     assert hits[1].suggested_target == "movies"
+    # Unicode digits look like digits to `str.isdigit()` but are not numbers here.
+    assert hits[2].size_bytes is None
+    assert hits[2].published is None
 
 
 @pytest.mark.parametrize(

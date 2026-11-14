@@ -33,9 +33,9 @@ direct-download worker through the VPN proxy. The result lands in the normal Jel
 The page is the fourth view of the app (`GET /search`, the *Suche*/*Search* item in the
 navigation) and needs the same login as everything else.
 
-1. Tick the sources to ask. Every source that is on by default is pre-ticked; YouTube is off
-   until an admin enables it. A source an admin switched off stays visible but disabled, with
-   "Von der Verwaltung ausgeschaltet" next to it.
+1. Tick the sources to ask. Every source that is on by default is pre-ticked; YouTube and
+   The Pirate Bay are off until an admin enables them. A source an admin switched off stays
+   visible but disabled, with "Von der Verwaltung ausgeschaltet" next to it.
 2. Enter a query of 2 to 120 printable characters and submit. The page asks all ticked sources
    at once and shows their hits in one list; a source that is slow, down or refuses us becomes a
    warning in its own group, and the other sources' hits are still shown.
@@ -48,8 +48,9 @@ navigation) and needs the same login as everything else.
    **More hits (#102):** a source's first page has 50 hits. Its group has *Weitere Treffer laden*
    (the next 50), *Alle laden* (page after page, with progress and a *Abbrechen* button; the server
    paces the pages by the source's rate limit) and *Alle dieser Quelle auswählen*. At most 500 hits
-   per source and search are loaded (YouTube: 100, the most `ytsearchN` gives); at the cap the group
-   says so and asks to narrow the search. *Alle auswählen* takes every hit loaded so far.
+   per source and search are loaded (YouTube and The Pirate Bay: 100; the first because that is
+   all `ytsearchN` gives, the second because apibay has no paging); at the cap the group says so
+   and asks to narrow the search. *Alle auswählen* takes every hit loaded so far.
 4. Choose the target that fits the result (movies, series, audiobooks or music for a torrent; also
    video for a direct file; video or music for YouTube), click *Herunterladen* and check the
    prefilled metadata fields (title/year, author/title, artist/album, season/episode or channel).
@@ -177,9 +178,10 @@ code) as it is.
    of the others are shown anyway. Each source's adapter answers one page with its API's own
    paging: MediathekView `offset`/`size`, Internet Archive `page`/`rows`, LibriVox
    `offset`/`limit`, Wikimedia Commons `gsroffset`/`gsrlimit`, YouTube `ytsearchN` (the tail of
-   the list). The adapter says whether a next page exists (`SearchList.more`), because only it
-   knows which entries of the answer it could use; a plain list means "a full page may be
-   followed by another".
+   the list); The Pirate Bay has no paging API, so the adapter caches the one answer and cuts
+   the page out of it. The adapter says whether a next page exists (`SearchList.more`), because
+   only it knows which entries of the answer it could use; a plain list means "a full page may
+   be followed by another".
 3. Hits of the same (source, query, page) are cached for 10 minutes (at most 200 entries, keyed by
    a hash). One search per account runs at a time; a second one answers `429`. *Alle laden* is
    the page asking for page 2, 3, ... one after the other: every page takes a token of the
@@ -206,7 +208,7 @@ current registry before the fetch — a stored address is not trusted for being 
 
 * The query is 2 to 120 printable characters (control characters and newlines are refused).
   A page has 50 hits and a source gives at most 500 per search (`MAX_HITS`, ten pages; YouTube
-  100). Every source has 15 seconds per request (plus one second of
+  and The Pirate Bay 100). Every source has 15 seconds per request (plus one second of
   grace); a source that misses it becomes a warning, the other sources' hits are returned.
 * Every source is asked at the rate in its `SourceSpec` (currently one request per second, burst
   one); the same bucket is taken for a download's `resolve()`, so a page cannot bypass it.

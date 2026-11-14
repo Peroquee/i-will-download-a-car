@@ -86,7 +86,6 @@ ANSWER_CACHE_SIZE = 20
 ID = re.compile(r"[1-9][0-9]{0,11}")
 INFO_HASH = re.compile(r"[0-9A-Fa-f]{40}")
 ZERO_HASH = "0" * 40
-IMDB = re.compile(r"tt[0-9]{7,10}")
 
 # Public open trackers the site's own magnet links carry, so a fresh torrent finds peers before
 # DHT does. Fixed here: nothing from an answer is ever put into a magnet link unchecked.
@@ -114,9 +113,11 @@ CATEGORY_TARGETS: dict[str, str] = {
 }
 
 # Four digits that may be a release year. A resolution token is not one: `1920x1080`,
-# `2048x1080`, `1280x1920` (an `x` next to more digits) and `2000p`/`1920i` (a scan-mode suffix).
+# `2048x1080`, `1280x1920` (an `x` next to a picture height) and `2000p`/`1920i` (a scan-mode
+# suffix). A codec after an `x` (`2008x264`) stays a year.
 YEAR_RE = re.compile(
-    r"(?<![0-9])(?<![0-9][xX])((?:19|20)[0-9]{2})(?![0-9]|[xX][0-9]|[pPiI](?![A-Za-z]))"
+    r"(?<![0-9])(?<![0-9][xX])((?:19|20)[0-9]{2})"
+    r"(?![0-9]|[xX](?:[4-9][0-9]{2}|[1-9][0-9]{3})(?![0-9])|[pPiI](?![A-Za-z]))"
 )
 EPISODE_RE = re.compile(r"\bS([0-9]{1,2})(?:E([0-9]{1,3}))?\b", re.IGNORECASE)
 SEPARATORS = re.compile(r"[._]+")
@@ -190,8 +191,11 @@ def _positive_int(value: object, maximum: int = MAX_SIZE) -> int | None:
             number = int(value)
         except (ValueError, OverflowError):
             return None
-    elif isinstance(value, str) and value.strip().isdigit() and len(value.strip()) <= 20:
-        number = int(value.strip())
+    elif isinstance(value, str):
+        text = value.strip()
+        if not (text.isascii() and text.isdigit()) or len(text) > 20:
+            return None
+        number = int(text)
     else:
         return None
     return number if 0 < number <= maximum else None
@@ -212,19 +216,21 @@ def _info_hash(value: object) -> str:
 def _year_match(name: str) -> re.Match[str] | None:
     """The release year in a torrent name, as the ONE match both the year and the title use.
 
-    Only a year the metadata form accepts (MIN_YEAR..next year) counts. A year after the first
-    character wins, because a name that starts with digits is usually a title ("2012 2009
-    1080p", "1917 2019"); a name that holds nothing but a leading year uses that one.
+    Only a year the metadata form accepts (MIN_YEAR..next year) counts. The last such year after
+    the first character wins, so a title that carries a year ("Wonder Woman 1984", "Death Race
+    2000") keeps it and the release year after it is used; a name that holds nothing but a
+    leading year uses that one.
     """
     latest = datetime.now(UTC).year + 1
-    leading = None
-    for match in YEAR_RE.finditer(SEPARATORS.sub(" ", name)):
-        if not MIN_YEAR <= int(match.group(1)) <= latest:
-            continue
-        if match.start() > 0:
-            return match
-        leading = match
-    return leading
+    matches = [
+        match
+        for match in YEAR_RE.finditer(SEPARATORS.sub(" ", name))
+        if MIN_YEAR <= int(match.group(1)) <= latest
+    ]
+    non_leading = [match for match in matches if match.start() > 0]
+    if non_leading:
+        return non_leading[-1]
+    return matches[0] if matches else None
 
 
 def _year(name: str) -> int | None:
