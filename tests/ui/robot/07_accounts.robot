@@ -17,6 +17,33 @@ A User Can Be Created
     Wait Until Keyword Succeeds    10s    0.5s    Element Should Contain    id:accounts-result    Account "carol" created.
     Wait Until Element Is Visible    xpath=//li[contains(@class,'job')][contains(.,'carol')]
 
+The Admin Makes An Account On The Settings Page
+    [Documentation]    #44: the Settings entry opens /settings on the account tab (its group is the current one
+    ...    and open); the Users tab lists the accounts and the form makes one more, with the result
+    ...    named in the page.
+    [Tags]    c43
+    Go To    ${BASE_URL}/
+    Wait Until Element Is Visible    id:form
+    Click Element    id:nav-settings
+    Wait Until Element Is Visible    id:settings
+    ${url}=    Get Location
+    Should Match Regexp    ${url}    /settings$
+    ${cls}=    Get Element Attribute    id:nav-settings    class
+    Should Contain    ${cls}    nav-group-current
+    Element Attribute Value Should Be    id:nav-settings-toggle    aria-expanded    true
+    Element Attribute Value Should Be    id:settings-tab-account    aria-current    page
+    Click Element    id:settings-tab-users
+    Wait Until Element Is Visible    id:settings-users
+    Wait Until Keyword Succeeds    15s    0.5s    Element Should Contain    id:accounts-list    boss
+    ${before}=    Get Element Count    css:#accounts-list li
+    Input Text    id:accounts-name    dana
+    Input Password    id:accounts-password    a long dana password
+    Select From List By Value    id:accounts-role    user
+    Click Button    id:accounts-add
+    Wait Until Keyword Succeeds    10s    0.5s    Element Text Should Be    id:accounts-result    Account "dana" created.
+    Wait Until Keyword Succeeds    15s    0.5s    Account Rows Are    ${before + 1}
+    Element Should Contain    id:accounts-list    dana
+
 A Role Can Be Changed
     ${row}=    Set Variable    xpath=//li[contains(@class,'job')][contains(.,'carol')]
     Wait Until Element Is Visible    ${row}//button[normalize-space(.)='Make administrator']
@@ -99,3 +126,9 @@ The Experimental Source Switch Persists
     Should Not Be Equal    ${before}    ${after}
     Click Element    id:settings-source-off
     Wait Until Keyword Succeeds    10s    0.5s    Element Should Contain    id:settings-experimental-status    The source was switched.
+
+*** Keywords ***
+Account Rows Are
+    [Arguments]    ${expected}
+    ${rows}=    Get Element Count    css:#accounts-list li
+    Should Be Equal As Integers    ${rows}    ${expected}

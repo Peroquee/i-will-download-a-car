@@ -299,6 +299,10 @@ def base_url(tmp_path_factory: pytest.TempPathFactory):
     channel, _ = subscriptions.add(db, "UC-SEEDED", "Seeded Channel")
     accounts.follow(db, "channel", channel.id, admin.id)
     accounts.follow(db, "channel", channel.id, alice.id)
+    # The channel whose Settings window the subscription cases open (their starting state is reset
+    # through the API before each case; no other case touches it).
+    settings_channel, _ = subscriptions.add(db, "UC-SETTINGS", "Settings Channel")
+    accounts.follow(db, "channel", settings_channel.id, admin.id)
     podcast, _ = add_podcast_subscription(db, "https://example.org/seed.xml", "Seeded Podcast")
     accounts.follow(db, "podcast", podcast.id, admin.id)
     for number in range(1, 13):

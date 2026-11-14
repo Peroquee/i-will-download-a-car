@@ -188,3 +188,35 @@ Jobs Of The Browser Session
 Log Out And Sign In As Admin
     Log Out
     Sign In As Admin
+
+Reset The Server Defaults And The Settings Channel
+    [Documentation]    The starting point of the settings cases: every server default back to the
+    ...    environment's value and the Settings Channel following them. (A case may change them.)
+    ${admin}=    Admin Device
+    ${status}    ${answer}=    Device Asks    ${admin}    PATCH    /api/settings/defaults
+    ...    ${{ {"max_height": None, "subscription_poll_minutes": None, "podcast_poll_minutes": None, "subscription_poll_at": None, "podcast_poll_at": None, "poll_mode": None, "smart_before_minutes": None, "smart_after_minutes": None, "smart_step_minutes": None, "smart_base_minutes": None} }}
+    Should Be Equal As Integers    ${status}    200    msg=The server defaults could not be reset: ${answer}
+    ${status}    ${answer}=    Device Asks    ${admin}    GET    /api/subscriptions
+    ${ids}=    Evaluate    [s['id'] for s in $answer['subscriptions'] if s['channel_name'] == 'Settings Channel']
+    Length Should Be    ${ids}    1    msg=There must be exactly one Settings Channel.
+    ${status}    ${answer}=    Device Asks    ${admin}    PATCH    /api/subscriptions/${ids}[0]
+    ...    ${{ {"max_height": None, "poll_minutes": None, "poll_at": None, "poll_mode": None} }}
+    Should Be Equal As Integers    ${status}    200    msg=The Settings Channel could not be reset: ${answer}
+
+The Settings Channel Row
+    [Documentation]    The row of the Settings Channel on the subscriptions page.
+    RETURN    xpath=//*[@id='subs-youtube-list']/li[contains(.,'Settings Channel')]
+
+Set The Settings Channel
+    [Documentation]    Give the Settings Channel its own values through the API (the case's arrangement).
+    [Arguments]    ${values}
+    ${admin}=    Admin Device
+    ${status}    ${answer}=    Device Asks    ${admin}    GET    /api/subscriptions
+    ${ids}=    Evaluate    [s['id'] for s in $answer['subscriptions'] if s['channel_name'] == 'Settings Channel']
+    ${status}    ${answer}=    Device Asks    ${admin}    PATCH    /api/subscriptions/${ids}[0]    ${values}
+    Should Be Equal As Integers    ${status}    200    msg=${answer}
+
+Stop Arranging
+    [Documentation]    Test teardown of the cases that block a script or stage an answer.
+    Run Keyword And Ignore Error    Unblock Requests
+    Run Keyword And Ignore Error    Forget Staged Answers
