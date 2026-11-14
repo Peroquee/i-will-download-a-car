@@ -51,10 +51,11 @@ The Banner Stays Away While The Version Is The Same
 
 *** Keywords ***
 Sign Back In After Blocking
-    [Documentation]    Expected here: the blocked script and the 400 of the reload page, whose inline style the
-    ...    CSP refuses (the page shows unstyled; a finding of the code review #67; remove
-    ...    "/reload-needed" from this list when it is fixed).
+    [Documentation]    Expected here: the blocked script and what the reload page costs: its 400, its inline
+    ...    style that the CSP refuses (it shows unstyled) and the /favicon.ico a browser asks for because
+    ...    the page names no icon (401 for a visitor). Findings of the code review #67; remove
+    ...    "/reload-needed" and "/favicon.ico" from this list when they are fixed.
     Stop Arranging
     Go To    ${BASE_URL}/
     Ensure Signed In As Admin
-    The Browser Console Is Clean    ERR_BLOCKED_BY_CLIENT,/reload-needed
+    The Browser Console Is Clean    ERR_BLOCKED_BY_CLIENT,/reload-needed,/favicon.ico
