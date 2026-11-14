@@ -122,6 +122,17 @@ A Hit On A Disallowed Host Has No Link
     Element Attribute Value Should Be    ${link}    rel    noopener noreferrer
     Element Attribute Value Should Be    ${link}    href    https://archive.example/item/magnet1
 
+The Search Frames Are Plain Separator Lines
+    [Tags]    c43
+    Search For Bunny
+    ${group}=    Execute JavaScript
+    ...    return (() => { const s = getComputedStyle(document.querySelector('.search-group')); return [s.borderTopWidth, s.borderLeftWidth, s.borderRightWidth, s.borderRadius, s.boxShadow].join('|'); })()
+    Should Be Equal    ${group}    1px|0px|0px|0px|none
+    Click Button    id:search-select-all
+    ${bulk}=    Execute JavaScript
+    ...    return (() => { const s = getComputedStyle(document.querySelector('.search-bulk')); return [s.borderTopWidth, s.borderLeftWidth, s.borderRightWidth, s.borderRadius, s.boxShadow].join('|'); })()
+    Should Be Equal    ${bulk}    1px|0px|0px|0px|none
+
 # The selected hits go together through the existing download route. The search's magnet uses its
 # own infohash, distinct from the magnet form's job and the seeded magnets, so the bulk test starts
 # from a clean state; the single-hit magnet test below then correctly sees that job as a duplicate.
