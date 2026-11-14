@@ -731,6 +731,8 @@ body:not([data-auth="in"]) .page-head { display: none; }
 .search-hit-sub { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; flex: 0 0 auto;
   min-width: 0; }
 .search-hit-meta { margin: 0; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.search-seeders { font-size: 12px; color: var(--good); white-space: nowrap; }
+.search-seeders-zero { color: var(--warn); }
 .search-hit-link { position: relative; color: var(--gold); font-size: 13px; white-space: nowrap; }
 .search-hit-link::after { content: ""; position: absolute; inset: -6px; }
 .search-download-hit { position: relative; display: inline-flex; flex: 0 0 auto; }

@@ -122,6 +122,27 @@ A Hit On A Disallowed Host Has No Link
     Element Attribute Value Should Be    ${link}    rel    noopener noreferrer
     Element Attribute Value Should Be    ${link}    href    https://archive.example/item/magnet1
 
+The Torrent Hit Shows Its Seeders And Zero Is A Warning
+    [Tags]    c43
+    Search For Bunny
+    ${magnet}=    The Row Of A Hit    Big Buck Bunny
+    ${badge}=    Set Variable    ${magnet}//span[contains(@class,'search-seeders')]
+    Element Should Be Visible    ${badge}
+    ${text}=    Get Text    ${badge}
+    Should Contain    ${text}    42
+    ${cls}=    Get Element Attribute    ${badge}    class
+    Should Not Contain    ${cls}    search-seeders-zero
+    ${hostile}=    The Row Of A Hit    <img src=x onerror=alert(1)>
+    ${zero}=    Set Variable    ${hostile}//span[contains(@class,'search-seeders')]
+    Element Should Be Visible    ${zero}
+    ${text}=    Get Text    ${zero}
+    Should Contain    ${text}    0
+    ${cls}=    Get Element Attribute    ${zero}    class
+    Should Contain    ${cls}    search-seeders-zero
+    ${video}=    The Row Of A Hit    Blender Open Movie
+    ${none}=    Get Element Count    ${video}//span[contains(@class,'search-seeders')]
+    Should Be Equal As Integers    ${none}    0
+
 The Search Frames Are Plain Separator Lines
     [Tags]    c43
     Search For Bunny
