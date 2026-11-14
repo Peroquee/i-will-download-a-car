@@ -12,8 +12,9 @@ the server defaults; since #80 it switches the check mode there and saves the sm
 #109 has a slow /api/youtube/options answer arrive after typing and checks that nothing is lost.
 Since #95/#96 it also checks the search page: a search shows the hits with a hostile title as
 text, a failing source warns next to the others' hits, a hit on a disallowed host has no link,
-and downloading a YouTube or a torrent hit makes a job. Each check prints its name; the run goes
-on after a failure and exits 1 at the end.
+and downloading a YouTube or a torrent hit makes a job. Since #100 it ticks all hits, downloads
+them together through the shared target, and checks the summary next to the one failure. Each
+check prints its name; the run goes on after a failure and exits 1 at the end.
 
 The admin (YTP_ADMIN / YTP_ADMIN_PASSWORD) exists when the app starts; the user "alice" is made
 by the accounts page in a check below.
@@ -715,6 +716,30 @@ def start_download(page, title: str):
     row.locator("button.search-confirm").click()
     expect(row.locator(".search-hit-result")).to_contain_text("job #", timeout=20000)
     return row
+
+
+@check
+def selected_hits_are_downloaded_together_with_a_summary(ctx):
+    """#100: three hits ticked, one fails; two jobs and the summary."""
+    page = ctx.page
+    page.goto(BASE + "/search")
+    run_search(page)
+    page.click("#search-select-all")
+    expect(page.locator("#search-selection-count")).to_have_text("3 selected")
+    expect(page.locator("#search-bulk-download")).to_have_text("Download selected (3)")
+    page.select_option("#search-bulk-target", "music")
+    page.fill("#search-bulk-field-album", "Shared Album")
+    page.click("#search-bulk-download")
+    expect(page.locator("#search-bulk-result")).to_contain_text("2 queued", timeout=20000)
+    expect(page.locator("#search-bulk-result")).to_contain_text("1 failed")
+    assert page.locator("#search-results .search-hit-result", has_text="job #").count() == 2
+    # The failing hit is the point of this check: its 502 is an expected console entry, not a
+    # page error. Remove it before the final "no problems" check.
+    ctx.problems[:] = [
+        problem
+        for problem in ctx.problems
+        if not ("/api/search/download" in problem and "502" in problem)
+    ]
 
 
 @check

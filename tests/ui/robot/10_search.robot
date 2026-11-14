@@ -45,6 +45,47 @@ A Hit On A Disallowed Host Has No Link
     ${allowed}=    The Row Of A Hit    Big Buck Bunny
     Element Should Be Visible    ${allowed}//a[contains(@class,'search-hit-link')]
 
+# The selected hits go together through the existing download route. The search's magnet uses its
+# own infohash, distinct from the magnet form's job and the seeded magnets, so the bulk test starts
+# from a clean state; the single-hit magnet test below then correctly sees that job as a duplicate.
+The Selected Hits Are Downloaded Together
+    Search For Bunny
+    Click Button    id:search-select-all
+    Wait Until Keyword Succeeds    5s    0.5s
+    ...    Element Should Contain    id:search-selection-count    3 selected
+    Select From List By Value    id:search-bulk-target    music
+    Wait Until Element Is Visible    id:search-bulk-field-album
+    Input Text    id:search-bulk-field-album    Shared Album
+    Click Button    id:search-bulk-download
+    Wait Until Keyword Succeeds    20s    0.5s
+    ...    Element Should Contain    id:search-bulk-result    2 queued
+    Element Should Contain    id:search-bulk-result    1 failed
+    ${jobs}=    Get Element Count
+    ...    xpath=//ol[@id='search-results']//p[contains(@class,'search-hit-result')][contains(.,'job #')]
+    Should Be Equal As Integers    ${jobs}    2
+
+# Series needs a season and an episode per hit. Those are not recognised in the fake hit, so the
+# page asks for them in that hit's own editor before it sends anything.
+The UI Asks For Missing Details Per Hit
+    Search For Bunny
+    ${hostile}=    The Row Of A Hit    <img src=x onerror=alert(1)>
+    Click Element    ${hostile}//input[contains(@class,'search-select')]
+    ${magnet}=    The Row Of A Hit    Big Buck Bunny
+    Click Element    ${magnet}//input[contains(@class,'search-select')]
+    Wait Until Keyword Succeeds    5s    0.5s
+    ...    Element Should Contain    id:search-selection-count    2 selected
+    Select From List By Value    id:search-bulk-target    series
+    Wait Until Element Is Visible    id:search-bulk-field-title
+    Input Text    id:search-bulk-field-title    Shared Show
+    Click Button    id:search-bulk-download
+    Wait Until Element Is Visible    ${hostile}//div[contains(@class,'search-hit-editor')]
+    Element Should Contain    ${hostile}//button[contains(@class,'search-confirm')]    Apply
+    Click Button    ${hostile}//button[contains(@class,'search-cancel')]
+    Wait Until Keyword Succeeds    5s    0.5s    Element Should Be Enabled    id:search-bulk-download
+    ${jobs}=    Get Element Count
+    ...    xpath=//ol[@id='search-results']//p[contains(@class,'search-hit-result')][contains(.,'job #')]
+    Should Be Equal As Integers    ${jobs}    0
+
 A Torrent Hit Can Be Downloaded
     Search For Bunny
     ${row}=    The Row Of A Hit    Big Buck Bunny

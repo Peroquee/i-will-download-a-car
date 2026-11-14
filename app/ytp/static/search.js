@@ -6,7 +6,12 @@
 
    A hit's Download button opens the existing metadata fields (title/year, author/title, ...) with
    the source's suggestion filled in; the confirm button sends them. The job list is refreshed
-   afterwards. */
+   afterwards.
+
+   Since #100 several hits can be ticked and downloaded together: one shared target and shared
+   metadata, each hit keeps its own defaults (an episode's title, season and episode), a hit whose
+   details are not recognised asks for them, and the hits are sent one after another through the
+   existing route. The summary counts what happened. */
 (function (root) {
   "use strict";
 
@@ -21,14 +26,26 @@
     var renderedSources = false;
     var lastData = null;       // the last {results, warnings} of a search
     var lastStatus = null;     // {key, vars, kind}: re-applied after a language switch
+    var lastBulkStatus = null; // the same for the selection's summary
     var busy = false;
     var serial = 0;            // unique ids for the fields of the results of one search
+    var selected = {};         // selection key -> true
+    var bulkTarget = "";       // the shared target of the selection
+    var bulkValues = {};       // target -> {field: value} entered once for the selection
+    var bulkOverrides = {};    // selection key -> {field: value} the user fixed per hit
+    var bulkRunning = false;
+    var bulkPrompting = false;
+    var hitRuntime = {};       // selection key -> the DOM nodes of one hit
 
     function el(tag, className, text) {
       var node = document.createElement(tag);
       if (className) node.className = className;
       if (text != null) node.textContent = text;
       return node;
+    }
+
+    function nonEmpty(value) {
+      return String(value == null ? "" : value).trim() !== "";
     }
 
     function statusNode() { return $("search-status"); }
@@ -43,6 +60,32 @@
     function setStatus(key, vars, kind) {
       setStatusText(t(key, vars), kind);
       lastStatus = { key: key, vars: vars, kind: kind };
+    }
+
+    function setBulkText(text, kind) {
+      var node = $("search-bulk-result");
+      node.textContent = text;
+      node.className = "result search-bulk-result" + (kind ? " " + kind : "");
+      lastBulkStatus = { text: text, kind: kind };
+    }
+
+    function setBulkStatus(key, vars, kind) {
+      setBulkText(t(key, vars), kind);
+      lastBulkStatus = { key: key, vars: vars, kind: kind };
+    }
+
+    /* The counts are kept, not the sentence, so a language switch translates the summary. */
+    function setBulkSummary(counts) {
+      var kind = counts.failed ? "bad" : "ok";
+      setBulkText(L.searchSummary(counts, t), kind);
+      lastBulkStatus = { summary: counts, kind: kind };
+    }
+
+    function clearBulkResult() {
+      lastBulkStatus = null;
+      var node = $("search-bulk-result");
+      node.textContent = "";
+      node.className = "result search-bulk-result";
     }
 
     /* ------------------------------------------------------------ the sources */
@@ -113,6 +156,164 @@
       }).then(renderSources);
     }
 
+    /* ------------------------------------------------------------ the selection */
+
+    function resultHits() {
+      return lastData && Array.isArray(lastData.results) ? lastData.results : [];
+    }
+
+    function hitKey(hit) { return L.searchSelectionKey(hit); }
+
+    function selectedHits() {
+      return resultHits().filter(function (hit) { return selected[hitKey(hit)] === true; });
+    }
+
+    function selectedCount() { return selectedHits().length; }
+
+    function resetSelection() {
+      selected = {};
+      bulkTarget = "";
+      bulkValues = {};
+      bulkOverrides = {};
+      hitRuntime = {};
+      /* A running batch keeps its summary: a new search must not wipe it. */
+      if (!bulkRunning) clearBulkResult();
+    }
+
+    /* The label of each shared field comes from the same table the per-hit editor uses. */
+    function sharedFieldEntries(hits, target) {
+      var labels = {};
+      hits.forEach(function (hit) {
+        L.searchFields(hit, target).forEach(function (field) { labels[field[0]] = field[1]; });
+      });
+      return L.searchSharedFields(hits, target).map(function (key) {
+        return [key, labels[key] || key];
+      });
+    }
+
+    function captureBulkValues() {
+      if (!bulkTarget) return;
+      var values = bulkValues[bulkTarget] || (bulkValues[bulkTarget] = {});
+      var inputs = $("search-bulk-fields").querySelectorAll("input[data-field]");
+      for (var i = 0; i < inputs.length; i += 1) {
+        values[inputs[i].dataset.field] = inputs[i].value;
+      }
+    }
+
+    function renderBulkTarget(targets) {
+      var select = $("search-bulk-target");
+      select.textContent = "";
+      targets.forEach(function (target) {
+        var option = el("option", null, t(targetOptionKey(target)));
+        option.value = target;
+        select.appendChild(option);
+      });
+      select.value = bulkTarget;
+    }
+
+    function renderBulkFields() {
+      var box = $("search-bulk-fields");
+      box.textContent = "";
+      var values = bulkValues[bulkTarget] || (bulkValues[bulkTarget] = {});
+      var entries = sharedFieldEntries(selectedHits(), bulkTarget);
+      entries.forEach(function (entry) {
+        var key = entry[0];
+        var id = "search-bulk-field-" + key;
+        var field = el("div", "search-bulk-field");
+        var label = el("label", "field", t(entry[1]));
+        label.setAttribute("for", id);
+        var input = el("input");
+        input.id = id;
+        input.type = "text";
+        input.setAttribute("maxlength", "200");
+        input.setAttribute("autocomplete", "off");
+        input.dataset.field = key;
+        input.placeholder = t("search.bulk_optional");
+        input.value = values[key] || "";
+        input.addEventListener("input", function () {
+          values[key] = input.value;
+          bulkOverrides = {};
+          if (!bulkRunning) clearBulkResult();
+        });
+        input.addEventListener("keydown", function (event) {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            startBulk();
+          }
+        });
+        field.appendChild(label);
+        field.appendChild(input);
+        box.appendChild(field);
+      });
+      box.hidden = entries.length === 0;
+    }
+
+    function updateBulk() {
+      var hits = resultHits();
+      var count = selectedCount();
+      /* The result line sits outside the options so a running batch's summary survives a new
+         search (the reviewer's owner decision, #100). */
+      $("search-bulk").hidden = !hits.length && !bulkRunning && !bulkPrompting
+        && !lastBulkStatus;
+      $("search-selection-count").textContent = t("search.selected_count", { n: count });
+      if (!hits.length || count === 0) {
+        $("search-bulk-options").hidden = true;
+        return;
+      }
+      var targets = L.searchCommonTargets(selectedHits());
+      if (!targets.length) {
+        $("search-bulk-options").hidden = false;
+        $("search-bulk-target-row").hidden = true;
+        $("search-bulk-fields").hidden = true;
+        $("search-bulk-download").hidden = true;
+        setBulkStatus("search.bulk_no_common", null, "bad");
+        return;
+      }
+      captureBulkValues();
+      $("search-bulk-options").hidden = false;
+      $("search-bulk-target-row").hidden = false;
+      $("search-bulk-fields").hidden = false;
+      $("search-bulk-download").hidden = false;
+      if (targets.indexOf(bulkTarget) < 0) {
+        bulkTarget = targets[0];
+        bulkOverrides = {};
+      }
+      renderBulkTarget(targets);
+      renderBulkFields();
+      var button = $("search-bulk-download");
+      button.textContent = t("search.download_selected", { n: count });
+      button.disabled = bulkRunning || bulkPrompting;
+    }
+
+    function setBulkControlsDisabled(disabled) {
+      ["search-select-all", "search-select-none", "search-bulk-target",
+       "search-bulk-download"].forEach(function (id) { $(id).disabled = disabled; });
+      var boxes = $("search-results").querySelectorAll(".search-select");
+      for (var i = 0; i < boxes.length; i += 1) boxes[i].disabled = disabled;
+      var perHit = $("search-results").querySelectorAll(".search-download, .search-target");
+      for (var k = 0; k < perHit.length; k += 1) perHit[k].disabled = disabled;
+      var inputs = $("search-bulk-fields").querySelectorAll("input");
+      for (var j = 0; j < inputs.length; j += 1) inputs[j].disabled = disabled;
+    }
+
+    function onSelectionChange() {
+      bulkOverrides = {};
+      /* The running batch's status/summary belongs to it, not to the new selection. */
+      if (!bulkRunning) clearBulkResult();
+      updateBulk();
+    }
+
+    function setAllSelected(value) {
+      selected = {};
+      var hits = resultHits();
+      if (value) hits.forEach(function (hit) { selected[hitKey(hit)] = true; });
+      hits.forEach(function (hit) {
+        var runtime = hitRuntime[hitKey(hit)];
+        if (runtime) runtime.checkbox.checked = value;
+      });
+      onSelectionChange();
+    }
+
     /* ------------------------------------------------------------ one hit */
 
     function allowedHosts(sourceName) {
@@ -149,16 +350,24 @@
       return values;
     }
 
+    function valuesFromInputs(inputs) {
+      var values = {};
+      inputs.forEach(function (field) { values[field.key] = field.input.value; });
+      return values;
+    }
+
     function errorText(reply, fallbackKey) {
       var detail = reply && reply.data ? reply.data.detail : null;
       if (typeof detail === "string" && detail) return detail;
       return t(fallbackKey);
     }
 
-    /* The prefilled fields of one target, opened by the Download button. */
-    function buildEditor(editor, hit, target, hitId, trigger, onConfirm) {
+    /* The prefilled fields of one target. `options` adds initial values, a confirm label and
+       a cancel callback for the selection's per-hit prompt (#100). */
+    function buildEditor(editor, hit, target, hitId, trigger, onConfirm, options) {
+      options = options || {};
       editor.textContent = "";
-      var values = metadataValues(hit, target);
+      var values = options.values || metadataValues(hit, target);
       var inputs = [];
       L.searchFields(hit, target).forEach(function (field) {
         var key = field[0];
@@ -178,8 +387,7 @@
             onConfirm(inputs, confirm);
           } else if (event.key === "Escape") {
             event.preventDefault();
-            editor.hidden = true;
-            if (trigger && typeof trigger.focus === "function") trigger.focus();
+            cancelEditor();
           }
         });
         editor.appendChild(label);
@@ -189,13 +397,17 @@
       var actions = el("div", "actions search-editor-actions");
       var cancel = el("button", "ghost search-cancel", t("search.cancel"));
       cancel.type = "button";
-      cancel.addEventListener("click", function () {
-        editor.hidden = true;
-        if (trigger && typeof trigger.focus === "function") trigger.focus();
-      });
-      var confirm = el("button", "primary search-confirm", t("search.download"));
+      cancel.addEventListener("click", cancelEditor);
+      var confirm = el("button", "primary search-confirm", t(options.confirmKey || "search.download"));
       confirm.type = "button";
       confirm.addEventListener("click", function () { onConfirm(inputs, confirm); });
+
+      function cancelEditor() {
+        editor.hidden = true;
+        if (typeof options.onCancel === "function") options.onCancel();
+        if (trigger && typeof trigger.focus === "function") trigger.focus();
+      }
+
       actions.appendChild(cancel);
       actions.appendChild(confirm);
       editor.appendChild(actions);
@@ -204,10 +416,9 @@
     }
 
     function downloadHit(hit, target, editor, resultNode, inputs, button) {
-      var values = {};
-      inputs.forEach(function (field) { values[field.key] = field.input.value; });
+      var values = valuesFromInputs(inputs);
       var missing = L.searchRequired(hit, target).filter(function (key) {
-        return String(values[key] == null ? "" : values[key]).trim() === "";
+        return !nonEmpty(values[key]);
       });
       if (missing.length) {
         resultNode.textContent = t("search.required");
@@ -253,8 +464,25 @@
     function buildHit(hit) {
       serial += 1;
       var hitId = serial;
+      var key = hitKey(hit);
       var item = el("li", "search-hit");
-      item.appendChild(el("h2", "search-hit-title", hit.title));
+
+      var head = el("div", "search-hit-head");
+      var selectLabel = el("label", "search-hit-select");
+      var checkbox = el("input");
+      checkbox.type = "checkbox";
+      checkbox.className = "search-select";
+      checkbox.checked = selected[key] === true;
+      checkbox.setAttribute("aria-label", t("search.select_hit", { title: hit.title }));
+      checkbox.addEventListener("change", function () {
+        if (checkbox.checked) selected[key] = true;
+        else delete selected[key];
+        onSelectionChange();
+      });
+      selectLabel.appendChild(checkbox);
+      head.appendChild(selectLabel);
+      head.appendChild(el("h2", "search-hit-title", hit.title));
+      item.appendChild(head);
 
       var meta = el("p", "search-hit-meta");
       var source = sourceByName(hit.source);
@@ -317,6 +545,12 @@
       item.appendChild(controls);
       item.appendChild(editor);
       item.appendChild(resultNode);
+      hitRuntime[key] = {
+        hitId: hitId,
+        checkbox: checkbox,
+        editor: editor,
+        resultNode: resultNode,
+      };
       return item;
     }
 
@@ -346,12 +580,225 @@
     }
 
     function renderResults(data) {
+      if (!data) {
+        resetSelection();
+      } else if (bulkPrompting) {
+        /* A language switch rebuilds the rows; the open per-hit prompt is gone. */
+        bulkPrompting = false;
+        clearBulkResult();
+      }
       var list = $("search-results");
       list.textContent = "";
       serial = 0;
+      hitRuntime = {};
       var results = data && Array.isArray(data.results) ? data.results : [];
       results.forEach(function (hit) { list.appendChild(buildHit(hit)); });
       renderWarnings(data && Array.isArray(data.warnings) ? data.warnings : []);
+      updateBulk();
+    }
+
+    /* ------------------------------------------------------------ the shared download */
+
+    function sharedValuesFor(hit, target) {
+      var shared = bulkValues[target] || {};
+      var applied = {};
+      L.searchFields(hit, target).forEach(function (field) {
+        if (nonEmpty(shared[field[0]])) applied[field[0]] = shared[field[0]];
+      });
+      return applied;
+    }
+
+    function mergedValues(hit, target) {
+      var values = metadataValues(hit, target);
+      var applied = sharedValuesFor(hit, target);
+      Object.keys(applied).forEach(function (key) { values[key] = applied[key]; });
+      return values;
+    }
+
+    function valuesForHit(hit, target) {
+      return bulkOverrides[hitKey(hit)] || mergedValues(hit, target);
+    }
+
+    /* The first selected hit that still needs an answer (or has an impossible value). */
+    function incompleteHit(hits, target) {
+      for (var i = 0; i < hits.length; i += 1) {
+        var hit = hits[i];
+        var values = valuesForHit(hit, target);
+        var missing = L.searchRequired(hit, target).filter(function (key) {
+          return !nonEmpty(values[key]);
+        });
+        var problem = L.searchProblem(hit, target, values);
+        if (missing.length || problem) {
+          return { hit: hit, values: values, problem: missing.length ? "search.required" : problem };
+        }
+      }
+      return null;
+    }
+
+    /* One hit without enough data: open its editor with the shared values merged in, and only
+       start the batch once every hit is complete. */
+    function promptForHit(found, target) {
+      var runtime = hitRuntime[hitKey(found.hit)];
+      if (!runtime) return;
+      bulkPrompting = true;
+      setBulkControlsDisabled(true);
+      $("search-bulk-download").disabled = true;
+      setBulkStatus("search.bulk_missing", { title: found.hit.title }, "bad");
+      runtime.resultNode.textContent = t(found.problem);
+      runtime.resultNode.className = "result search-hit-result bad";
+      buildEditor(
+        runtime.editor,
+        found.hit,
+        target,
+        runtime.hitId,
+        runtime.checkbox,
+        function (fields) {
+          var values = valuesFromInputs(fields);
+          var missing = L.searchRequired(found.hit, target).filter(function (key) {
+            return !nonEmpty(values[key]);
+          });
+          var problem = L.searchProblem(found.hit, target, values);
+          if (missing.length || problem) {
+            runtime.resultNode.textContent = t(missing.length ? "search.required" : problem);
+            runtime.resultNode.className = "result search-hit-result bad";
+            return;
+          }
+          bulkOverrides[hitKey(found.hit)] = values;
+          runtime.editor.hidden = true;
+          runtime.resultNode.textContent = "";
+          runtime.resultNode.className = "result search-hit-result";
+          bulkPrompting = false;
+          setBulkControlsDisabled(false);
+          startBulk();
+        },
+        {
+          values: found.values,
+          confirmKey: "search.bulk_apply",
+          onCancel: function () {
+            bulkPrompting = false;
+            runtime.resultNode.textContent = "";
+            runtime.resultNode.className = "result search-hit-result";
+            setBulkControlsDisabled(false);
+            clearBulkResult();
+            updateBulk();
+          },
+        }
+      );
+      if (typeof runtime.editor.scrollIntoView === "function") {
+        runtime.editor.scrollIntoView({ block: "nearest" });
+      }
+    }
+
+    function copyValues(values) {
+      var copy = {};
+      Object.keys(values).forEach(function (key) { copy[key] = values[key]; });
+      return copy;
+    }
+
+    function runBatch(hits, target) {
+      /* The batch is independent of the page: snapshot the hits, their target and their
+         metadata now, so a new search or a re-render cannot change what it sends (#100 review). */
+      var steps = hits.map(function (hit) {
+        return {
+          hit: hit,
+          values: copyValues(valuesForHit(hit, target)),
+          runtime: hitRuntime[hitKey(hit)] || null,
+        };
+      });
+      bulkRunning = true;
+      setBulkControlsDisabled(true);
+      setBulkStatus("search.bulk_working", null, "");
+      var counts = { queued: 0, duplicate: 0, failed: 0, reason: "" };
+      var index = 0;
+
+      /* Only the row that is still on the page shows the result; the counts never depend on it. */
+      function currentRuntime(step) {
+        return step.runtime && hitRuntime[hitKey(step.hit)] === step.runtime ? step.runtime : null;
+      }
+
+      function next() {
+        if (index >= steps.length) {
+          finish();
+          return;
+        }
+        var step = steps[index];
+        index += 1;
+        var payload = L.searchPayload(step.hit, target, step.values);
+        ctx.post("/api/search/download", payload).then(function (reply) {
+          var runtime = currentRuntime(step);
+          if (reply.status === 200 || reply.status === 201) {
+            var id = reply.data && reply.data.id != null ? reply.data.id : "?";
+            if (reply.data && reply.data.duplicate === true) {
+              counts.duplicate += 1;
+              if (runtime) {
+                var stored = reply.data.target ? t(targetOptionKey(reply.data.target)) : "?";
+                var state = reply.data.status ? t("status." + reply.data.status) : "?";
+                runtime.resultNode.textContent = t("search.duplicate", {
+                  id: id, target: stored, status: state
+                });
+                runtime.resultNode.className = "result search-hit-result ok";
+              }
+            } else {
+              counts.queued += 1;
+              if (runtime) {
+                runtime.resultNode.textContent = t("search.queued", { id: id });
+                runtime.resultNode.className = "result search-hit-result ok";
+              }
+            }
+          } else {
+            counts.failed += 1;
+            var reason = errorText(reply, "search.download_failed");
+            if (!counts.reason) counts.reason = reason;
+            if (runtime) {
+              runtime.resultNode.textContent = reason;
+              runtime.resultNode.className = "result search-hit-result bad";
+            }
+          }
+          next();
+        }).catch(function () {
+          var runtime = currentRuntime(step);
+          counts.failed += 1;
+          var reason = t("search.download_failed") + " " + t("result.network");
+          if (!counts.reason) counts.reason = reason;
+          if (runtime) {
+            runtime.resultNode.textContent = reason;
+            runtime.resultNode.className = "result search-hit-result bad";
+          }
+          next();
+        });
+      }
+
+      function finish() {
+        bulkRunning = false;
+        setBulkControlsDisabled(false);
+        updateBulk();
+        setBulkSummary(counts);
+        if ((counts.queued || counts.duplicate) && typeof ctx.refreshJobs === "function") {
+          ctx.refreshJobs();
+        }
+        var node = $("search-bulk-result");
+        if (typeof node.focus === "function") node.focus();
+      }
+
+      next();
+    }
+
+    function startBulk() {
+      if (bulkRunning || bulkPrompting) return;
+      captureBulkValues();
+      var hits = selectedHits();
+      if (!hits.length) return;
+      var targets = L.searchCommonTargets(hits);
+      if (targets.indexOf(bulkTarget) < 0) {
+        updateBulk();
+        return;
+      }
+      var found = incompleteHit(hits, bulkTarget);
+      if (found) {
+        promptForHit(found, bulkTarget);
+        return;
+      }
+      runBatch(hits, bulkTarget);
     }
 
     /* ------------------------------------------------------------ the search */
@@ -379,6 +826,8 @@
       list.textContent = "";
       renderWarnings([]);
       lastData = null;
+      resetSelection();
+      updateBulk();
       setStatus("search.searching", null, "");
       if (typeof statusNode().focus === "function") statusNode().focus();
       ctx.post("/api/search", { query: query, sources: names }).then(function (reply) {
@@ -413,8 +862,16 @@
     function render() {
       if (sources !== null || sourcesFailed) renderSources();
       if (lastData) renderResults(lastData);
+      else updateBulk();
       if (lastStatus && lastStatus.key) setStatus(lastStatus.key, lastStatus.vars, lastStatus.kind);
       else if (lastStatus) setStatusText(lastStatus.text, lastStatus.kind);
+      if (lastBulkStatus && lastBulkStatus.summary) {
+        setBulkSummary(lastBulkStatus.summary);
+      } else if (lastBulkStatus && lastBulkStatus.key) {
+        setBulkStatus(lastBulkStatus.key, lastBulkStatus.vars, lastBulkStatus.kind);
+      } else if (lastBulkStatus) {
+        setBulkText(lastBulkStatus.text, lastBulkStatus.kind);
+      }
       /* The text of an open metadata editor follows the language on its next open. */
     }
 
@@ -424,6 +881,16 @@
     }
 
     $("search-form").addEventListener("submit", onSubmit);
+    $("search-select-all").addEventListener("click", function () { setAllSelected(true); });
+    $("search-select-none").addEventListener("click", function () { setAllSelected(false); });
+    $("search-bulk-target").addEventListener("change", function () {
+      captureBulkValues();
+      bulkTarget = $("search-bulk-target").value;
+      bulkOverrides = {};
+      if (!bulkRunning) clearBulkResult();
+      updateBulk();
+    });
+    $("search-bulk-download").addEventListener("click", startBulk);
 
     return { start: start, render: render, view: function () { return view; } };
   }

@@ -92,7 +92,7 @@ class NoDownload:
 
 
 VIDEO_URL = "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
-MAGNET = "magnet:?xt=urn:btih:" + "a" * 40 + "&dn=Big%20Buck%20Bunny"
+MAGNET = "magnet:?xt=urn:btih:" + "e" * 40 + "&dn=Big%20Buck%20Bunny"
 
 
 def search_service(app) -> SearchService:
@@ -118,7 +118,12 @@ def search_service(app) -> SearchService:
                 licence="",
                 kind="direct",
                 suggested_target="movies",
-                suggested_metadata={"title": "Hostile", "year": 2024},
+                suggested_metadata={
+                    "title": "Hostile",
+                    "year": 2024,
+                    "artist": "Artist",
+                    "album": "Album",
+                },
             ),
             result(
                 "archive",
@@ -129,7 +134,12 @@ def search_service(app) -> SearchService:
                 licence="CC BY 3.0",
                 kind="torrent",
                 suggested_target="movies",
-                suggested_metadata={"title": "Big Buck Bunny", "year": 2008},
+                suggested_metadata={
+                    "title": "Big Buck Bunny",
+                    "year": 2008,
+                    "artist": "Artist",
+                    "album": "Album",
+                },
             ),
             result(
                 "archive",
@@ -140,7 +150,11 @@ def search_service(app) -> SearchService:
                 licence="CC BY 4.0",
                 kind="youtube",
                 suggested_target="video",
-                suggested_metadata={"title": "Blender Open Movie", "channel": "Blender"},
+                suggested_metadata={
+                    "title": "Blender Open Movie",
+                    "channel": "Blender",
+                    "album": "Album",
+                },
             ),
         ],
     )

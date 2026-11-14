@@ -131,6 +131,129 @@ def test_the_search_page_asks_for_its_sources_only_there():
 
 
 @needs_node
+def test_a_running_batch_survives_a_new_search_and_counts_the_server_answers():
+    """#100 review: the batch snapshots its hits; a new search neither stops nor changes it."""
+    sources = {
+        "sources": [
+            {
+                "name": "archive",
+                "label": "Archive",
+                "enabled": True,
+                "kinds": ["direct", "torrent", "youtube"],
+                "allowed_hosts": ["archive.example"],
+                "default_target": "movies",
+            }
+        ]
+    }
+    first = {
+        "results": [
+            {
+                "source": "archive",
+                "item_id": "direct1",
+                "title": "Direct One",
+                "kind": "direct",
+                "suggested_target": "movies",
+                "suggested_metadata": {"title": "Direct One", "artist": "Artist", "album": "Album"},
+            },
+            {
+                "source": "archive",
+                "item_id": "magnet1",
+                "title": "Magnet One",
+                "kind": "torrent",
+                "suggested_target": "movies",
+                "suggested_metadata": {"title": "Magnet One", "artist": "Artist", "album": "Album"},
+            },
+            {
+                "source": "archive",
+                "item_id": "video1",
+                "title": "Video One",
+                "kind": "youtube",
+                "suggested_target": "video",
+                "suggested_metadata": {
+                    "title": "Video One",
+                    "channel": "Channel",
+                    "album": "Album",
+                },
+            },
+        ],
+        "warnings": [],
+        "sources": ["archive"],
+    }
+    second = {
+        "results": [
+            {
+                "source": "archive",
+                "item_id": "other",
+                "title": "Other",
+                "kind": "direct",
+                "suggested_target": "movies",
+                "suggested_metadata": {"title": "Other"},
+            }
+        ],
+        "warnings": [],
+        "sources": ["archive"],
+    }
+    queued = {
+        "__status": 201,
+        "body": {
+            "id": 1,
+            "type": "direct",
+            "kind": "direct",
+            "target": "music",
+            "status": "queued",
+            "duplicate": False,
+        },
+    }
+    duplicate = {
+        "__status": 200,
+        "body": {
+            "id": 2,
+            "type": "direct",
+            "kind": "direct",
+            "target": "music",
+            "status": "queued",
+            "duplicate": True,
+        },
+    }
+    failed = {"__status": 502, "body": {"detail": "source said no"}}
+    out = page(
+        "/search",
+        answers={
+            "/api/search/sources": sources,
+            "POST /api/search": {"__hold": True},
+            "POST /api/search/download": {"__hold": True},
+        },
+        steps=[
+            {"set": "#search-query", "value": "bunny"},
+            {"submit": "#search-form"},
+            {"release": "POST /api/search", "answer": first},
+            {"click": "#search-select-all"},
+            {"read": "#search-selection-count"},
+            {"click": "#search-bulk-download"},
+            # The batch's first request is still held: a new search replaces the list now.
+            {"set": "#search-query", "value": "other"},
+            {"submit": "#search-form"},
+            {"release": "POST /api/search", "answer": second},
+            {"release": "POST /api/search/download", "answer": queued},
+            {"release": "POST /api/search/download", "answer": duplicate},
+            {"release": "POST /api/search/download", "answer": failed},
+            {"read": "#search-bulk-result"},
+            {"read": "#search-results"},
+        ],
+    )
+    assert out["errors"] == [], out["errors"]
+    assert out["reads"]["#search-selection-count"]["text"] == "3 selected"
+    bodies = sent_bodies(out, "POST", "/api/search/download")
+    assert [body["item_id"] for body in bodies] == ["direct1", "magnet1", "video1"]
+    assert all(body["target"] == "music" for body in bodies)
+    assert bodies[2]["metadata"]["channel"] == "Channel"
+    assert out["reads"]["#search-bulk-result"]["text"] == (
+        "1 queued, 1 duplicate, 1 failed (source said no)"
+    )
+    assert "Other" in out["reads"]["#search-results"]["text"], "the new search replaced the list"
+
+
+@needs_node
 def test_the_resolution_dropdown_preselects_the_server_default():
     out = page("/", steps=[{"read": "#yt-resolution"}])
     assert out["errors"] == [], out["errors"]
