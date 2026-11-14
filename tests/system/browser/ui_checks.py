@@ -880,14 +880,17 @@ def the_options_panel_works_with_the_keyboard_and_lays_the_sources_out_in_a_row(
     )
     closed = page.evaluate(arrow)
     toggle.click()
-    # The arrow turns with a short transition (unless the person asked for less motion): wait for
-    # the end value instead of reading the first frame, which still is the old one.
-    page.wait_for_function(
-        "(old) => getComputedStyle(document.querySelector('.search-options-arrow'), '::before')"
-        ".transform !== old",
-        arg=closed,
-        timeout=5000,
-    )
+    # The arrow turns with a short transition (unless the person asked for less motion), so the
+    # first frame after the click still shows the old value: poll from here until it differs, for
+    # up to 5 seconds. (page.wait_for_function would fall back to evaluating a string in the page,
+    # which the app's CSP forbids.)
+    turned = False
+    for _ in range(50):
+        if page.evaluate(arrow) != closed:
+            turned = True
+            break
+        page.wait_for_timeout(100)
+    assert turned, "the arrow turns when the panel is open"
 
 
 @check
