@@ -178,6 +178,22 @@ exists and its mutation was run.
 | 40 | separator lines only sit between sections | `14_layout`: Separator Lines Only Sit Between Sections (moved; staged dashboard with and without a running job) | the input form starts with a line; the summaries lose their line; the status rail loses its border |
 | 41 | no script errors, failed requests or bad static answers | every case: its Test Teardown `The Browser Console Is Clean` fails the case on any error-level console line (script error, failed request, refused static file, CSP violation); stricter than c43, which checked one aggregate list for the main page | a script error after start; a stylesheet that is not there; an inline style the CSP refuses |
 
+### Which layer owns which behaviour (#126)
+
+The owner's rule, so that a UI change has one test to fix:
+
+- **Node page tests own the page's pure rules.** `tests/unit/test_page_scripts.py` and the
+  browser-side tests in `tests/unit/test_web_ui.py` call `logic.js`/`dashboard.js` helpers directly:
+  path and tab parsing, counters, date and size formatting, escaping, and state that has no page.
+  Edge cases that are slow or impossible to stage in a browser belong here too.
+- **Robot owns every page flow.** Anything a person does — type, submit, tick, navigate, open a
+  dialog, see a result — is a `tests/ui/robot/` case. A node test must not replay one.
+
+When a node test only repeats a Robot case, delete it. The MR must prove the Robot case really
+covers it: break the production code the node test pinned, watch the Robot case fail (a **reverse
+mutation**), restore the code, and record the failing Robot case and the mutation in the MR
+description. The first deletions are the search and settings flows.
+
 ## Rules
 
 1. **Per feature, per issue.** An issue is done when its acceptance criteria are covered by tests: unit for logic and config shape, integration for every boundary it touches, system for its observable behaviour, smoke if it adds something that must be alive, and a regression test for every bug found while building it.

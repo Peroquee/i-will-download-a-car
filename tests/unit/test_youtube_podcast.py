@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers.youtube_jobs import record_embed_calls
 from tests.unit.test_youtube_download import (
     ENV,
     ID,
@@ -263,14 +264,7 @@ def podcasts_tree(world):
 
 @pytest.fixture
 def tagged(monkeypatch):
-    calls = []
-
-    def fake_embed(path, tags, cover=None, **kwargs):
-        calls.append((path.name, tags, cover.name if cover else None))
-        return True
-
-    monkeypatch.setattr("ytp.youtube_jobs.embed_tags", fake_embed)
-    return calls
+    return record_embed_calls(monkeypatch)
 
 
 def test_audio_only_goes_to_the_podcast_folder_tagged_with_the_cover(world, tagged):

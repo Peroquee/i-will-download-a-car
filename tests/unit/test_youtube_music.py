@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import pytest
 
+from tests.helpers.youtube_jobs import record_embed_calls
 from tests.unit.test_youtube_download import ID, World, fake_download, make_client, post, wait_for
 from ytp import jobs
 from ytp.music import place_track, track_filename
@@ -91,14 +92,7 @@ def music_tree(world):
 
 @pytest.fixture
 def tagged(monkeypatch):
-    calls = []
-
-    def fake_embed(path, tags, cover=None, **kwargs):
-        calls.append((path.name, tags, cover.name if cover else None))
-        return True
-
-    monkeypatch.setattr("ytp.youtube_jobs.embed_tags", fake_embed)
-    return calls
+    return record_embed_calls(monkeypatch)
 
 
 def test_audio_only_becomes_a_tagged_track(world, tagged):
