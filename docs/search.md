@@ -33,13 +33,19 @@ An admin's on/off switch per source is kept in the database (`app_state`, key
 
 ## The sources
 
-The registry holds #92 Internet Archive; #93 MediathekView and #94 YouTube follow (YouTube off
-by default; later #98 LibriVox and #99 Wikimedia Commons). This table is filled with every
-merged adapter.
+The registry holds #92 Internet Archive and #93 MediathekView; #94 YouTube follows (off by
+default; later #98 LibriVox and #99 Wikimedia Commons). This table lists every merged adapter.
 
 | Name | What | Legal basis | Download kind |
 |---|---|---|---|
 | `internet_archive` | Internet Archive (`archive.org`): films and audio from its JSON API | The uploader's licence in `metadata.licenseurl`/`rights` is shown with each hit; items without a CC/public-domain statement are marked "Lizenz unbekannt" | torrent, direct |
+| `mediathekview` | MediathekViewWeb: programmes the public broadcasters offer in their media libraries (ARD, ZDF, MDR, NDR, WDR, BR, PHOENIX, SR, …) | Freely offered public broadcasts; a private copy for personal use under § 53 UrhG, only for the owner's private Jellyfin server | `direct` |
+
+MediathekView publishes no API terms, so its adapter limits itself: one request per second
+(`SourceSpec.rate_limit_per_second` and `burst`) and the service's ten-minute result cache. The
+download address must come from the broadcasters' pages or CDNs named in the spec's
+`allowed_hosts`; any other host is refused with its name in the message and a warning in the log,
+so the list can be extended by a reviewed merge request.
 
 ## How a search runs
 

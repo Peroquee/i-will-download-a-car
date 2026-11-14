@@ -1,0 +1,178 @@
+{
+  "result": {
+    "results": [
+      {
+        "channel": "Testkanal",
+        "topic": "Testsendung",
+        "title": "Unbekannter CDN-Host",
+        "description": "Nur für die Tests.",
+        "timestamp": 1794577200,
+        "duration": 60,
+        "size": 1048576,
+        "url_website": "https://www.zdf.de/",
+        "url_video": "https://nrodlzdf-a.akamaihd.net/test/normal.mp4",
+        "url_video_low": "https://nrodlzdf-a.akamaihd.net/test/low.mp4",
+        "url_video_hd": "https://evil.example/video.mp4",
+        "id": "hostileUnknownHost0001"
+      },
+      {
+        "channel": "Testkanal",
+        "topic": "Testsendung",
+        "title": "Stream statt Datei",
+        "description": "Nur für die Tests.",
+        "timestamp": 1794577200,
+        "duration": 60,
+        "size": 1048576,
+        "url_website": "https://www.zdf.de/",
+        "url_video": "https://nrodlzdf-a.akamaihd.net/test/normal.mp4",
+        "url_video_low": "https://nrodlzdf-a.akamaihd.net/test/low.mp4",
+        "url_video_hd": "https://nrodlzdf-a.akamaihd.net/stream/index.m3u8",
+        "id": "hostileStreamM3U80001"
+      },
+      {
+        "channel": "Testkanal",
+        "topic": "Testsendung",
+        "title": "Webseite statt Datei",
+        "description": "Nur für die Tests.",
+        "timestamp": 1794577200,
+        "duration": 60,
+        "size": 1048576,
+        "url_website": "https://www.zdf.de/",
+        "url_video": "https://nrodlzdf-a.akamaihd.net/test/normal.mp4",
+        "url_video_low": "https://nrodlzdf-a.akamaihd.net/test/low.mp4",
+        "url_video_hd": "https://nrodlzdf-a.akamaihd.net/page/index.html",
+        "id": "hostileHtmlPage00001"
+      },
+      {
+        "channel": "Testkanal",
+        "topic": "<b onclick=alert(1)>Böser</b> Titel & <script>alert(2)</script>",
+        "title": "<b onclick=alert(1)>Böser</b> Titel & <script>alert(2)</script>",
+        "description": "Nur für die Tests.",
+        "timestamp": 1794577200,
+        "duration": 60,
+        "size": 1048576,
+        "url_website": "https://www.zdf.de/",
+        "url_video": "https://nrodlzdf-a.akamaihd.net/test/normal.mp4",
+        "url_video_low": "https://nrodlzdf-a.akamaihd.net/test/low.mp4",
+        "url_video_hd": "https://nrodlzdf-a.akamaihd.net/test/hd.mp4",
+        "id": "hostileMarkupTitle001"
+      },
+      {
+        "channel": "Testkanal",
+        "topic": "Testsendung",
+        "title": "Unbekannte Webseite",
+        "description": "Nur für die Tests.",
+        "timestamp": 1794577200,
+        "duration": 60,
+        "size": 1048576,
+        "url_website": "https://evil.example/page",
+        "url_video": "https://nrodlzdf-a.akamaihd.net/test/normal.mp4",
+        "url_video_low": "https://nrodlzdf-a.akamaihd.net/test/low.mp4",
+        "url_video_hd": "https://nrodlzdf-a.akamaihd.net/test/hd.mp4",
+        "id": "hostilePageHost00001"
+      },
+      {
+        "channel": "Testkanal",
+        "topic": "Ohne Adresse",
+        "title": "Ein Treffer ohne verwertbare Felder",
+        "timestamp": 1794577200
+      },
+      {
+        "channel": "Testkanal",
+        "topic": "Testsendung",
+        "title": "Unsaubere Kennung",
+        "description": "Nur für die Tests.",
+        "timestamp": 1794577200,
+        "duration": 60,
+        "size": 1048576,
+        "url_website": "https://www.zdf.de/",
+        "url_video": "https://nrodlzdf-a.akamaihd.net/test/normal.mp4",
+        "url_video_low": "https://nrodlzdf-a.akamaihd.net/test/low.mp4",
+        "url_video_hd": "https://nrodlzdf-a.akamaihd.net/test/hd.mp4",
+        "id": "../../etc/passwd"
+      },
+      {
+        "channel": "Testkanal",
+        "topic": "Testsendung",
+        "title": "Unverschlüsselte Adresse",
+        "description": "Nur für die Tests.",
+        "timestamp": 1794577200,
+        "duration": 60,
+        "size": 1048576,
+        "url_website": "https://www.zdf.de/",
+        "url_video": "https://nrodlzdf-a.akamaihd.net/test/normal.mp4",
+        "url_video_low": "https://nrodlzdf-a.akamaihd.net/test/low.mp4",
+        "url_video_hd": "http://nrodlzdf-a.akamaihd.net/test/hd.mp4",
+        "id": "hostileHttpAddress01"
+      },
+      {
+        "channel": "Testkanal",
+        "topic": "Testsendung",
+        "title": "Adresse mit Anmeldung",
+        "description": "Nur für die Tests.",
+        "timestamp": 1794577200,
+        "duration": 60,
+        "size": 1048576,
+        "url_website": "https://www.zdf.de/",
+        "url_video": "https://nrodlzdf-a.akamaihd.net/test/normal.mp4",
+        "url_video_low": "https://nrodlzdf-a.akamaihd.net/test/low.mp4",
+        "url_video_hd": "https://user:secret@nrodlzdf-a.akamaihd.net/test/hd.mp4",
+        "id": "hostileCredentials01"
+      },
+      {
+        "channel": "Testkanal",
+        "topic": "Testsendung",
+        "title": "Ohne HD",
+        "description": "Nur für die Tests.",
+        "timestamp": 1794577200,
+        "duration": 60,
+        "size": 1048576,
+        "url_website": "https://www.zdf.de/",
+        "url_video": "https://nrodlzdf-a.akamaihd.net/test/normal.mp4",
+        "url_video_low": "https://nrodlzdf-a.akamaihd.net/test/low.mp4",
+        "url_video_hd": "",
+        "id": "hostileNoHd000000001"
+      },
+      {
+        "channel": "Testkanal",
+        "topic": "Testsendung",
+        "title": "Nur die kleine Fassung",
+        "description": "Nur für die Tests.",
+        "timestamp": 1794577200,
+        "duration": 60,
+        "size": 1048576,
+        "url_website": "https://www.zdf.de/",
+        "url_video": "",
+        "url_video_low": "https://nrodlzdf-a.akamaihd.net/test/low.mp4",
+        "url_video_hd": "",
+        "id": "hostileLowOnly000001"
+      },
+      {
+        "channel": "Testkanal",
+        "topic": "Testsendung",
+        "title": "Gar keine Datei",
+        "description": "Nur für die Tests.",
+        "timestamp": 1794577200,
+        "duration": 60,
+        "size": 1048576,
+        "url_website": "https://www.zdf.de/",
+        "url_video": "",
+        "url_video_low": "",
+        "url_video_hd": "",
+        "id": "hostileNoDownload001"
+      },
+      "this is not a result object",
+      {
+        "channel": "Testkanal",
+        "title": "",
+        "id": "hostileEmptyTitle01"
+      },
+      {
+        "channel": "Testkanal",
+        "id": "hostileNoTitle000001"
+      }
+    ],
+    "queryInfo": {}
+  },
+  "err": null
+}

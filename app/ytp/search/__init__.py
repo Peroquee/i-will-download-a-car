@@ -15,8 +15,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from .adapters.internet_archive import SPEC as INTERNET_ARCHIVE_SPEC
-from .adapters.internet_archive import InternetArchiveAdapter
+from .adapters import internet_archive as _internet_archive
+from .adapters import mediathekview as _mediathekview
 from .base import SourceAdapter, SourceSpec
 
 
@@ -34,10 +34,11 @@ class RegisteredSource:
     factory: Callable[[AdapterContext], SourceAdapter]
 
 
-# In registration order, which is also the order on the page. #92 Internet Archive; #93
-# MediathekView and #94 YouTube follow.
+# In registration order, which is also the order on the page. #92 Internet Archive, #93
+# MediathekView; #94 YouTube follows.
 REGISTRY: tuple[RegisteredSource, ...] = (
-    RegisteredSource(spec=INTERNET_ARCHIVE_SPEC, factory=InternetArchiveAdapter),
+    RegisteredSource(spec=_internet_archive.SPEC, factory=_internet_archive.InternetArchiveAdapter),
+    RegisteredSource(spec=_mediathekview.SPEC, factory=_mediathekview.build),
 )
 
 
