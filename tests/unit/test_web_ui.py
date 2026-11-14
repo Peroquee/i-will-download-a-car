@@ -2707,12 +2707,14 @@ def test_a_hit_row_is_one_compact_line_and_keeps_its_touch_targets():
     ), "the meta goes under the title on a phone"
 
 
-def test_a_source_is_a_card_with_its_load_buttons_at_the_end():
+def test_a_source_is_a_plain_section_with_its_load_buttons_at_the_end():
     group = css_rule(".search-group")
-    assert "border: 1px solid" in group
-    assert "border-radius" in group
+    assert "border-top: 1px solid var(--line)" in group
+    assert "border: " not in group, "no surrounding frame"
+    assert "border-radius" not in group
+    assert "background" not in group, "no card fill"
     assert "border-top" in css_rule(".search-group-foot"), "a divider above the last row"
-    assert "border-bottom" in css_rule(".search-group-head")
+    assert "border-bottom" not in css_rule(".search-group-head")
     build = SEARCH_JS[
         SEARCH_JS.index("function buildGroup") : SEARCH_JS.index("function selectGroup")
     ]
@@ -2721,6 +2723,27 @@ def test_a_source_is_a_card_with_its_load_buttons_at_the_end():
     assert build.index('"search-group-all"') > build.index("search-group-foot")
     assert "search.group_cancel" in build
     assert 'createElement("progress")' in SEARCH_JS or 'el("progress"' in build
+
+    bulk = css_rule(".search-bulk")
+    assert "border-top: 1px solid var(--line)" in bulk
+    assert "border: " not in bulk, "no box around the bulk bar"
+    assert "border-radius" not in bulk
+    assert "background" not in bulk
+
+
+def test_no_search_frame_has_a_rounded_border_or_a_shadow():
+    for selector in (
+        ".search-group",
+        ".search-bulk",
+        ".search-hit-editor",
+        ".search-options",
+        ".search-sources-panel",
+    ):
+        rule = css_rule(selector)
+        assert "box-shadow" not in rule, selector
+        radius = re.search(r"border-radius:\s*(\d+)px", rule)
+        if radius is not None:
+            assert int(radius.group(1)) <= 4, selector  # at most the focus ring
 
 
 def test_the_target_and_the_fields_are_not_built_with_the_row():
