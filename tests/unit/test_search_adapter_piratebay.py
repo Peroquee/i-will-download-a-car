@@ -59,17 +59,20 @@ def test_the_spec_carries_the_legal_warning_and_is_off_by_default():
     spec = tpb.SPEC
     assert spec.name == "piratebay"
     assert "legal" in spec.label.lower()
-    assert "WARNING" in spec.legal_basis and "legally" in spec.legal_basis
+    assert "WARNING" in spec.legal_basis
+    assert "legally" in spec.legal_basis
     assert spec.enabled_by_default is False
     assert spec.kinds == ("torrent",)
-    assert spec.rate_limit_per_second == 1.0 and spec.burst == 1
+    assert spec.rate_limit_per_second == 1.0
+    assert spec.burst == 1
     assert spec.max_hits == 100
     assert "youtube-premium" in spec.user_agent
 
 
 def test_the_source_is_registered_last():
     entry = find("piratebay")
-    assert entry is not None and entry.spec is tpb.SPEC
+    assert entry is not None
+    assert entry.spec is tpb.SPEC
     assert REGISTRY[-1].spec.name == "piratebay"
     built = entry.factory(AdapterContext(settings=None, fetcher=FixtureFetcher("search.json")))
     assert isinstance(built, tpb.PirateBayAdapter)
@@ -98,7 +101,8 @@ def test_search_asks_the_json_api_over_https():
 
 def test_search_maps_the_answer_to_results():
     hits = adapter_for(FixtureFetcher("search.json")).search("x", 25, deadline())
-    assert isinstance(hits, SearchList) and hits.more is False
+    assert isinstance(hits, SearchList)
+    assert hits.more is False
     assert [h.item_id for h in hits] == ["10001", "10002", "10003", "10004", "10005", "10006"]
     first = hits[0]
     assert first.title == "Big Buck Bunny (2008) 1080p [Public Domain]"
@@ -129,7 +133,8 @@ def test_categories_and_names_suggest_the_library():
 
 def test_the_no_results_placeholder_is_an_empty_list_not_a_hit():
     hits = adapter_for(FixtureFetcher("empty.json")).search("nothing", 25, deadline())
-    assert hits == [] and hits.more is False
+    assert hits == []
+    assert hits.more is False
 
 
 def test_paging_cuts_the_one_answer_into_pages():
@@ -211,7 +216,8 @@ def test_a_hostile_answer_is_skipped_or_kept_as_plain_text():
     hits = adapter_for(FixtureFetcher("hostile.json")).search("x", 25, deadline())
     assert [h.item_id for h in hits] == ["20001", "20006"]
     assert hits[0].title.startswith("<script>")  # text; the page escapes it
-    assert hits[1].size_bytes is None and hits[1].published is None
+    assert hits[1].size_bytes is None
+    assert hits[1].published is None
     assert hits[1].suggested_target == "movies"
 
 
@@ -254,7 +260,7 @@ def test_the_servers_plan_gate_accepts_the_magnet_link():
 def test_a_hostile_name_cannot_smuggle_anything_into_the_magnet_link():
     entry = {
         "id": "20006",
-        "name": "x&tr=http://evil.example/ ",
+        "name": "x&tr=http://evil.example/\u2028",
         "info_hash": "A" * 40,
     }
     plan = adapter_for(FixtureFetcher(body=json.dumps(entry).encode())).resolve("20006", deadline())

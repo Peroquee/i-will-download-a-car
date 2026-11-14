@@ -37,7 +37,7 @@ TIMEOUT = 30.0
 
 def get(url: str) -> Any:
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request, timeout=TIMEOUT) as answer:  # noqa: S310 (fixed host)
+    with urllib.request.urlopen(request, timeout=TIMEOUT) as answer:
         return json.loads(answer.read().decode("utf-8"))
 
 

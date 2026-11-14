@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from pathlib import Path
+from typing import ClassVar
 from urllib.parse import urlsplit
 
 import pytest
@@ -34,7 +35,7 @@ MOVIE = {"title": "Big Buck Bunny", "year": 2008}
 class ApibayFetcher:
     """The SafeFetcher stand-in: apibay's two routes answer from the fixtures, nothing else."""
 
-    ROUTES = {"/q.php": "search.json", "/t.php": "resolve_10001.json"}
+    ROUTES: ClassVar[dict[str, str]] = {"/q.php": "search.json", "/t.php": "resolve_10001.json"}
 
     def __init__(self):
         self.calls: list[str] = []
