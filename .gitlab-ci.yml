@@ -259,7 +259,9 @@ test:nightly-network:
   interruptible: false
   timeout: 30m
   rules:
-    - if: $YTP_NIGHTLY == "1" && ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web")
+    - if: >-
+        $YTP_NIGHTLY == "1" &&
+        ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api")
   variables:
     YTP_NETWORK_TESTS: "1"
   before_script:

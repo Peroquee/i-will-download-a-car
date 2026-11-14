@@ -62,7 +62,8 @@ other job is switched off**, so a red nightly run is always about the real inter
      watchdog's `ALERT_URL`, possibly another topic). **Masked** (it works like a password).
    - `NIGHTLY_ALERT_FORMAT`: `ntfy` (default) or `webhook`.
    - `NIGHTLY_ALERT_TOKEN`: a bearer token, if the target wants one. Masked.
-3. Try it once: *Build > Pipelines > Run pipeline* on `main` with the variable `YTP_NIGHTLY` = `1`.
+3. Try it once: *Build > Pipelines > Run pipeline* on `main` with the variable `YTP_NIGHTLY` = `1` (or the
+   same through the API).
 
 **A red nightly run** means a source, YouTube or a feed answers differently from what the code expects (or is
 down for a while, or YouTube refuses the runner's address). Look at the job log; the test names say which
