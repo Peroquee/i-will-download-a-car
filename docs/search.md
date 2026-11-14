@@ -33,8 +33,8 @@ An admin's on/off switch per source is kept in the database (`app_state`, key
 
 ## The sources
 
-The registry holds #92 Internet Archive, #93 MediathekView, #94 YouTube (off by default) and #98
-LibriVox (later #99 Wikimedia Commons). This table lists every merged adapter.
+The registry holds #92 Internet Archive, #93 MediathekView, #94 YouTube (off by default),
+#98 LibriVox and #99 Wikimedia Commons. This table lists every merged adapter.
 
 | Name | What | Legal basis | Download kind |
 |---|---|---|---|
@@ -42,6 +42,7 @@ LibriVox (later #99 Wikimedia Commons). This table lists every merged adapter.
 | `mediathekview` | MediathekViewWeb: programmes the public broadcasters offer in their media libraries (ARD, ZDF, MDR, NDR, WDR, BR, PHOENIX, SR, …) | Freely offered public broadcasts; a private copy for personal use under § 53 UrhG, only for the owner's private Jellyfin server | `direct` |
 | `youtube` | Public video search through yt-dlp's `ytsearch25:` (off by default) | Standard YouTube licence ("YouTube (Standard)"); public search results only | `youtube` |
 | `librivox` | LibriVox: public-domain audiobooks read by volunteers, through its JSON API | LibriVox releases every recording into the public domain; each hit shows "Public Domain (LibriVox)" | torrent, direct |
+| `wikimedia_commons` | Wikimedia Commons: freely licensed video and audio files through the MediaWiki API | Free licences, taken per file from `extmetadata.LicenseShortName` and shown ("Lizenz unbekannt" when the file states none) | `direct` |
 
 LibriVox's API has a documented `id` lookup, so `resolve()` asks for the single record again
 instead of keeping search hits in memory; the Archive BitTorrent built from the record's
@@ -53,6 +54,13 @@ MediathekView publishes no API terms, so its adapter limits itself: one request 
 download address must come from the broadcasters' pages or CDNs named in the spec's
 `allowed_hosts`; any other host is refused with its name in the message and a warning in the log,
 so the list can be extended by a reviewed merge request.
+
+Wikimedia Commons is asked through its MediaWiki API only, with one request per second and
+`burst=1`; search and resolve never run in parallel. The only download host is
+`upload.wikimedia.org` — a file served from anywhere else is skipped in the list and refused when
+a download is prepared (the description pages on `commons.wikimedia.org` are not download
+addresses). Every hit shows the licence from the file's `extmetadata.LicenseShortName` with tags
+and entities stripped, or "Lizenz unbekannt".
 
 ## The page
 

@@ -18,6 +18,7 @@ from typing import Any
 from .adapters import internet_archive as _internet_archive
 from .adapters import librivox as _librivox
 from .adapters import mediathekview as _mediathekview
+from .adapters import wikimedia_commons as _wikimedia_commons
 from .adapters import youtube as _youtube
 from .base import SourceAdapter, SourceSpec
 
@@ -37,12 +38,15 @@ class RegisteredSource:
 
 
 # In registration order, which is also the order on the page. #92 Internet Archive, #93
-# MediathekView, #94 YouTube (off by default), #98 LibriVox; #99 follows.
+# MediathekView, #94 YouTube (off by default), #98 LibriVox, #99 Wikimedia Commons.
 REGISTRY: tuple[RegisteredSource, ...] = (
     RegisteredSource(spec=_internet_archive.SPEC, factory=_internet_archive.InternetArchiveAdapter),
     RegisteredSource(spec=_mediathekview.SPEC, factory=_mediathekview.build),
     RegisteredSource(spec=_youtube.SPEC, factory=_youtube.make_adapter),
     RegisteredSource(spec=_librivox.SPEC, factory=_librivox.build),
+    RegisteredSource(
+        spec=_wikimedia_commons.SPEC, factory=_wikimedia_commons.WikimediaCommonsAdapter
+    ),
 )
 
 

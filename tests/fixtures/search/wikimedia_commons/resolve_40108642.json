@@ -1,0 +1,105 @@
+{
+  "batchcomplete": "",
+  "query": {
+    "pages": {
+      "40108642": {
+        "imageinfo": [
+          {
+            "descriptionshorturl": "https://commons.wikimedia.org/w/index.php?curid=40108642",
+            "descriptionurl": "https://commons.wikimedia.org/wiki/File:Big_Buck_Bunny_4K.webm",
+            "duration": 634.553,
+            "extmetadata": {
+              "Artist": {
+                "source": "commons-desc-page",
+                "value": "Blender Foundation"
+              },
+              "Assessments": {
+                "hidden": "",
+                "source": "commons-categories",
+                "value": "featured"
+              },
+              "Attribution": {
+                "hidden": "",
+                "source": "commons-desc-page",
+                "value": "(c) copyright Blender Foundation | www.bigbuckbunny.org"
+              },
+              "AttributionRequired": {
+                "hidden": "",
+                "source": "commons-desc-page",
+                "value": "true"
+              },
+              "Categories": {
+                "hidden": "",
+                "source": "commons-categories",
+                "value": "WebM videos|Anthropomorphic animals|Featured media|Featured pictures by others nominated by Yann Forget|Featured pictures on Wikipedia, English|Media of the day|Big Buck Bunny multimedia|Videos of 2008 from the Netherlands|Video display resolution 4000 x 2250|Blender movies|Videos of short films from 2008|Featured media of animated videos|Featured media uploaded by Matanya|Vorbis videos|VP8 videos"
+              },
+              "CommonsMetadataExtension": {
+                "hidden": "",
+                "source": "extension",
+                "value": 1.2
+              },
+              "Copyrighted": {
+                "hidden": "",
+                "source": "commons-desc-page",
+                "value": "True"
+              },
+              "Credit": {
+                "source": "commons-desc-page",
+                "value": "<a rel=\"nofollow\" class=\"external text\" href=\"http://bbb3d.renderfarming.net/download.html\">Big Buck Bunny</a>"
+              },
+              "DateTime": {
+                "hidden": "",
+                "source": "mediawiki-metadata",
+                "value": "2015-05-10 18:23:36"
+              },
+              "DateTimeOriginal": {
+                "source": "commons-desc-page",
+                "value": "2008-03"
+              },
+              "ImageDescription": {
+                "source": "commons-desc-page",
+                "value": "<i><a href=\"//commons.wikimedia.org/wiki/Big_Buck_Bunny\" title=\"Big Buck Bunny\">Big Buck Bunny</a></i> short film by the Blender Foundation."
+              },
+              "License": {
+                "hidden": "",
+                "source": "commons-templates",
+                "value": "cc-by-3.0"
+              },
+              "LicenseShortName": {
+                "hidden": "",
+                "source": "commons-desc-page",
+                "value": "CC BY 3.0"
+              },
+              "LicenseUrl": {
+                "source": "commons-desc-page",
+                "value": "https://creativecommons.org/licenses/by/3.0"
+              },
+              "ObjectName": {
+                "source": "mediawiki-metadata",
+                "value": "Big Buck Bunny 4K"
+              },
+              "Restrictions": {
+                "hidden": "",
+                "source": "commons-desc-page",
+                "value": ""
+              },
+              "UsageTerms": {
+                "source": "commons-desc-page",
+                "value": "Creative Commons Attribution 3.0"
+              }
+            },
+            "height": 2250,
+            "mime": "video/webm",
+            "size": 2964839055,
+            "url": "https://upload.wikimedia.org/wikipedia/commons/c/c0/Big_Buck_Bunny_4K.webm?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+            "width": 4000
+          }
+        ],
+        "imagerepository": "local",
+        "ns": 6,
+        "pageid": 40108642,
+        "title": "File:Big Buck Bunny 4K.webm"
+      }
+    }
+  }
+}
