@@ -414,16 +414,14 @@ def the_admin_sets_the_smart_check_numbers(ctx):
     page = ctx.page
     page.goto(BASE + "/settings#experimental")
     expect(page.locator("#smart-settings")).to_be_visible(timeout=15000)
-    assert page.input_value("#sd-mode") == "smart"
-    assert [
-        page.input_value(f"#sd-{name}")
-        for name in (
-            "smart_before_minutes",
-            "smart_after_minutes",
-            "smart_step_minutes",
-            "smart_base_minutes",
-        )
-    ] == ["10", "60", "5", "360"]
+    expect(page.locator("#sd-mode")).to_have_value("smart")
+    for name, value in (
+        ("smart_before_minutes", "10"),
+        ("smart_after_minutes", "60"),
+        ("smart_step_minutes", "5"),
+        ("smart_base_minutes", "360"),
+    ):
+        expect(page.locator(f"#sd-{name}")).to_have_value(value)
     page.fill("#sd-smart_before_minutes", "61")
     page.click("#sd-smart-save")
     expect(page.locator("#sd-smart-result")).to_contain_text("0 to 60")
@@ -434,16 +432,14 @@ def the_admin_sets_the_smart_check_numbers(ctx):
     page.click("#sd-smart-save")
     expect(page.locator("#sd-smart-result")).to_have_text("Smart mode was saved.")
     page.reload()
-    assert page.input_value("#sd-mode") == "smart"
-    assert [
-        page.input_value(f"#sd-{name}")
-        for name in (
-            "smart_before_minutes",
-            "smart_after_minutes",
-            "smart_step_minutes",
-            "smart_base_minutes",
-        )
-    ] == ["10", "90", "10", "240"]
+    expect(page.locator("#sd-mode")).to_have_value("smart")
+    for name, value in (
+        ("smart_before_minutes", "10"),
+        ("smart_after_minutes", "90"),
+        ("smart_step_minutes", "10"),
+        ("smart_base_minutes", "240"),
+    ):
+        expect(page.locator(f"#sd-{name}")).to_have_value(value)
 
 
 LATE_OPTIONS = {

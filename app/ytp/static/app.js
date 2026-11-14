@@ -1454,14 +1454,21 @@
 
   /* The experimental smart mode (#80, #103): the server default mode and its numbers. */
   function renderExperimentalDefaults() {
-    if (!$("smart-settings") || !auth || !auth.isAdmin()) return;
+    var panel = $("smart-settings");
+    if (!panel || !auth || !auth.isAdmin()) return;
+    if (!defaultsData) {
+      // Never show half-loaded values: the admin can only edit what the server sent.
+      panel.hidden = true;
+      return;
+    }
+    panel.hidden = false;
     var mode = $("sd-mode");
     if (!mode) return;
     var keepMode = mode.value;
     mode.textContent = "";
     mode.appendChild(optionEl("smart", t("sched.mode_smart")));
     mode.appendChild(optionEl("fixed", t("sched.mode_fixed")));
-    if (!defaultsData || smartDirty) {
+    if (smartDirty) {
       mode.value = keepMode || "smart";
       return;
     }

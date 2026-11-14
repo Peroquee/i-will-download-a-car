@@ -3452,6 +3452,28 @@ def test_the_admin_saves_the_smart_numbers():
 
 
 @needs_node
+def test_the_smart_panel_stays_hidden_until_the_defaults_arrive():
+    held = page(
+        "/settings",
+        "#experimental",
+        answers={**SETTINGS_ANSWERS, "/api/settings/defaults": {"__hold": True}},
+        steps=[{"read": "#smart-settings"}],
+    )
+    assert held["errors"] == [], held["errors"]
+    assert held["reads"]["#smart-settings"]["hidden"] is True
+
+    loaded = page(
+        "/settings",
+        "#experimental",
+        answers=SETTINGS_ANSWERS,
+        steps=[{"tick": 1}, {"read": "#smart-settings"}, {"read": "#sd-smart_before_minutes"}],
+    )
+    assert loaded["errors"] == [], loaded["errors"]
+    assert loaded["reads"]["#smart-settings"]["hidden"] is False
+    assert loaded["reads"]["#sd-smart_before_minutes"]["value"] == "10"
+
+
+@needs_node
 @pytest.mark.parametrize(
     ("field", "value", "message"),
     [
