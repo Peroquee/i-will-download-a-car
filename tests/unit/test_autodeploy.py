@@ -66,6 +66,7 @@ class World:
         self.pipelines: dict[str, str] = {}  # sha -> status of its push pipeline
         self.other_pipelines: dict[str, str] = {}  # sha -> status of a NEWER scheduled pipeline
         self.pipeline_http = 200
+        self.recreate_fails = False  # `docker compose up -d --force-recreate proxy` fails
         self.healthy_by_sha: dict[str, bool] = {}  # what the stack does when started at that sha
         self.default_healthy = True
         self.up_fails = False
@@ -176,7 +177,12 @@ class World:
         return json.loads((self.stack / "config" / "autodeploy" / "state.json").read_text())
 
     def docker_calls(self, *words: str) -> list[list[str]]:
-        return [c for c in self.commands if c[:1] == ["docker"] and all(w in c for w in words)]
+        """The docker commands that contain all `words`. The proxy recreate is its own thing: unless
+        asked for (`"--force-recreate"`), `docker_calls("up")` means the main `up -d --build`."""
+        calls = [c for c in self.commands if c[:1] == ["docker"] and all(w in c for w in words)]
+        if "--force-recreate" not in words:
+            calls = [c for c in calls if "--force-recreate" not in c]
+        return calls
 
 
 class FakeShell:
@@ -220,6 +226,8 @@ class FakeShell:
                 for s in SERVICES
             ]
             return mod.Result(0, "\n".join(json.dumps(i) for i in items))
+        if argv[1:3] == ["compose", "up"] and "--force-recreate" in argv:
+            return mod.Result(1, "", "proxy: boom") if world.recreate_fails else mod.Result(0)
         if argv[1:3] == ["compose", "up"]:
             world.ups += 1
             if world.up_fails:
@@ -538,6 +546,34 @@ def test_another_run_in_progress_means_busy(world):
 
 
 # --------------------------------------------------------------------------- failure and rollback
+
+
+def test_a_deploy_recreates_the_proxy_after_the_main_up(world):
+    """Caddy's Caddyfile is a bind mount that `up --build` does not notice (#105): without the
+    recreate a merged proxy change is never loaded in production."""
+    world.publish("feature")
+    assert run(world).result == "deployed"
+    commands = world.commands
+    up = next(i for i, c in enumerate(commands) if c[:3] == ["docker", "compose", "up"])
+    assert commands[up] == ["docker", "compose", "up", "-d", "--build"]
+    assert commands[up + 1] == ["docker", "compose", "up", "-d", "--force-recreate", "proxy"]
+    assert len(world.docker_calls("--force-recreate", "proxy")) == 1
+
+
+def test_a_rollback_recreates_the_proxy_too_so_the_old_caddyfile_is_loaded_again(world):
+    bad = world.publish("bad feature")
+    world.healthy_by_sha[bad] = False
+    assert run(world).result == "rolled_back"
+    assert len(world.docker_calls("--force-recreate", "proxy")) == 2
+
+
+def test_a_proxy_that_cannot_be_recreated_is_said_and_the_health_wait_decides(world):
+    """A failed recreate must not halt the app: a dead proxy is caught by the health wait, a proxy
+    that still runs keeps serving (with its old rules, which the journal says)."""
+    world.publish("feature")
+    world.recreate_fails = True
+    assert run(world).result == "deployed"
+    assert any("proxy could not be recreated" in line for line in world.said)
 
 
 def test_an_update_that_never_becomes_healthy_is_rolled_back_in_code(world):

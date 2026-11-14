@@ -34,7 +34,9 @@ The commit that failed earlier is **not tried again** until a newer commit exist
 
 The path of `./update.sh`: backup, `git merge --ff-only`, new defaults of `.env.example` into
 `.env` (nothing you set is touched), the VPN file again if you use a custom `.ovpn`,
-`docker compose up -d --build`, wait until every service is healthy (up to
+`docker compose up -d --build` and `docker compose up -d --force-recreate proxy` (Caddy's `Caddyfile` is a
+bind mount that `up` does not notice; a failed recreate is written to the journal and the health wait
+decides), wait until every service is healthy (up to
 `AUTODEPLOY_HEALTH_WAIT`, 600 s), then the host checks. A failing host check is **reported** (alert
 "host checks report problems") but does not undo a healthy stack. The result is an alert "Updated
 to abc123" and a line on the dashboard.
@@ -157,6 +159,7 @@ rm -f config/app/app.db-wal config/app/app.db-shm    # stale write-ahead files
 chmod 600 config/app/app.db                          # owner = the stack user (PUID:PGID), see host-setup.md
 git reset --hard PREVIOUS                            # the code before the update
 docker compose up -d --build                         # start it again
+docker compose up -d --force-recreate proxy          # and load the old Caddyfile
 python3 scripts/ops/autodeploy.py resume             # updates on again
 ```
 
