@@ -50,7 +50,7 @@
       <a id="nav-search" class="nav-item" href="/search"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><span data-i18n="nav.search"></span></a>
       <a id="nav-dashboard" class="nav-item" href="/dashboard"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span data-i18n="nav.dashboard"></span></a>
       <a id="nav-subs" class="nav-item" href="/#subscriptions"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></svg><span data-i18n="nav.subs"></span></a>
-      <a id="nav-accounts" class="nav-item" href="/accounts" data-admin-only><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.2"/><path d="M5 20c0-3.5 3.1-5.5 7-5.5s7 2 7 5.5"/></svg><span data-i18n="nav.accounts"></span></a>
+      <a id="nav-settings" class="nav-item" href="/settings"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.1 2.1-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21h-3v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1-2.1-2.1.1-.1A1.7 1.7 0 0 0 5 15a1.7 1.7 0 0 0-1.5-1H3v-3h.5A1.7 1.7 0 0 0 5 9.4a1.7 1.7 0 0 0-.3-1.9l-.1-.1 2.1-2.1.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 4.2V4h3v.2a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1 2.1 2.1-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.5 1H21v3h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg><span data-i18n="nav.settings"></span></a>
       <button type="button" id="howto-open" class="nav-item nav-howto" aria-haspopup="dialog"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5v-15Z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></svg><span data-i18n="howto.button"></span></button>
     </nav>
     <div class="sidebar-foot">
@@ -63,7 +63,7 @@
       <div class="page">
       <p id="js-warning" class="js-warning" role="alert">Die Skripte dieser Seite sind nicht geladen oder veraltet. Bitte die Seite neu laden (Strg+F5). / The scripts of this page did not load or are out of date. Please reload the page (Ctrl+F5).</p>
       <div class="page-head" data-auth-only>
-        <button type="button" id="account-open" class="account-chip" aria-haspopup="dialog" data-i18n-label="account.menu" data-auth-only></button>
+        <a id="account-open" class="account-chip" href="/settings#account" data-i18n-label="account.menu" data-auth-only></a>
       </div>
       <h1 id="input-title" class="page-title" data-view="input" data-i18n="nav.input" data-auth-only></h1>
 
@@ -495,122 +495,174 @@
       </div>
     </section>
 
-    <section id="accounts" class="subs" data-view="accounts" data-auth-only data-admin-only aria-labelledby="accounts-title" hidden>
-      <h1 id="accounts-title" class="page-title" data-i18n="accounts.title"></h1>
-      <form id="accounts-form" method="post" action="/reload-needed" autocomplete="off" novalidate>
-        <div class="row">
-          <label class="field" for="accounts-name" data-i18n="accounts.name"></label>
-          <input id="accounts-name" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="64" autocomplete="off">
-        </div>
-        <div class="row">
-          <label class="field" for="accounts-password" data-i18n="accounts.password"></label>
-          <input id="accounts-password" type="password" autocomplete="new-password" maxlength="200">
-        </div>
-        <div class="row">
-          <label class="field" for="accounts-role" data-i18n="accounts.role"></label>
-          <select id="accounts-role">
-            <option value="user" data-i18n="role.user"></option>
-            <option value="admin" data-i18n="role.admin"></option>
-          </select>
-        </div>
-        <div class="actions">
-          <button type="submit" class="primary" id="accounts-add" data-i18n="accounts.add"></button>
-        </div>
-        <p id="accounts-result" class="result" role="status" aria-live="polite"></p>
-      </form>
-      <p id="accounts-load-error" class="error" role="status"></p>
-      <ul id="accounts-list" class="job-list"></ul>
+    <section id="settings" class="subs settings" data-view="settings" data-auth-only aria-labelledby="settings-title" hidden>
+      <h1 id="settings-title" class="page-title" data-i18n="settings.title"></h1>
+      <nav id="settings-tabs" class="dash-tabs settings-tabs" aria-label="Settings sections" data-i18n-label="settings.tabs_label">
+        <a id="settings-tab-account" class="dash-tab" href="/settings#account" data-settings-tab="account" aria-current="page" data-i18n="settings.account"></a>
+        <a id="settings-tab-users" class="dash-tab" href="/settings#users" data-settings-tab="users" data-admin-only data-i18n="settings.users"></a>
+        <a id="settings-tab-subscriptions" class="dash-tab" href="/settings#subscriptions" data-settings-tab="subscriptions" data-admin-only data-i18n="settings.subscriptions"></a>
+        <a id="settings-tab-sources" class="dash-tab" href="/settings#sources" data-settings-tab="sources" data-admin-only data-i18n="settings.sources"></a>
+        <a id="settings-tab-experimental" class="dash-tab" href="/settings#experimental" data-settings-tab="experimental" data-admin-only data-i18n="settings.experimental"></a>
+      </nav>
 
-      <section id="youtube-cookies" class="panel" data-admin-only aria-labelledby="cookies-title">
-        <h2 id="cookies-title" class="subs-group-title" data-i18n="cookies.title"></h2>
-        <p id="cookies-status" class="note" role="status" aria-live="polite"></p>
-        <p class="note" data-i18n="cookies.help"></p>
-        <div class="row">
-          <label class="field" for="cookies-file" data-i18n="cookies.file"></label>
-          <input id="cookies-file" type="file" accept=".txt,text/plain">
-        </div>
-        <div class="actions">
-          <button type="button" class="primary" id="cookies-save" data-i18n="cookies.save"></button>
-          <button type="button" class="ghost" id="cookies-remove" data-i18n="cookies.remove"></button>
-        </div>
-        <p id="cookies-result" class="result" role="status" aria-live="polite"></p>
-      </section>
+      <div id="settings-account" class="settings-view" data-settings-view="account">
+        <section class="panel" aria-labelledby="account-title">
+          <h2 id="account-title" class="subs-group-title" data-i18n="account.title"></h2>
+          <p id="account-who" class="note"></p>
+          <div id="account-resolution-row" class="row">
+            <label class="field" for="account-resolution" data-i18n="account.resolution"></label>
+            <!-- the choices come from GET /api/youtube/options (#75) -->
+            <select id="account-resolution"></select>
+            <p class="note" data-i18n="account.resolution_note"></p>
+          </div>
+          <h3 data-i18n="account.password_title"></h3>
+          <form id="account-form" method="post" action="/reload-needed" autocomplete="off" novalidate>
+            <div class="row">
+              <label class="field" for="account-current" data-i18n="account.current"></label>
+              <input id="account-current" type="password" autocomplete="current-password" maxlength="200">
+            </div>
+            <div class="row">
+              <label class="field" for="account-new" data-i18n="account.new"></label>
+              <input id="account-new" type="password" autocomplete="new-password" maxlength="200">
+            </div>
+            <div class="row">
+              <label class="field" for="account-repeat" data-i18n="account.repeat"></label>
+              <input id="account-repeat" type="password" autocomplete="new-password" maxlength="200">
+            </div>
+            <p id="account-result" class="result" role="status" aria-live="polite"></p>
+            <div class="actions">
+              <button type="submit" class="primary" id="account-change" data-i18n="account.change"></button>
+              <button type="button" class="ghost" id="account-logout" data-i18n="account.logout"></button>
+            </div>
+          </form>
+        </section>
+      </div>
 
-      <section id="server-defaults" class="panel" data-admin-only aria-labelledby="sd-title">
-        <h2 id="sd-title" class="subs-group-title" data-i18n="sd.title"></h2>
-        <p class="note" data-i18n="sd.help"></p>
-        <form id="sd-form" method="post" action="/reload-needed" autocomplete="off" novalidate>
+      <div id="settings-users" class="settings-view" data-settings-view="users" data-admin-only hidden>
+        <section class="panel" aria-labelledby="users-title">
+          <h2 id="users-title" class="subs-group-title" data-i18n="settings.users"></h2>
+          <form id="accounts-form" method="post" action="/reload-needed" autocomplete="off" novalidate>
+            <div class="row">
+              <label class="field" for="accounts-name" data-i18n="accounts.name"></label>
+              <input id="accounts-name" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="64" autocomplete="off">
+            </div>
+            <div class="row">
+              <label class="field" for="accounts-password" data-i18n="accounts.password"></label>
+              <input id="accounts-password" type="password" autocomplete="new-password" maxlength="200">
+            </div>
+            <div class="row">
+              <label class="field" for="accounts-role" data-i18n="accounts.role"></label>
+              <select id="accounts-role">
+                <option value="user" data-i18n="role.user"></option>
+                <option value="admin" data-i18n="role.admin"></option>
+              </select>
+            </div>
+            <div class="actions">
+              <button type="submit" class="primary" id="accounts-add" data-i18n="accounts.add"></button>
+            </div>
+            <p id="accounts-result" class="result" role="status" aria-live="polite"></p>
+          </form>
+          <p id="accounts-load-error" class="error" role="status"></p>
+          <ul id="accounts-list" class="job-list"></ul>
+        </section>
+      </div>
+
+      <div id="settings-subscriptions" class="settings-view" data-settings-view="subscriptions" data-admin-only hidden>
+        <section id="server-defaults" class="panel" data-admin-only aria-labelledby="sd-title">
+          <h2 id="sd-title" class="subs-group-title" data-i18n="sd.title"></h2>
+          <p class="note" data-i18n="sd.help"></p>
+          <form id="sd-form" method="post" action="/reload-needed" autocomplete="off" novalidate>
+            <div class="row">
+              <label class="field" for="sd-resolution" data-i18n="sd.resolution"></label>
+              <select id="sd-resolution"></select>
+            </div>
+            <h3 class="sched-kind" data-i18n="sd.channels"></h3>
+            <div id="sd-channel-schedule"></div>
+            <h3 class="sched-kind" data-i18n="sd.podcasts"></h3>
+            <div id="sd-podcast-schedule"></div>
+            <p id="sd-tz" class="note"></p>
+            <p id="sd-rule" class="note"></p>
+            <div class="actions">
+              <button type="submit" class="primary" id="sd-save" data-i18n="sd.save"></button>
+            </div>
+            <p id="sd-result" class="result" role="status" aria-live="polite"></p>
+          </form>
+        </section>
+      </div>
+
+      <div id="settings-sources" class="settings-view" data-settings-view="sources" data-admin-only hidden>
+        <section class="panel" aria-labelledby="settings-sources-title">
+          <h2 id="settings-sources-title" class="subs-group-title" data-i18n="settings.sources_title"></h2>
+          <p class="note" data-i18n="settings.sources_help"></p>
+          <div id="settings-sources-list" class="settings-sources"></div>
+          <p id="settings-sources-status" class="result" role="status" aria-live="polite"></p>
+          <p id="settings-sources-error" class="error" role="status"></p>
+        </section>
+
+        <section id="youtube-cookies" class="panel" data-admin-only aria-labelledby="cookies-title">
+          <h2 id="cookies-title" class="subs-group-title" data-i18n="cookies.title"></h2>
+          <p id="cookies-status" class="note" role="status" aria-live="polite"></p>
+          <p class="note" data-i18n="cookies.help"></p>
           <div class="row">
-            <label class="field" for="sd-resolution" data-i18n="sd.resolution"></label>
-            <select id="sd-resolution"></select>
+            <label class="field" for="cookies-file" data-i18n="cookies.file"></label>
+            <input id="cookies-file" type="file" accept=".txt,text/plain">
           </div>
-          <h3 class="sched-kind" data-i18n="sd.smart_title"></h3>
-          <p class="note" data-i18n="sd.smart_help"></p>
-          <div class="row">
-            <label class="field" for="sd-smart_before_minutes" data-i18n="sd.smart_before"></label>
-            <input id="sd-smart_before_minutes" type="number" step="1" inputmode="numeric">
-          </div>
-          <div class="row">
-            <label class="field" for="sd-smart_after_minutes" data-i18n="sd.smart_after"></label>
-            <input id="sd-smart_after_minutes" type="number" step="1" inputmode="numeric">
-          </div>
-          <div class="row">
-            <label class="field" for="sd-smart_step_minutes" data-i18n="sd.smart_step"></label>
-            <input id="sd-smart_step_minutes" type="number" step="1" inputmode="numeric">
-          </div>
-          <div class="row">
-            <label class="field" for="sd-smart_base_minutes" data-i18n="sd.smart_base"></label>
-            <input id="sd-smart_base_minutes" type="number" step="1" inputmode="numeric">
-          </div>
-          <h3 class="sched-kind" data-i18n="sd.channels"></h3>
-          <div id="sd-channel-schedule"></div>
-          <h3 class="sched-kind" data-i18n="sd.podcasts"></h3>
-          <div id="sd-podcast-schedule"></div>
-          <p id="sd-tz" class="note"></p>
-          <p id="sd-rule" class="note"></p>
           <div class="actions">
-            <button type="submit" class="primary" id="sd-save" data-i18n="sd.save"></button>
+            <button type="button" class="primary" id="cookies-save" data-i18n="cookies.save"></button>
+            <button type="button" class="ghost" id="cookies-remove" data-i18n="cookies.remove"></button>
           </div>
-          <p id="sd-result" class="result" role="status" aria-live="polite"></p>
-        </form>
-      </section>
+          <p id="cookies-result" class="result" role="status" aria-live="polite"></p>
+        </section>
+      </div>
+
+      <div id="settings-experimental" class="settings-view" data-settings-view="experimental" data-admin-only hidden>
+        <section id="smart-settings" class="panel" data-admin-only aria-labelledby="exp-title">
+          <h2 id="exp-title" class="subs-group-title" data-i18n="settings.experimental_title"></h2>
+          <p class="note" data-i18n="settings.experimental_help"></p>
+          <form id="sd-smart-form" method="post" action="/reload-needed" autocomplete="off" novalidate>
+            <div class="row">
+              <label class="field" for="sd-mode" data-i18n="sd.mode"></label>
+              <select id="sd-mode"></select>
+            </div>
+            <h3 class="sched-kind" data-i18n="sd.smart_title"></h3>
+            <p class="note" data-i18n="sd.smart_help"></p>
+            <div class="row">
+              <label class="field" for="sd-smart_before_minutes" data-i18n="sd.smart_before"></label>
+              <input id="sd-smart_before_minutes" type="number" step="1" inputmode="numeric">
+            </div>
+            <div class="row">
+              <label class="field" for="sd-smart_after_minutes" data-i18n="sd.smart_after"></label>
+              <input id="sd-smart_after_minutes" type="number" step="1" inputmode="numeric">
+            </div>
+            <div class="row">
+              <label class="field" for="sd-smart_step_minutes" data-i18n="sd.smart_step"></label>
+              <input id="sd-smart_step_minutes" type="number" step="1" inputmode="numeric">
+            </div>
+            <div class="row">
+              <label class="field" for="sd-smart_base_minutes" data-i18n="sd.smart_base"></label>
+              <input id="sd-smart_base_minutes" type="number" step="1" inputmode="numeric">
+            </div>
+            <div class="actions">
+              <button type="submit" class="primary" id="sd-smart-save" data-i18n="sd.save"></button>
+            </div>
+            <p id="sd-smart-result" class="result" role="status" aria-live="polite"></p>
+          </form>
+        </section>
+
+        <section class="panel" aria-labelledby="exp-sources-title">
+          <h2 id="exp-sources-title" class="subs-group-title" data-i18n="settings.experimental_sources_title"></h2>
+          <p class="note" data-i18n="settings.experimental_sources_help"></p>
+          <div id="settings-experimental-sources" class="settings-sources"></div>
+          <p id="settings-experimental-status" class="result" role="status" aria-live="polite"></p>
+          <p id="settings-experimental-error" class="error" role="status"></p>
+        </section>
+      </div>
     </section>
       </div>
     </main>
   </div>
 </div>
 
-<dialog id="account" class="howto account" aria-labelledby="account-title">
-  <h2 id="account-title" data-i18n="account.title"></h2>
-  <p id="account-who" class="note"></p>
-  <div id="account-resolution-row" class="row">
-    <label class="field" for="account-resolution" data-i18n="account.resolution"></label>
-    <!-- the choices come from GET /api/youtube/options (#75) -->
-    <select id="account-resolution"></select>
-    <p class="note" data-i18n="account.resolution_note"></p>
-  </div>
-  <h3 data-i18n="account.password_title"></h3>
-  <form id="account-form" method="post" action="/reload-needed" autocomplete="off" novalidate>
-    <div class="row">
-      <label class="field" for="account-current" data-i18n="account.current"></label>
-      <input id="account-current" type="password" autocomplete="current-password" maxlength="200">
-    </div>
-    <div class="row">
-      <label class="field" for="account-new" data-i18n="account.new"></label>
-      <input id="account-new" type="password" autocomplete="new-password" maxlength="200">
-    </div>
-    <div class="row">
-      <label class="field" for="account-repeat" data-i18n="account.repeat"></label>
-      <input id="account-repeat" type="password" autocomplete="new-password" maxlength="200">
-    </div>
-    <p id="account-result" class="result" role="status" aria-live="polite"></p>
-    <div class="actions">
-      <button type="submit" class="primary" id="account-change" data-i18n="account.change"></button>
-      <button type="button" class="ghost" id="account-logout" data-i18n="account.logout"></button>
-      <button type="button" class="ghost" id="account-close" data-i18n="account.close"></button>
-    </div>
-  </form>
-</dialog>
 
 <dialog id="sub-settings" class="howto sub-settings" aria-labelledby="sub-settings-title">
   <div class="howto-head">
@@ -1091,7 +1143,26 @@
     "nav.search": "Suche",
     "nav.dashboard": "Dashboard",
     "nav.subs": "Abonnements",
-    "nav.accounts": "Konten",
+    "nav.settings": "Einstellungen",
+    "settings.title": "Einstellungen",
+    "settings.tabs_label": "Einstellungen-Bereiche",
+    "settings.account": "Konto",
+    "settings.users": "Benutzer",
+    "settings.subscriptions": "Abos & Prüfzeiten",
+    "settings.sources": "Suche & Quellen",
+    "settings.experimental": "Experimentell",
+    "settings.sources_title": "Quellen für die Suche",
+    "settings.sources_help": "Schaltet die übrigen Suchquellen ein oder aus. Sie gelten sofort für jede neue Suche.",
+    "settings.sources_empty": "Keine Quellen verfügbar.",
+    "settings.sources_error": "Die Quellen konnten nicht geladen werden.",
+    "settings.source_on": "An",
+    "settings.source_off": "Aus",
+    "settings.source_saved": "Die Quelle wurde umgeschaltet.",
+    "settings.source_failed": "Die Quelle konnte nicht umgeschaltet werden.",
+    "settings.experimental_title": "Smart-Modus",
+    "settings.experimental_help": "Experimentell und noch lernend: Die App merkt sich, wann ein Abo meist erscheint, und prüft dann häufiger. Bei zu wenig oder unregelmäßigem Verlauf gilt das feste Intervall.",
+    "settings.experimental_sources_title": "YouTube und Pirate Bay in den Suchergebnissen",
+    "settings.experimental_sources_help": "Diese beiden Quellen sind standardmäßig aus. Pirate Bay nur für Inhalte, die legal geladen werden dürfen (freie Software, Gemeinfreiheit, Creative Commons).",
     "search.label": "Suchbegriff",
     "search.placeholder": "Titel eingeben",
     "search.sources": "Quellen",
@@ -1284,8 +1355,8 @@
     "sched.err_minutes": "Gib ganze Minuten von {min} bis {max} ein.",
     "sched.err_time": "Gib eine Uhrzeit ein (hh:mm).",
     "sched.save_failed": "Die Einstellungen konnten nicht gespeichert werden.",
-    "sd.title": "Server-Standards",
-    "sd.help": "Diese Werte gelten für jedes Abonnement ohne eigene Einstellung. Sie wirken sofort.",
+    "sd.title": "Server-Standards für Abos",
+    "sd.help": "Diese Werte gelten für jedes Abo ohne eigene Einstellung. Der Prüfmodus steht unter Experimentell. Sie wirken sofort.",
     "sd.resolution": "Standardauflösung für neue Videos",
     "sd.channels": "YouTube-Kanäle prüfen",
     "sd.podcasts": "Podcasts prüfen",
@@ -1309,7 +1380,8 @@
     "sched.learned_now": "Jetzt wird intensiv geprüft.",
     "sd.mode": "Standard-Prüfmodus (Kanäle und Podcasts)",
     "sd.smart_title": "Smart-Modus",
-    "sd.smart_help": "Intensive Prüfung rund um die gelernte Zeit, sonst selten. Bei zu wenig oder unregelmäßigem Verlauf gelten Intervall und Prüfzeit.",
+    "sd.smart_help": "Experimentell und noch lernend: prüft intensiv rund um die üblichen Zeiten, sonst selten. Bei zu wenig oder unregelmäßigem Verlauf gelten Intervall und Prüfzeit.",
+    "sd.smart_saved": "Der Smart-Modus wurde gespeichert.",
     "sd.smart_before": "Intensive Prüfung beginnt (Minuten vor der Zeit)",
     "sd.smart_after": "Intensive Prüfung endet (Minuten nach der Zeit)",
     "sd.smart_step": "Prüfung alle (Minuten) im intensiven Fenster",
@@ -1724,7 +1796,26 @@
     "nav.search": "Search",
     "nav.dashboard": "Dashboard",
     "nav.subs": "Subscriptions",
-    "nav.accounts": "Accounts",
+    "nav.settings": "Settings",
+    "settings.title": "Settings",
+    "settings.tabs_label": "Settings sections",
+    "settings.account": "Account",
+    "settings.users": "Users",
+    "settings.subscriptions": "Subscriptions & check times",
+    "settings.sources": "Search & sources",
+    "settings.experimental": "Experimental",
+    "settings.sources_title": "Search sources",
+    "settings.sources_help": "Switches the other search sources on or off. They apply at once to every new search.",
+    "settings.sources_empty": "No sources available.",
+    "settings.sources_error": "The sources could not be loaded.",
+    "settings.source_on": "On",
+    "settings.source_off": "Off",
+    "settings.source_saved": "The source was switched.",
+    "settings.source_failed": "The source could not be switched.",
+    "settings.experimental_title": "Smart mode",
+    "settings.experimental_help": "Experimental and still learning: the app learns when a subscription usually appears and checks more often then. With too little or irregular history, the fixed interval applies.",
+    "settings.experimental_sources_title": "YouTube and Pirate Bay in search results",
+    "settings.experimental_sources_help": "These two sources are off by default. Pirate Bay only for content that may legally be downloaded (free software, public domain, Creative Commons).",
     "search.label": "Search text",
     "search.placeholder": "Enter a title",
     "search.sources": "Sources",
@@ -1917,8 +2008,8 @@
     "sched.err_minutes": "Enter whole minutes from {min} to {max}.",
     "sched.err_time": "Enter a time of day (hh:mm).",
     "sched.save_failed": "The settings could not be saved.",
-    "sd.title": "Server defaults",
-    "sd.help": "These values apply to every subscription that has no setting of its own. They take effect at once.",
+    "sd.title": "Server defaults for subscriptions",
+    "sd.help": "These values apply to every subscription that has no setting of its own. The check mode is under Experimental. They take effect at once.",
     "sd.resolution": "Default resolution for new videos",
     "sd.channels": "Check YouTube channels",
     "sd.podcasts": "Check podcasts",
@@ -1942,7 +2033,8 @@
     "sched.learned_now": "Intensive checking is on now.",
     "sd.mode": "Default check mode (channels and podcasts)",
     "sd.smart_title": "Smart mode",
-    "sd.smart_help": "Intensive checking around the learned time, rarely otherwise. With too little or irregular history the interval and check time apply.",
+    "sd.smart_help": "Experimental and still learning: checks intensively around the usual times, rarely otherwise. With too little or irregular history, the interval and check time apply.",
+    "sd.smart_saved": "Smart mode was saved.",
     "sd.smart_before": "Intensive checking starts (minutes before the time)",
     "sd.smart_after": "Intensive checking ends (minutes after the time)",
     "sd.smart_step": "Check every (minutes) inside the window",

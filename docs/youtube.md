@@ -437,7 +437,7 @@ New videos and episodes should be downloaded soon after they appear, without che
 constantly. Most channels publish at regular times, so the app **learns when** and checks often
 around those times and rarely otherwise. It is the default mode (`poll_mode`: `smart`; `fixed`
 keeps the interval and check time of #79) for every subscription, new and existing, channels and
-podcasts. An admin can change the default and the numbers in the *Server defaults* panel
+podcasts. An admin can change the default and the numbers under *Settings > Experimental*
 (`PATCH /api/settings/defaults`), a subscription can choose its own mode in its Settings window.
 
 - **What it keeps:** the publication times of the feed's items (`publish_history`, newest 100 per

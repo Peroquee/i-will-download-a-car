@@ -150,23 +150,6 @@
       $("account-result").className = "result " + (ok ? "ok" : "bad");
     }
 
-    function openAccount() {
-      accountMessage("", true);
-      var dialog = $("account");
-      renderAccountResolution();
-      if (typeof dialog.showModal === "function") {
-        if (!dialog.open) dialog.showModal();
-      } else {
-        dialog.setAttribute("open", "");
-      }
-    }
-
-    function closeAccount() {
-      var dialog = $("account");
-      if (typeof dialog.close === "function") dialog.close();
-      else dialog.removeAttribute("open");
-    }
-
     /* Fill a resolution <select> from the choices the server sends (#75). The empty value means
        the server default. `value` is selected after the options exist. */
     function fillResolution(select, value) {
@@ -520,16 +503,111 @@
       });
     }
 
+    /* ---------------------------------------------------------------- the search source switches (admin, #103) */
+
+    /* The two sources that are off by default live under Experimentell; every other source is
+       under Suche & Quellen. Both use the one PATCH /api/settings/search switch. */
+    var EXPERIMENTAL_SOURCES = ["youtube", "piratebay"];
+    var sourceSwitches = null;    // GET /api/search/sources
+    var sourceSwitchFailed = false;
+    var sourceSwitchBusy = {};    // name -> true while its PATCH runs
+
+    function sourceContainer(experimental) {
+      return $(experimental ? "settings-experimental-sources" : "settings-sources-list");
+    }
+
+    function sourceStatus(experimental) {
+      return $(experimental ? "settings-experimental-status" : "settings-sources-status");
+    }
+
+    function sourceError(experimental) {
+      return $(experimental ? "settings-experimental-error" : "settings-sources-error");
+    }
+
+    function sourceSwitch(source) {
+      var label = el("label", "settings-source");
+      var box = el("input");
+      box.type = "checkbox";
+      box.id = "settings-source-" + source.name;
+      box.checked = source.enabled === true;
+      box.disabled = !!sourceSwitchBusy[source.name];
+      box.addEventListener("change", function () { switchSource(source, box); });
+      label.appendChild(box);
+      label.appendChild(el("span", "settings-source-label", source.label || source.name));
+      label.appendChild(el("span", "settings-source-state",
+        t(source.enabled ? "settings.source_on" : "settings.source_off")));
+      return label;
+    }
+
+    function sourceResult(source, text, ok) {
+      var node = sourceStatus(EXPERIMENTAL_SOURCES.indexOf(source.name) >= 0);
+      if (!node) return;
+      node.textContent = text;
+      node.className = "result " + (ok ? "ok" : "bad");
+    }
+
+    function renderSourceSwitches() {
+      var stable = [];
+      var experimental = [];
+      (sourceSwitches || []).forEach(function (source) {
+        (EXPERIMENTAL_SOURCES.indexOf(source.name) >= 0 ? experimental : stable).push(source);
+      });
+      [[false, stable], [true, experimental]].forEach(function (pair) {
+        var box = sourceContainer(pair[0]);
+        if (!box) return;
+        box.textContent = "";
+        var error = sourceError(pair[0]);
+        if (error) error.textContent = sourceSwitchFailed ? t("settings.sources_error") : "";
+        if (sourceSwitchFailed) return;
+        if (!pair[1].length) {
+          box.appendChild(el("p", "note", t("settings.sources_empty")));
+          return;
+        }
+        pair[1].forEach(function (source) { box.appendChild(sourceSwitch(source)); });
+      });
+    }
+
+    function loadSourceSwitches() {
+      return ctx.getJson("/api/search/sources").then(function (data) {
+        sourceSwitches = Array.isArray(data.sources) ? data.sources : [];
+        sourceSwitchFailed = false;
+      }).catch(function () { sourceSwitchFailed = true; }).then(renderSourceSwitches);
+    }
+
+    function switchSource(source, box) {
+      var wanted = box.checked;
+      sourceSwitchBusy[source.name] = true;
+      box.disabled = true;
+      ctx.request("PATCH", "/api/settings/search", { source: source.name, enabled: wanted })
+        .then(function (reply) {
+          delete sourceSwitchBusy[source.name];
+          if (reply.status === 200 && reply.data && Array.isArray(reply.data.sources)) {
+            sourceSwitches = reply.data.sources;
+            sourceSwitchFailed = false;
+            renderSourceSwitches();
+            if (typeof ctx.refreshSearchSources === "function") ctx.refreshSearchSources();
+            sourceResult(source, t("settings.source_saved"), true);
+          } else {
+            box.checked = source.enabled === true;
+            box.disabled = false;
+            sourceResult(source, t("settings.source_failed"), false);
+          }
+        })
+        .catch(function () {
+          delete sourceSwitchBusy[source.name];
+          box.checked = source.enabled === true;
+          box.disabled = false;
+          sourceResult(source, t("settings.source_failed") + " " + t("result.network"), false);
+        });
+    }
+
     /* ---------------------------------------------------------------- wiring */
 
     function wire() {
       $("login-form").addEventListener("submit", onLogin);
-      $("account-open").addEventListener("click", openAccount);
-      $("account-close").addEventListener("click", closeAccount);
       $("account-form").addEventListener("submit", onChangePassword);
       $("account-resolution").addEventListener("change", onChangeResolution);
       $("account-logout").addEventListener("click", onLogout);
-      $("account").addEventListener("click", function (event) { if (event.target === $("account")) closeAccount(); });
       $("accounts-form").addEventListener("submit", onCreate);
       $("cookies-save").addEventListener("click", onSaveCookies);
       $("cookies-remove").addEventListener("click", onRemoveCookies);
@@ -538,10 +616,10 @@
     /* Called once the page knows who is signed in. */
     function start(view) {
       if (state !== "in") { focusLogin(); return; }
-      if (view === "accounts") {
-        if (!isAdmin()) { root.location.href = "/"; return; }
+      if (view === "settings" && isAdmin()) {
         loadAccounts();
         loadCookies();
+        loadSourceSwitches();
       }
     }
 
@@ -552,6 +630,7 @@
       if (setupNeeded) $("login-setup").textContent = t("login.setup");
       renderAccounts();
       renderCookies();
+      renderSourceSwitches();
     }
 
     return {

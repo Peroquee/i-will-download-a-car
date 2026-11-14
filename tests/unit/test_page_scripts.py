@@ -1082,7 +1082,9 @@ def test_options_arriving_late_keep_the_admin_panels_typed_values():
             {"set": "#sd-smart_step_minutes", "value": "10"},
             {"set": "#sd-smart_base_minutes", "value": "240"},
             {"click": "#sd-save"},
+            {"submit": "#sd-smart-form"},
             {"read": "#sd-result"},
+            {"read": "#sd-smart-result"},
         ],
         answers={
             "/api/accounts": {"accounts": [ACCOUNT]},
@@ -1095,14 +1097,19 @@ def test_options_arriving_late_keep_the_admin_panels_typed_values():
     assert reads["#sd-channel-interval"]["value"] == "120"
     assert reads["#sd-smart_before_minutes"]["value"] == "61", "the typed number was not wiped"
     assert reads["#sd-result"]["text"] == "The server defaults were saved."
-    body = sent_body(out, "PATCH", "/api/settings/defaults")
-    assert body["max_height"] == 480
-    assert body["subscription_poll_minutes"] == 120
+    assert reads["#sd-smart-result"]["text"] == "Smart mode was saved."
+    bodies = [
+        json.loads(item["body"])
+        for item in out["sent"]
+        if item["method"] == "PATCH" and item["url"] == "/api/settings/defaults"
+    ]
+    assert bodies[0]["max_height"] == 480
+    assert bodies[0]["subscription_poll_minutes"] == 120
     assert (
-        body["smart_before_minutes"],
-        body["smart_after_minutes"],
-        body["smart_step_minutes"],
-        body["smart_base_minutes"],
+        bodies[1]["smart_before_minutes"],
+        bodies[1]["smart_after_minutes"],
+        bodies[1]["smart_step_minutes"],
+        bodies[1]["smart_base_minutes"],
     ) == (15, 90, 10, 240)
 
 
@@ -1832,11 +1839,19 @@ def test_the_accounts_page_shows_how_many_youtube_cookies_are_stored():
 
 
 @needs_node
-def test_a_user_is_sent_away_from_the_accounts_page_without_asking_for_it():
-    out = page("/accounts", answers={"/api/auth/me": {"account": USER_ACCOUNT}})
-    assert out["href"] == "/"
+def test_a_user_on_the_old_accounts_link_gets_settings_without_admin_data():
+    out = page(
+        "/accounts",
+        answers={"/api/auth/me": {"account": USER_ACCOUNT}},
+        steps=[{"read": "#settings-account"}, {"read": "#settings-users"}],
+    )
+    assert out["errors"] == [], out["errors"]
+    assert out["reads"]["#settings-account"]["hidden"] is False
+    assert out["reads"]["#settings-users"]["hidden"] is True
+    assert out["href"] == "http://page.test/accounts"
     assert ["GET", "/api/accounts"] not in out["fetched"]
     assert ["GET", "/api/youtube/cookies"] not in out["fetched"]
+    assert ["GET", "/api/search/sources"] not in out["fetched"]
 
 
 @needs_node
@@ -3309,11 +3324,6 @@ def test_the_admin_defaults_panel_shows_the_values_and_saves_them():
     assert reads["#sd-smart_step_minutes"]["value"] == "5"
     assert reads["#sd-smart_base_minutes"]["value"] == "360"
     assert sent_body(out, "PATCH", "/api/settings/defaults") == {
-        "poll_mode": "smart",
-        "smart_before_minutes": 10,
-        "smart_after_minutes": 60,
-        "smart_step_minutes": 5,
-        "smart_base_minutes": 360,
         "max_height": 480,
         "subscription_poll_minutes": 60,
         "subscription_poll_at": None,
@@ -3368,19 +3378,20 @@ def test_the_admin_saves_the_smart_numbers():
             {"set": "#sd-smart_after_minutes", "value": "90"},
             {"set": "#sd-smart_step_minutes", "value": "10"},
             {"set": "#sd-smart_base_minutes", "value": "240"},
-            {"click": "#sd-save"},
-            {"read": "#sd-result"},
+            {"submit": "#sd-smart-form"},
+            {"read": "#sd-smart-result"},
         ],
         answers={"/api/accounts": {"accounts": [ACCOUNT]}},
     )
     body = sent_body(out, "PATCH", "/api/settings/defaults")
+    assert body["poll_mode"] == "smart"
     assert (
         body["smart_before_minutes"],
         body["smart_after_minutes"],
         body["smart_step_minutes"],
         body["smart_base_minutes"],
     ) == (15, 90, 10, 240)
-    assert out["reads"]["#sd-result"]["text"] == "The server defaults were saved."
+    assert out["reads"]["#sd-smart-result"]["text"] == "Smart mode was saved."
 
 
 @needs_node
@@ -3399,12 +3410,12 @@ def test_a_bad_smart_number_is_refused_before_anything_is_sent(field, value, mes
     out = settings_page(
         [
             {"set": "#sd-" + field, "value": value},
-            {"click": "#sd-save"},
-            {"read": "#sd-result"},
+            {"submit": "#sd-smart-form"},
+            {"read": "#sd-smart-result"},
         ],
         answers={"/api/accounts": {"accounts": [ACCOUNT]}},
     )
-    assert message in out["reads"]["#sd-result"]["text"]
+    assert message in out["reads"]["#sd-smart-result"]["text"]
     assert not [call for call in out["fetched"] if call[0] == "PATCH"]
 
 

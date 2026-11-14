@@ -53,7 +53,8 @@ POLICY: dict[tuple[str, str], str] = {
     # the page, its files and the questions a page without a login must be able to ask
     ("GET", "/"): PUBLIC,
     ("GET", "/dashboard"): PUBLIC,
-    ("GET", "/accounts"): PUBLIC,  # the page only; the data behind it is /api/accounts (admin)
+    ("GET", "/settings"): PUBLIC,  # the page only; the data behind it is /api/*
+    ("GET", "/accounts"): PUBLIC,  # old link; its Users tab is backed by /api/accounts (admin)
     ("GET", "/search"): PUBLIC,  # the page only; the search itself is for every account (#95)
     ("GET", "/health"): PUBLIC,
     ("GET", "/api/version"): PUBLIC,

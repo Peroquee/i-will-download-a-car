@@ -23,7 +23,7 @@ def tag_of(element_id: str) -> str:
 
 @pytest.mark.parametrize(
     "element_id",
-    ["vpn", "topnav", "form", "subscriptions", "dashboard", "accounts", "account-open"],
+    ["vpn", "topnav", "form", "subscriptions", "dashboard", "settings", "account-open"],
 )
 def test_what_needs_a_sign_in_is_marked_so(element_id):
     assert "data-auth-only" in tag_of(element_id)
@@ -49,8 +49,11 @@ def test_the_redundant_help_section_is_gone():
     "element_id",
     [
         "alert-strip",
-        "nav-accounts",
-        "accounts",
+        "settings-tab-users",
+        "settings-tab-subscriptions",
+        "settings-tab-sources",
+        "settings-tab-experimental",
+        "settings-users",
         "alerts",
         "dash-storage",
         "dash-deploy",

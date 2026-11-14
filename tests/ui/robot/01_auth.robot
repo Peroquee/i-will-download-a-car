@@ -26,14 +26,13 @@ The Admin Signs In And Sees The Input Page
     Element Should Contain    id:account-open    B
     Element Should Be Visible    id:topnav
 
-The Account Dialog Shows The Signed In User
+The Account Tab Shows The Signed In User
     Open Input Page
     Click Element    id:account-open
-    Wait Until Element Is Visible    id:account
+    Wait Until Element Is Visible    id:settings-account
     Element Should Contain    id:account-who    boss
     Element Should Contain    id:account-who    Administrator
-    Click Button    id:account-close
-    Wait Until Element Is Not Visible    id:account
+    Location Should Contain    /settings#account
 
 Logout Ends The Session
     Open Input Page
@@ -45,7 +44,7 @@ Logout Ends The Session
 Password Change Validation Is Shown
     Open Input Page
     Click Element    id:account-open
-    Wait Until Element Is Visible    id:account
+    Wait Until Element Is Visible    id:account-form
     Input Password    id:account-current    ${ADMIN_PASSWORD}
     Input Password    id:account-new    short
     Input Password    id:account-repeat    short
@@ -56,4 +55,3 @@ Password Change Validation Is Shown
     Input Password    id:account-repeat    a different password
     Click Button    id:account-change
     Wait Until Keyword Succeeds    5s    0.2s    Element Should Contain    id:account-result    two new passwords differ
-    Click Button    id:account-close

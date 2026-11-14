@@ -833,13 +833,32 @@
       return tab;
     }
 
+    /* The settings page's own tabs (#103). A non-admin only ever sees Account, whatever the
+       address says; `/accounts` (the old link) opens Users for an admin. */
+    function currentSettingsTab() {
+      return L.settingsTab(
+        root.location.pathname, root.location.hash, ctx.isAdmin && ctx.isAdmin()
+      );
+    }
+
+    function applySettingsTab() {
+      var tab = currentSettingsTab();
+      document.querySelectorAll("[data-settings-view]").forEach(function (node) {
+        node.hidden = node.dataset.settingsView !== tab;
+      });
+      document.querySelectorAll("[data-settings-tab]").forEach(function (node) {
+        setCurrent(node, node.dataset.settingsTab === tab);
+      });
+      return tab;
+    }
+
     /* The tab of the page you are on. */
     function renderNav() {
       setCurrent($("nav-input"), view === "input");
       setCurrent($("nav-search"), view === "search");
       setCurrent($("nav-dashboard"), view === "dashboard");
       setCurrent($("nav-subs"), view === "subscriptions");
-      setCurrent($("nav-accounts"), view === "accounts");
+      setCurrent($("nav-settings"), view === "settings");
     }
 
     function applyView() {
@@ -847,6 +866,7 @@
         node.hidden = node.dataset.view !== view;
       });
       renderNav();
+      if (view === "settings") applySettingsTab();
     }
 
     function render() {
@@ -876,10 +896,12 @@
         }
         renderNav();
         applyDashTab();
+        applySettingsTab();
         renderAlertLog();
       });
       applyView();
       applyDashTab();
+      applySettingsTab();
       refreshAlerts();
       if (view !== "dashboard") return;
       refreshDashboard();

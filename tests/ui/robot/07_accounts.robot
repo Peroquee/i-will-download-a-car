@@ -2,7 +2,7 @@
 Resource    resources/common.resource
 Suite Setup       Open The App And Sign In As Admin
 Suite Teardown    Close All Browsers
-Test Setup        Open Accounts Page
+Test Setup        Open Settings Users Page
 
 *** Test Cases ***
 The Accounts Page Lists The Admin And The Seeded User
@@ -57,7 +57,11 @@ An Account Can Be Deleted
 A User Sees Fewer Tabs And No Admin Parts
     Log Out
     Sign In As    alice    ${ADMIN_PASSWORD}
-    Element Should Not Be Visible    id:nav-accounts
+    Wait Until Element Is Visible    id:nav-settings
+    Click Element    id:nav-settings
+    Wait Until Element Is Visible    id:settings-account
+    Element Should Not Be Visible    id:settings-tab-users
+    Element Should Not Be Visible    id:settings-tab-experimental
     Open Dashboard Page
     Element Should Not Be Visible    id:dash-tab-alerts
     Click Element    id:dash-tab-vpn
@@ -65,3 +69,32 @@ A User Sees Fewer Tabs And No Admin Parts
     Element Should Not Be Visible    id:dash-storage
     Element Should Not Be Visible    id:dash-vpn-list
     Log Out
+
+
+The Smart Mode Toggle Persists
+    Click Element    id:settings-tab-experimental
+    Wait Until Element Is Visible    id:sd-mode
+    Select From List By Value    id:sd-mode    fixed
+    Click Button    id:sd-smart-save
+    Wait Until Keyword Succeeds    10s    0.5s    Element Should Contain    id:sd-smart-result    Smart mode was saved.
+    Reload Page
+    Wait Until Element Is Visible    id:sd-mode
+    ${value}=    Get Selected List Value    id:sd-mode
+    Should Be Equal    ${value}    fixed
+    Select From List By Value    id:sd-mode    smart
+    Click Button    id:sd-smart-save
+    Wait Until Keyword Succeeds    10s    0.5s    Element Should Contain    id:sd-smart-result    Smart mode was saved.
+
+
+The Experimental Source Switch Persists
+    Click Element    id:settings-tab-experimental
+    Wait Until Element Is Visible    id:settings-source-youtube
+    ${before}=    Run Keyword And Return Status    Checkbox Should Be Selected    id:settings-source-youtube
+    Click Element    id:settings-source-youtube
+    Wait Until Keyword Succeeds    10s    0.5s    Element Should Contain    id:settings-experimental-status    The source was switched.
+    Reload Page
+    Wait Until Element Is Visible    id:settings-source-youtube
+    ${after}=    Run Keyword And Return Status    Checkbox Should Be Selected    id:settings-source-youtube
+    Should Not Be Equal    ${before}    ${after}
+    Click Element    id:settings-source-youtube
+    Wait Until Keyword Succeeds    10s    0.5s    Element Should Contain    id:settings-experimental-status    The source was switched.

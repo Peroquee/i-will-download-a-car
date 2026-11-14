@@ -108,7 +108,7 @@ form { display: grid; gap: 14px; }
 .row { display: block; }
 label.field, legend.field { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; padding: 0; }
 fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
-input[type="text"], input[type="password"], select {
+input[type="text"], input[type="password"], input[type="number"], input[type="time"], select {
   width: 100%;
   padding: 12px 14px;
   border-radius: 10px; /* the same rounding as the buttons (#56) */
@@ -119,7 +119,8 @@ input[type="text"], input[type="password"], select {
   min-height: 44px;
 }
 select option { background: var(--panel); color: var(--ink); }
-input[type="text"]:focus, input[type="password"]:focus, select:focus, button:focus-visible, .segmented input:focus-visible + label {
+input[type="text"]:focus, input[type="password"]:focus, input[type="number"]:focus,
+input[type="time"]:focus, select:focus, button:focus-visible, .segmented input:focus-visible + label {
   outline: none;
   box-shadow: 0 0 0 3px var(--gold-soft);
   border-color: rgba(201, 162, 39, 0.55);
@@ -342,6 +343,13 @@ body.modal-open { overflow: hidden; }
 .dash-tab:hover { color: var(--ink); }
 .dash-tab[aria-current="page"] { color: var(--ink); font-weight: 600; border-bottom-color: var(--gold); }
 .dash-tab:focus-visible { outline: none; box-shadow: inset 0 0 0 3px var(--gold-soft); }
+/* The settings page's tabs (#103): the same row as the dashboard's, scrolls on a phone. */
+.settings-view { min-width: 0; }
+.settings-sources { display: grid; gap: 2px; }
+.settings-source { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; }
+.settings-source input { flex: none; width: 20px; height: 20px; accent-color: var(--gold); }
+.settings-source-label { min-width: 0; overflow-wrap: anywhere; }
+.settings-source-state { margin-left: auto; color: var(--muted); font-size: 13px; }
 /* Three independent states in one calm rail; no cards, no shadows. */
 .dash-status { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin: 0 0 20px; }
 .status-card { display: flex; gap: 12px; align-items: flex-start; min-width: 0; padding: 16px; border-left: 1px solid var(--line); }
@@ -534,6 +542,7 @@ body:not([data-auth="in"]) .page-head { display: none; }
   display: flex;
   align-items: center;
   justify-content: center;
+  text-decoration: none;
 }
 .login { max-width: 26em; margin: 1.5rem auto; }
 .account { max-width: 28em; }

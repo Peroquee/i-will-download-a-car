@@ -157,19 +157,27 @@ changes both with `PATCH /api/accounts/{id}`, and a user with the right sets its
   says so, too many tries say how long to wait. After a good sign-in the page reloads and starts as
   that account. If the session ends while a page is open (`401` on any request) the form comes back
   with a note. Without any account the form is replaced by the set-up message above.
-* **Account button** (top right, shows the name): a dialog with *Change password* (current, new,
-  repeated; other devices are signed out) and *Sign out*.
-* **Users** see *Input*, *Dashboard*, *Subscriptions* and *How to*; the dashboard has no disk, VPN
-  history, update status or alerts for them. **Admins** also get *Accounts* (`/accounts`): create an
-  account, make admin / user, disable, set a password, delete (two clicks), with the last-admin
-  rule explained. A user who opens `/accounts` is sent back to the start page.
-* **Server defaults (#79):** below the cookies the *Accounts* page has a *Server defaults* panel
-  (admins only): the default resolution for new videos and, for YouTube channels and for podcasts
-  separately, the check interval and check time. "Initial setting (.env)" stands for the value
-  from `.env` (`YOUTUBE_MAX_HEIGHT`, `SUBSCRIPTION_POLL_MINUTES`, `PODCAST_POLL_MINUTES`) and is
-  what an install has until an admin saves one. A saved default applies at once, without a
-  restart, to every subscription that has no value of its own. Users can read the values (the
-  Settings window shows what "server default" means) but not change them.
+* **Account button** (top right, shows the name): opens *Settings > Account*, with the own default
+  resolution (when the account may choose), *Change password* (current, new, repeated; other
+  devices are signed out) and *Sign out*.
+* **Settings** (`/settings`, the nav entry "Einstellungen" / "Settings"): the page has five tabs.
+  - **Konto / Account** (every signed-in account): the account settings above.
+  - **Benutzer / Users** (admins): the previous accounts page — create an account, make admin /
+    user, disable, set a password, delete (two clicks), with the last-admin rule explained.
+    The old link `/accounts` opens this tab for an admin; a user gets the Account tab instead.
+  - **Abos & Prüfzeiten / Subscriptions & check times** (admins): the default resolution for new
+    videos and, for YouTube channels and for podcasts separately, the check interval and check
+    time. "Initial setting (.env)" stands for the value from `.env` (`YOUTUBE_MAX_HEIGHT`,
+    `SUBSCRIPTION_POLL_MINUTES`, `PODCAST_POLL_MINUTES`) and is what an install has until an
+    admin saves one. A saved default applies at once, without a restart, to every subscription
+    that has no value of its own. Users can read the values (the subscription Settings window
+    shows what "server default" means) but not change them.
+  - **Suche & Quellen / Search & sources** (admins): the on/off switches of the stable search
+    sources (Internet Archive, MediathekView, LibriVox, Wikimedia Commons) and the YouTube cookies.
+  - **Experimentell / Experimental** (admins): the smart mode for check times (#80) and the
+    switches for YouTube and Pirate Bay in the search results. Clearly labelled as experimental:
+    the smart mode is still learning; Pirate Bay is off by default and only for content that may
+    legally be downloaded.
 * **Subscriptions** show how many others follow the same channel (admins see the names, and a
   *Remove for everyone* button). Subscribing to a channel somebody follows says so.
 
@@ -182,7 +190,7 @@ changes both with `PATCH /api/accounts/{id}`, and a user with the right sets its
 | Jobs, subscriptions, podcasts and dashboard per account (nobody sees or changes another's) | `tests/unit/test_ownership_api.py` |
 | scrypt, the limiter, sessions, followers, first admin, settings | `tests/unit/test_accounts_store.py` |
 | `set_admin.py` | `tests/unit/test_set_admin.py` |
-| The page's scripts (sign-in, set-up message, role-dependent requests, account menu, accounts page) in a fake DOM | `tests/unit/test_page_scripts.py` |
+| The page's scripts (sign-in, set-up message, role-dependent requests, account menu, settings page) in a fake DOM | `tests/unit/test_page_scripts.py` |
 | The installer's admin step and the update path | `tests/unit/test_installer_flow.py` |
 | `check-host.sh --only login` | `tests/unit/test_check_host.py` |
 | A real browser: visitor sees only the form, wrong password, brake, cookie flags, logout kills a copied cookie, admin vs user tabs, creating a user, password change, cross-site POST | `tests/system/test_c43_browser.py` (gated, run on the VM) |

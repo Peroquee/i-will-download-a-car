@@ -73,7 +73,6 @@ Open Input Page
 
 Log Out
     Click Element    id:account-open
-    Wait Until Element Is Visible    id:account
     Wait Until Element Is Visible    id:account-logout
     # The click starts a reload, so the driver may lose the node while the navigation runs.
     Run Keyword And Ignore Error    Click Button    id:account-logout
@@ -132,9 +131,14 @@ Open Subscriptions Page
     Click Element    id:nav-subs
     Wait Until Element Is Visible    id:subscriptions
 
-Open Accounts Page
-    Click Element    id:nav-accounts
-    Wait Until Element Is Visible    id:accounts
+Open Settings Page
+    Click Element    id:nav-settings
+    Wait Until Element Is Visible    id:settings
+
+Open Settings Users Page
+    Open Settings Page
+    Click Element    id:settings-tab-users
+    Wait Until Element Is Visible    id:settings-users
 
 Subscription Rows Decrease
     [Arguments]    ${before}
