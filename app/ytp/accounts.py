@@ -282,6 +282,26 @@ def set_password_hash(
         )
 
 
+def rehash_password(db: Database, account_id: int, password: str, old_hash: str) -> bool:
+    """Store the same password under today's scrypt parameters (a login does this, #112).
+
+    That is not a password change: no session ends (the other devices of the person stay signed
+    in), and the weak-password rules are not applied to a password that already works. The
+    update only happens while the stored hash is still `old_hash`, so a password changed in the
+    meantime is never overwritten. Returns whether the hash was replaced; never raises for a
+    password that cannot be hashed (the login then simply keeps the old hash)."""
+    try:
+        fresh = passwords.hash_password(password)
+    except ValueError:
+        return False
+    with db.transaction() as conn:
+        cursor = conn.execute(
+            "UPDATE accounts SET password_hash = ? WHERE id = ? AND password_hash = ?",
+            (fresh, account_id, old_hash),
+        )
+        return cursor.rowcount == 1
+
+
 def delete(db: Database, account_id: int) -> None:
     """Remove an account. Its follows end (a channel nobody follows any more is removed too);
     jobs it started stay, for the admin."""

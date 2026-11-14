@@ -98,13 +98,21 @@ qBittorrent port (8081) keeps its old login (`PROXY_USER` / `PROXY_PASSWORD_HASH
 ## The brake on guessing
 
 Caddy has none, so the app counts failures: 5 within 15 minutes for one name (not case
-sensitive) lock that name, 30 for one client address lock the address. The lock starts at 30
+sensitive) **from one client address** lock that name for that address, 30 for one client address
+lock the address. The name is counted per address on purpose (#112): somebody else on the LAN who
+fails five times for `admin` is slowed down, the owner signing in from another device is not
+(a lock per name alone would let anyone keep the admin out). One address that tries many names is
+still stopped by the address limit. The lock starts at 30
 seconds and doubles with every further failure, up to 15 minutes; during it even the right
-password answers `429` with `Retry-After`. A success clears the name's count. Counting is in
+password answers `429` with `Retry-After`. A success clears the name's count (for that address). Counting is in
 memory (a restart clears it). The client address is the last entry of `X-Forwarded-For` as Caddy
 sets it, believed only when the connection itself comes from a private address (the proxy on the
 compose network); a header from anywhere else is ignored. Changing your own password also needs
 the current one and is braked the same way.
+
+A login with a hash made with weaker scrypt parameters stores today's parameters quietly (the same
+password; no other session ends, nothing is overwritten if the password changed meanwhile, and a
+password that cannot be hashed anew still signs in).
 
 ## Permissions are default-deny
 

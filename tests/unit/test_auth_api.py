@@ -5,9 +5,10 @@ from __future__ import annotations
 import logging
 
 import pytest
+from starlette.testclient import TestClient
 
 from tests.helpers.accounts_app import ADMIN, PASSWORD, add_account, client_for, db_of, running
-from ytp import accounts
+from ytp import accounts, passwords
 from ytp.auth import COOKIE, LoginLimiter
 
 pytestmark = [pytest.mark.real_auth, pytest.mark.security]
@@ -127,6 +128,53 @@ def test_a_login_that_is_not_json_or_far_too_large_is_refused(app_client):
     browser = client_for(app_client, None)
     assert browser.post("/api/auth/login", content=b"user=boss&password=x").status_code == 422
     assert browser.post("/api/auth/login", json={"username": "x" * 10_000}).status_code == 413
+
+
+# --- a rehash at login is not a password change (#112) ---
+
+
+def test_a_login_that_upgrades_the_hash_keeps_the_other_devices_signed_in(app_client):
+    alice = add_account(app_client, "alice")  # a hash with weaker scrypt parameters than today's
+    other_device = client_for(app_client, alice)
+    assert other_device.get("/api/auth/me").status_code == 200
+    stored_before = accounts.find(db_of(app_client), "alice")[1]
+    assert passwords.needs_rehash(stored_before)
+    phone = client_for(app_client, None)
+    assert login(phone, "alice").status_code == 200
+    stored_after = accounts.find(db_of(app_client), "alice")[1]
+    assert not passwords.needs_rehash(stored_after), "the hash was upgraded"
+    assert passwords.verify_password(PASSWORD, stored_after)
+    assert other_device.get("/api/auth/me").status_code == 200, "the other device was signed out"
+    assert phone.get("/api/auth/me").status_code == 200
+
+
+def test_a_real_password_change_still_ends_the_other_devices(app_client):
+    """The control: the same call path for a real change does end them."""
+    alice = add_account(app_client, "alice")
+    other_device = client_for(app_client, alice)
+    phone = client_for(app_client, None)
+    login(phone, "alice")
+    changed = phone.post("/api/auth/password", json={"current": PASSWORD, "new": NEW_PASSWORD})
+    assert changed.status_code == 200
+    assert other_device.get("/api/auth/me").status_code == 401
+
+
+def test_a_password_that_could_not_be_hashed_anew_does_not_break_the_login(app_client):
+    """An old, short password (a hash made before the length rule) must still sign in."""
+    short = "twelve chars"
+    assert len(short) == 12
+    legacy = passwords.hash_password(short, n=2**10)
+    accounts.create_with_hash(db_of(app_client), "olduser", legacy, "user")
+    with_short = login(client_for(app_client, None), "olduser", short)
+    assert with_short.status_code == 200
+
+
+def test_a_password_changed_meanwhile_is_not_overwritten_by_the_rehash(app_client):
+    alice = add_account(app_client, "alice")
+    old_hash = accounts.find(db_of(app_client), "alice")[1]
+    accounts.set_password(db_of(app_client), alice.id, NEW_PASSWORD)
+    assert accounts.rehash_password(db_of(app_client), alice.id, PASSWORD, old_hash) is False
+    assert passwords.verify_password(NEW_PASSWORD, accounts.find(db_of(app_client), "alice")[1])
 
 
 def test_a_overlong_password_is_a_wrong_password_not_a_crash(app_client):
@@ -537,6 +585,47 @@ def test_a_forwarded_for_header_from_a_stranger_does_not_pick_the_address(app_cl
     # the test client's peer is no private address: the header was ignored, the count is shared
     response = login(client_for(app_client, None), **{"X-Forwarded-For": "10.9.9.9"})
     assert response.status_code == 429
+
+
+def _from(app_client, address, name=ADMIN, password=PASSWORD):
+    """A login of `name` from a browser whose connection comes from `address`."""
+    browser = TestClient(app_client.app, client=(address, 50000))
+    return login(browser, name, password)
+
+
+def test_wrong_tries_from_one_address_do_not_lock_the_name_for_another_address(app_client):
+    """#112: anybody on the LAN could keep the admin locked out by failing five times for the name.
+    The name brake is per (name, address): the stranger is slowed down, the owner is not."""
+    for i in range(5):
+        assert _from(app_client, "10.0.0.66", password=f"wrong password {i}").status_code == 401
+    stranger = _from(app_client, "10.0.0.66")  # even the right password waits for the stranger
+    assert stranger.status_code == 429
+    owner = _from(app_client, "10.0.0.7")
+    assert owner.status_code == 200, owner.text
+
+
+def test_the_stranger_stays_locked_while_the_owner_keeps_signing_in(app_client):
+    for i in range(12):
+        _from(app_client, "10.0.0.66", password=f"wrong password {i}")
+    assert _from(app_client, "10.0.0.66").status_code == 429
+    for _ in range(3):
+        assert _from(app_client, "10.0.0.7").status_code == 200
+
+
+def test_failures_of_one_name_from_two_addresses_are_counted_apart(app_client):
+    for address in ("10.0.0.66", "10.0.0.67"):
+        for i in range(4):
+            _from(app_client, address, password=f"wrong password {i}")
+    assert _from(app_client, "10.0.0.66").status_code == 200, "four from each: neither is locked"
+    assert _from(app_client, "10.0.0.67").status_code == 200
+
+
+def test_the_address_brake_still_stops_one_address_that_tries_many_names(app_client):
+    app_client.app.state.limiter = LoginLimiter(max_address=3)
+    for i in range(3):
+        _from(app_client, "10.0.0.66", f"nobody{i}", "x" * 14)
+    assert _from(app_client, "10.0.0.66").status_code == 429
+    assert _from(app_client, "10.0.0.7").status_code == 200, "another address is not affected"
 
 
 def test_the_lock_ends(app_client):
