@@ -27,7 +27,6 @@ SEARCH_FIXTURE = FIXTURES / "search.json"
 RESOLVE_FIXTURE = FIXTURES / "resolve_40108642.json"
 HOSTILE_FIXTURE = FIXTURES / "hostile.json"
 REAL_ID = "40108642"
-UNKNOWN = "Lizenz unbekannt"
 
 pytestmark = pytest.mark.security
 
@@ -79,7 +78,7 @@ def test_the_spec_states_the_source_and_the_rules():
     assert spec.api_docs == "https://www.mediawiki.org/wiki/API:Main_page"
     assert spec.terms_url == "https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use"
     assert "free" in spec.legal_basis.lower() or "frei" in spec.legal_basis.lower()
-    assert "LicenseShortName" in spec.legal_basis
+    assert "licen" in spec.legal_basis.lower()
     assert spec.kinds == ("direct",)
     assert spec.default_target == "movies"
     assert spec.allowed_hosts == ("upload.wikimedia.org",)
@@ -125,7 +124,7 @@ def test_the_search_url_is_the_documented_api_call():
     assert wc.search_url("Big Buck Bunny") == (
         "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6"
         "&gsrsearch=Big+Buck+Bunny+filetype%3Avideo%7Caudio&gsrlimit=50&gsroffset=0"
-        "&gsrinfo=totalhits&prop=imageinfo&iiprop=url%7Csize%7Cmime%7Cextmetadata&format=json"
+        "&gsrinfo=totalhits&prop=imageinfo&iiprop=url%7Csize%7Cmime&format=json"
     )
 
 
@@ -141,7 +140,7 @@ def test_search_goes_through_the_safe_fetcher_and_encodes_the_query():
     assert query["gsrnamespace"] == ["6"]
     assert query["gsrsearch"] == ["Big Buck Bunny filetype:video|audio"]
     assert query["prop"] == ["imageinfo"]
-    assert query["iiprop"] == ["url|size|mime|extmetadata"]
+    assert query["iiprop"] == ["url|size|mime"]
     assert query["format"] == ["json"]
     assert kwargs["kind"] == "json"
     assert kwargs["user_agent"] == wc.SPEC.user_agent
@@ -200,7 +199,7 @@ EXPECTED = [
 
 
 def expected_result(entry: tuple) -> dict:
-    item_id, title, size, duration, licence, target = entry
+    item_id, title, size, duration, _licence, target = entry
     return {
         "source": "wikimedia_commons",
         "item_id": item_id,
@@ -210,7 +209,6 @@ def expected_result(entry: tuple) -> dict:
         "page_url": "",
         "size_bytes": size,
         "duration_s": duration,
-        "licence": licence,
         "kind": "direct",
         "suggested_target": target,
         "suggested_metadata": {"title": sanitize_name(title, item_id)},
@@ -282,53 +280,6 @@ def test_an_absurd_search_index_never_raises():
     assert len(wc.parse_search({"query": {"pages": {"1": page}}}, 25)) == 1
 
 
-# --- the licence (HTML-ish untrusted metadata) -------------------------------------------------
-
-
-def test_the_licence_is_reduced_to_plain_text():
-    assert (
-        wc._licence(
-            {
-                "extmetadata": {
-                    "LicenseShortName": {
-                        "value": (
-                            '<a href="https://creativecommons.org/licenses/by-sa/4.0/">'
-                            "CC&nbsp;BY-SA&nbsp;4.0</a>"
-                        )
-                    }
-                }
-            }
-        )
-        == "CC BY-SA 4.0"
-    )
-
-
-def test_an_entity_encoded_tag_is_removed_too():
-    value = "&lt;b&gt;Public domain&lt;/b&gt;"
-    assert wc._licence({"extmetadata": {"LicenseShortName": {"value": value}}}) == "Public domain"
-
-
-@pytest.mark.parametrize(
-    "imageinfo",
-    [
-        {},
-        {"extmetadata": None},
-        {"extmetadata": {"LicenseShortName": None}},
-        {"extmetadata": {"LicenseShortName": {"value": ""}}},
-        {"extmetadata": {"LicenseShortName": {"value": "<b></b>"}}},
-        {"extmetadata": {"LicenseShortName": {"value": 42}}},
-        {"extmetadata": {"LicenseShortName": {"value": "x" * 5000}}},
-    ],
-)
-def test_a_missing_or_unusable_licence_says_so(imageinfo):
-    assert wc._licence(imageinfo) == UNKNOWN
-
-
-def test_every_recorded_hit_shows_its_licence():
-    for result in wc.parse_search(fixture("search.json"), 25):
-        assert result.licence == "CC BY 3.0"
-
-
 # --- hostile input -----------------------------------------------------------------------------
 
 
@@ -349,17 +300,14 @@ def test_the_hostile_fixture_keeps_only_usable_hits():
     markup, no_licence, derived, absurd = results
     assert markup.title.startswith('File:<b onclick="alert(1)">Markup</b>')
     assert "<script>" in markup.title, "the display title is untouched; the page escapes it"
-    assert markup.licence == "CC BY-SA 4.0"  # tags and entities stripped
     assert markup.page_url == ""  # commons.wikimedia.org is not on the allowed list
     assert markup.suggested_metadata == {"title": sanitize_name(markup.title, markup.item_id)}
 
-    assert no_licence.licence == UNKNOWN
     assert no_licence.suggested_target == "music"  # an audio file
     assert no_licence.size_bytes == 42  # the API sent a string
     assert no_licence.duration_s == 95
 
     assert derived.title == "File:No page id.oga"
-    assert derived.licence == "Public domain"
     assert derived.suggested_target == "music"
 
     assert absurd.size_bytes is None  # 10**30 is not a usable size
@@ -459,7 +407,7 @@ def test_resolving_a_page_looks_it_up_through_the_api():
     query = parse_qs(parts.query)
     assert query["pageids"] == [REAL_ID]
     assert query["prop"] == ["imageinfo"]
-    assert query["iiprop"] == ["url|size|mime|extmetadata"]
+    assert query["iiprop"] == ["url|size|mime"]
     assert kwargs["user_agent"] == wc.SPEC.user_agent
 
 

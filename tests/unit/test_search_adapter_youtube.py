@@ -134,7 +134,6 @@ def test_search_keeps_only_valid_video_ids_and_builds_the_hit():
     assert all(result.source == "youtube" for result in results)
     assert all(result.kind == "youtube" for result in results)
     assert all(result.suggested_target == "video" for result in results)
-    assert all(result.licence == "YouTube (Standard)" for result in results)
     assert all(
         result.page_url == f"https://www.youtube.com/watch?v={result.item_id}" for result in results
     )

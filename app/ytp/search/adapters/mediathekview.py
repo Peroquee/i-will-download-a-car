@@ -6,9 +6,7 @@ through MediathekViewWeb. This adapter asks that API only; it never reads the si
 
 **Legal basis (accepted by the owner).** The hits are freely offered programmes of the public
 broadcasters. A private copy for personal use is allowed under § 53 UrhG, and the file goes only
-to the owner's private Jellyfin server. `SPEC.legal_basis` carries that note; the API says nothing
-per item, so every hit carries `LICENCE_NOTE` as its short legal-basis text (the page no longer
-shows a licence, #102; the note stays in the API answer).
+to the owner's private Jellyfin server. `SPEC.legal_basis` carries that note.
 
 **Paging (#102).** `search(query, limit, deadline, offset)` asks the API for `limit` (at most
 `PAGE_SIZE`, 50) hits from `offset`, newest first. `result.queryInfo.totalResults` says how many
@@ -120,9 +118,6 @@ _EXTENSIONS = frozenset(
         "wav",
     }
 )
-# What every hit shows instead of a per-item licence: the API has none, but the owner accepted
-# this legal basis for the source (see the module description).
-LICENCE_NOTE = "Frei angebotene öffentlich-rechtliche Sendung; Privatkopie nach § 53 UrhG"
 
 SPEC = SourceSpec(
     name="mediathekview",
@@ -195,7 +190,6 @@ class _Item:
             page_url=self.page_url,
             size_bytes=self.size_bytes,
             duration_s=self.duration_s,
-            licence=LICENCE_NOTE,
             kind="direct",
             suggested_target="series" if series else "movies",
             suggested_metadata=metadata,

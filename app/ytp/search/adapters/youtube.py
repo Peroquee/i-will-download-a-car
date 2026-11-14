@@ -227,7 +227,6 @@ class YoutubeSearch:
                     # Rebuilt from the id: the extractor's own URL is never trusted.
                     page_url=f"https://www.youtube.com/watch?v={video_id}",
                     duration_s=duration_s,
-                    licence="YouTube (Standard)",
                     kind="youtube",
                     suggested_target="video",
                     suggested_metadata=metadata,

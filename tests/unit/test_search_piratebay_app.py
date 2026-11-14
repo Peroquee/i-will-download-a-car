@@ -165,7 +165,6 @@ def test_a_search_through_the_api_answers_the_hits_as_torrents(world):
     ]  # fmt: skip
     assert {hit["source"] for hit in hits} == {"piratebay"}
     assert {hit["kind"] for hit in hits} == {"torrent"}
-    assert {hit["licence"] for hit in hits} == {""}
     assert hits[0]["suggested_metadata"] == SUGGESTED
     assert [urlsplit(url).path for url in fetcher.calls] == ["/q.php"]
 

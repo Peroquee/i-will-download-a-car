@@ -52,8 +52,8 @@ navigation) and needs the same login as everything else.
    tooltip), size, duration and date in small type, a link when the source has a page on one of
    its allowed hosts (opens in a new tab), and *Herunterladen*. On a computer the row is at most
    about 30 % taller than its checkbox; on a phone or any touch screen the checkbox and the button
-   are real 44 px targets and the small line goes under the title. The page shows no licence: the
-   app is private and every user knows the downloads are private copies (#102).
+   are real 44 px targets and the small line goes under the title. No hit carries a licence
+   (#121): the app is private and every user knows the downloads are private copies (#102).
    **More hits (#102):** a source's first page has 50 hits. Its section ends with *Weitere Treffer laden*
    (the next 50), *Alle laden* (page after page, with progress and a *Abbrechen* button; the server
    paces the pages by the source's rate limit). At most 500 hits
@@ -100,12 +100,12 @@ table lists every merged adapter.
 
 | Name | What | Legal basis | Download kind |
 |---|---|---|---|
-| `internet_archive` | Internet Archive (`archive.org`): films and audio from its JSON API | The uploader's licence in `metadata.licenseurl`/`rights` is returned in the hit's `licence` field (the page does not show it) | torrent, direct |
+| `internet_archive` | Internet Archive (`archive.org`): films and audio from its JSON API | The licence the uploader states in the item metadata; the hit does not carry it (#121) | torrent, direct |
 | `mediathekview` | MediathekViewWeb: programmes the public broadcasters offer in their media libraries (ARD, ZDF, MDR, NDR, WDR, BR, PHOENIX, SR, …) | Freely offered public broadcasts; a private copy for personal use under § 53 UrhG, only for the owner's private Jellyfin server | `direct` |
-| `youtube` | Public video search through yt-dlp's `ytsearchN:`, at most 100 hits (off by default) | Standard YouTube licence ("YouTube (Standard)"); public search results only | `youtube` |
-| `librivox` | LibriVox: public-domain audiobooks read by volunteers, through its JSON API | LibriVox releases every recording into the public domain; each hit shows "Public Domain (LibriVox)" | torrent, direct |
-| `wikimedia_commons` | Wikimedia Commons: freely licensed video and audio files through the MediaWiki API | Free licences, taken per file from `extmetadata.LicenseShortName` and returned in `licence` (empty when the file states none) | `direct` |
-| `piratebay` | The Pirate Bay, through the JSON API its own front end uses (`apibay.org`); **testing only, off by default** | **None stated.** Every hit has an empty `licence`. Only content that may legally be downloaded (free software, public domain, Creative Commons) may be fetched — see the warning below | `torrent` (magnet) |
+| `youtube` | Public video search through yt-dlp's `ytsearchN:`, at most 100 hits (off by default) | Standard YouTube licence; public search results only | `youtube` |
+| `librivox` | LibriVox: public-domain audiobooks read by volunteers, through its JSON API | LibriVox releases every recording into the public domain; the hit carries no licence (#121) | torrent, direct |
+| `wikimedia_commons` | Wikimedia Commons: freely licensed video and audio files through the MediaWiki API | Free licences, one per file; the app does not read or carry them (#121) | `direct` |
+| `piratebay` | The Pirate Bay, through the JSON API its own front end uses (`apibay.org`); **testing only, off by default** | **None stated.** Only content that may legally be downloaded (free software, public domain, Creative Commons) may be fetched — see the warning below | `torrent` (magnet) |
 
 LibriVox's API has a documented `id` lookup, so `resolve()` asks for the single record again
 instead of keeping search hits in memory; the Archive BitTorrent built from the record's
@@ -122,8 +122,7 @@ Wikimedia Commons is asked through its MediaWiki API only, with one request per 
 `burst=1`; search and resolve never run in parallel. The only download host is
 `upload.wikimedia.org` — a file served from anywhere else is skipped in the list and refused when
 a download is prepared (the description pages on `commons.wikimedia.org` are not download
-addresses). Every hit carries the licence from the file's `extmetadata.LicenseShortName` with tags
-and entities stripped, or an empty one.
+addresses). The adapter asks for `extmetadata` neither in search nor in resolve (#121).
 
 ### The Pirate Bay (testing only)
 
@@ -284,6 +283,5 @@ Every merge request that adds or changes a source answers each point, in the des
 - [ ] No credentials, no bypassing of access controls (no login, no cookie tricks, no paywall).
 - [ ] The adapter pages through the source's own API (`offset` of a whole page) and says in
       `SearchList.more` whether a next page exists (and `SearchList.total` how many hits the query
-      has, only when the answer says so: no extra request to count); the licence the source states is returned in
-      `licence` (the page does not show it).
+      has, only when the answer says so: no extra request to count).
 - [ ] There is a test with a hostile fixture (markup in a title, a download on a wrong host).

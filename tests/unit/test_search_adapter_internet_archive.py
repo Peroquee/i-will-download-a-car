@@ -56,10 +56,6 @@ def adapter_for(fetcher: FixtureFetcher) -> ia.InternetArchiveAdapter:
     return ia.InternetArchiveAdapter(AdapterContext(settings=None, fetcher=fetcher))
 
 
-def payload() -> dict:
-    return json.loads(SEARCH_FIXTURE.read_text(encoding="utf-8"))
-
-
 # --- the spec (the reviewer's paperwork) -------------------------------------------------------
 
 
@@ -349,7 +345,7 @@ EXPECTED = [
 
 
 def expected_result(entry: tuple) -> dict:
-    identifier, title, size, licence, kind, target, author, year = entry
+    identifier, title, size, _licence, kind, target, author, year = entry
     # The display title may contain a slash; the metadata form gets a Name (the download
     # endpoint validates it), so the suggested prefill is sanitized.
     metadata = {"title": sanitize_name(title, identifier)}
@@ -364,7 +360,6 @@ def expected_result(entry: tuple) -> dict:
         "page_url": f"https://archive.org/details/{identifier}",
         "size_bytes": size,
         "duration_s": None,
-        "licence": licence,
         "kind": kind,
         "suggested_target": target,
         "suggested_metadata": metadata,
@@ -403,27 +398,6 @@ def test_the_limit_is_honoured():
     assert adapter_for(FixtureFetcher(SEARCH_FIXTURE)).search("x", 0, deadline()) == []
 
 
-def test_an_entry_without_a_licence_says_so_and_a_cc_entry_shows_the_url():
-    results = ia.parse_search(payload(), 25)
-    by_id = {result.item_id: result for result in results}
-    assert by_id["big_buck_bunny_720p_1mb-1754806537059"].licence == UNKNOWN
-    assert by_id["stream-archiver-test"].licence == UNKNOWN
-    assert (
-        by_id["watchonline43-bunny-preparation-test-excerpt-69258a6b7709"].licence
-        == "https://creativecommons.org/licenses/by/3.0/"
-    )
-    assert (
-        by_id["dreaming-the-reality-1991-moon-lee-yukari-oshima-final-uncut-dub-and-sub"].licence
-        == "https://creativecommons.org/publicdomain/mark/1.0/"
-    )
-
-
-def test_the_search_requests_the_rights_field_and_a_licence_url_must_be_a_licence_page():
-    assert "rights" in ia.SEARCH_FIELDS
-    assert ia._licence({"licenseurl": "https://creativecommons.org/about/"}) == UNKNOWN
-    assert ia._licence({"licenseurl": "https://example.org/?q=public-domain"}) == UNKNOWN
-
-
 def test_a_year_outside_the_metadata_range_is_not_suggested():
     for date in ("1500-01-01", "2099-01-01"):
         result = ia._result(
@@ -435,18 +409,6 @@ def test_a_year_outside_the_metadata_range_is_not_suggested():
 
 def test_a_search_doc_with_a_dotdot_identifier_is_skipped():
     assert ia._result({"identifier": "..", "title": "T", "mediatype": "movies"}) is None
-
-
-def test_a_licence_may_also_come_from_free_text_rights():
-    doc = {
-        "identifier": "rights_item",
-        "title": "A public domain film",
-        "mediatype": "movies",
-        "rights": "Public Domain",
-    }
-    assert ia._licence(doc) == "Public Domain"
-    assert ia._licence({**doc, "rights": "All rights reserved"}) == UNKNOWN
-    assert ia._licence({**doc, "licenseurl": "https://example.org/some-licence"}) == UNKNOWN
 
 
 def test_markup_in_a_title_is_kept_as_text_and_not_treated_as_a_host():

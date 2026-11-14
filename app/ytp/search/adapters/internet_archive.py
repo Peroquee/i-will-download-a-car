@@ -1,10 +1,7 @@
 """Internet Archive as a search source (issue #92, overview #86).
 
-The Archive hosts items whose uploaders state a licence (usually a Creative Commons or public
-domain address in `metadata.licenseurl`, occasionally free text in `metadata.rights`). That
-licence is shown with every hit; an item whose entry does not carry a CC or public-domain
-statement is still shown, marked "Lizenz unbekannt". Only the Archive's JSON API is used, never
-its HTML pages:
+The Archive hosts films and audio that its uploaders made available, usually under a Creative
+Commons or public-domain licence. Only the Archive's JSON API is used, never its HTML pages:
 
 * search: `GET https://archive.org/advancedsearch.php` (mediatype movies or audio);
 * resolve: `GET https://archive.org/metadata/<identifier>`.
@@ -31,7 +28,7 @@ from __future__ import annotations
 import re
 from datetime import UTC, datetime
 from typing import Any
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.parse import quote, urlencode
 
 from ... import __version__
 from ...metadata import MIN_YEAR, sanitize_name
@@ -52,21 +49,17 @@ HOMEPAGE = "https://archive.org"
 API_DOCS = "https://archive.org/developers/"
 TERMS_URL = "https://archive.org/about/terms.php"
 USER_AGENT = f"youtube-premium/{__version__} (+https://github.com/Peroquee/i-will-download-a-car)"
-UNKNOWN_LICENCE = "Lizenz unbekannt"
 
 SEARCH_URL = "https://archive.org/advancedsearch.php"
 METADATA_URL = "https://archive.org/metadata/"
 DOWNLOAD_URL = "https://archive.org/download/"
 DETAILS_URL = "https://archive.org/details/"
 
-# The API's fields (issue #92). `fl[]` restricts the answer, so `rights` must be requested
-# explicitly; otherwise an item whose only licence statement is `rights` looks unlicensed.
+# The API's fields (issue #92). `fl[]` restricts the answer to these.
 SEARCH_FIELDS = (
     "identifier",
     "title",
     "mediatype",
-    "licenseurl",
-    "rights",
     "item_size",
     "downloads",
     "creator",
@@ -77,7 +70,6 @@ MAX_IDENTIFIER = 100
 MAX_TITLE = 500
 MAX_METADATA_NAME = 500
 MAX_CREATOR = 200
-MAX_LICENCE = 2000
 YEAR_RE = re.compile(r"(?<!\d)(\d{4})(?!\d)")
 
 # The identifier rule from #92; the same one is applied while resolving and while searching.
@@ -112,8 +104,7 @@ SPEC = SourceSpec(
     api_docs=API_DOCS,
     legal_basis=(
         "The Internet Archive hosts these items with the licence their uploader states in the "
-        "item metadata (licenseurl or rights). The adapter shows that licence with every hit; "
-        "no login, paywall or access control is bypassed."
+        "item metadata; no login, paywall or access control is bypassed."
     ),
     terms_url=TERMS_URL,
     rate_limit_per_second=1.0,
@@ -205,49 +196,6 @@ def _year(date: str) -> int | None:
     return year if MIN_YEAR <= year <= latest else None
 
 
-def _is_cc_or_public_domain(url: str) -> bool:
-    """Is this address a Creative Commons or public-domain statement we may call a licence?"""
-    try:
-        host = (urlsplit(url).hostname or "").lower()
-    except ValueError:
-        return False
-    if host == "creativecommons.org" or host.endswith(".creativecommons.org"):
-        path = urlsplit(url).path.lower()
-        return path.startswith("/licenses/") or path.startswith("/publicdomain/")
-    labels = host.split(".")
-    return "publicdomain" in labels or "public-domain" in labels
-
-
-def _licence_from_url(value: object) -> str:
-    url = _first_text(value, MAX_LICENCE)
-    if not url:
-        return ""
-    if not (url.startswith("https://") or url.startswith("http://")):
-        return ""
-    return url if _is_cc_or_public_domain(url) else ""
-
-
-def _licence_from_rights(value: object) -> str:
-    rights = _first_text(value, MAX_LICENCE)
-    if not rights:
-        return ""
-    lower = rights.lower()
-    markers = ("creative commons", "cc0", "cc by", "cc-by", "public domain", "publicdomain")
-    return rights if any(marker in lower for marker in markers) else ""
-
-
-def _licence(doc: dict[str, Any]) -> str:
-    """The licence shown for a hit: a CC/PD address or text, else "Lizenz unbekannt".
-
-    A `licenseurl` that is present but not a CC/public-domain statement is not turned into a
-    licence by a friendly `rights` text: the entry's own licence address wins and is unknown.
-    """
-    url = _first_text(doc.get("licenseurl"), MAX_LICENCE)
-    if url:
-        return _licence_from_url(url) or UNKNOWN_LICENCE
-    return _licence_from_rights(doc.get("rights")) or UNKNOWN_LICENCE
-
-
 def _audio_target(title: str, creator: str, identifier: str) -> str:
     """music or audiobooks: the search answer has no collection field, so title words decide."""
     words = f"{title} {creator} {identifier}".lower()
@@ -299,7 +247,6 @@ def _result(doc: object) -> SearchResult | None:
         page_url=f"{DETAILS_URL}{identifier}",
         size_bytes=_positive_int(doc.get("item_size")),
         duration_s=None,  # not in the advancedsearch fields
-        licence=_licence(doc),
         kind=kind,
         suggested_target=target,
         suggested_metadata=metadata,

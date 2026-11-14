@@ -134,7 +134,6 @@ class SearchResult:
     page_url: str = ""  # the item's page at the source; shown as a link only if its host is allowed
     size_bytes: int | None = None
     duration_s: int | None = None
-    licence: str = ""  # kept in the API, no longer shown (the app is private, #102)
     kind: str = "direct"
     suggested_target: str = "movies"
     suggested_metadata: Mapping[str, Any] = field(default_factory=dict)
@@ -162,7 +161,6 @@ class SearchResult:
             "page_url": self.page_url,
             "size_bytes": self.size_bytes,
             "duration_s": self.duration_s,
-            "licence": self.licence,
             "kind": self.kind,
             "suggested_target": self.suggested_target,
             "suggested_metadata": dict(self.suggested_metadata),
