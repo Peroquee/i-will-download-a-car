@@ -135,7 +135,6 @@ def mediathek_adapter() -> FakeMediathek:
                 item_id,
                 title=title,
                 page_url="",
-                licence="Frei angebotene Sendung",
                 kind="direct",
                 suggested_target="series",
                 suggested_metadata={"title": "Die Serie"},

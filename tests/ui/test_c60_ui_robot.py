@@ -126,7 +126,6 @@ def search_service(app) -> SearchService:
                 title="<img src=x onerror=alert(1)>",
                 page_url="https://archive.example/item/hostile1",
                 size_bytes=1234,
-                licence="",
                 kind="torrent",
                 seeders=0,
                 suggested_target="movies",
@@ -143,7 +142,6 @@ def search_service(app) -> SearchService:
                 title="Big Buck Bunny",
                 page_url="https://archive.example/item/magnet1",
                 size_bytes=1234,
-                licence="CC BY 3.0",
                 kind="torrent",
                 seeders=42,
                 suggested_target="movies",
@@ -160,7 +158,6 @@ def search_service(app) -> SearchService:
                 title="Blender Open Movie",
                 page_url="https://evil.example/item/video1",
                 duration_s=635,
-                licence="CC BY 4.0",
                 kind="youtube",
                 suggested_target="video",
                 suggested_metadata={

@@ -1,12 +1,11 @@
 """Wikimedia Commons as a search source (issue #99, overview #86).
 
-Wikimedia Commons hosts freely licensed media. The licence of a file is part of its metadata
-(`extmetadata.LicenseShortName`) and is shown with every hit; a file that states none is shown as
-"Lizenz unbekannt". Only the MediaWiki API is used, never the HTML pages:
+Wikimedia Commons hosts freely licensed media. Only the MediaWiki API is used, never the HTML
+pages:
 
 * search: `GET https://commons.wikimedia.org/w/api.php` with `action=query`,
   `generator=search`, `gsrnamespace=6`, `gsrsearch=<q> filetype:video|audio`,
-  `prop=imageinfo`, `iiprop=url|size|mime|extmetadata` and `format=json`;
+  `prop=imageinfo`, `iiprop=url|size|mime` and `format=json`;
 * resolve: the same API with `pageids=<id>` (or `titles=<title>` for a hit whose answer had no
   page id) and the same `prop`/`iiprop`.
 
@@ -23,17 +22,14 @@ servers. The `SourceSpec` sets one request per second (`burst=1`), enforced by t
 service's token bucket for search and resolve alike; the service's ten-minute cache covers
 repeats. Requests are sequential: one `SafeFetcher` call per adapter call, no parallel fan-out.
 
-**Untrusted answers.** Page ids, titles, sizes, mime types, URLs and the HTML-ish licence text are
-all data from the internet. Missing or malformed `imageinfo`/`extmetadata`, non-media mime types,
-oversized or non-UTF-8 values and foreign hosts never raise an unexpected exception: a broken hit
-is skipped, and the licence is reduced to plain text (tags and entities stripped) before it is
-shown.
+**Untrusted answers.** Page ids, titles, sizes, mime types and URLs are all data from the
+internet. Missing or malformed `imageinfo`, non-media mime types, oversized or non-UTF-8 values
+and foreign hosts never raise an unexpected exception: a broken hit is skipped.
 """
 
 from __future__ import annotations
 
 import hashlib
-import html
 import logging
 import math
 import re
@@ -74,10 +70,8 @@ USER_AGENT = f"youtube-premium/{__version__} (+{REPO_URL})"
 API_URL = "https://commons.wikimedia.org/w/api.php"
 DESCRIPTION_URL = "https://commons.wikimedia.org/wiki/"
 DOWNLOAD_HOST = "upload.wikimedia.org"
-UNKNOWN_LICENCE = "Lizenz unbekannt"
 
 MAX_TITLE = 500
-MAX_LICENCE = 200
 MAX_MIME = 100
 MAX_PAGE_ID = 10**15
 SEARCH_LIMIT = 50  # `gsrlimit`: one page, the most an ordinary client may ask (#102)
@@ -92,8 +86,7 @@ SPEC = SourceSpec(
     homepage=HOMEPAGE,
     api_docs=API_DOCS,
     legal_basis=(
-        "Wikimedia Commons hosts only freely licensed or public-domain media. The file's licence "
-        "is taken from extmetadata.LicenseShortName and shown with every hit; no login, paywall "
+        "Wikimedia Commons hosts only freely licensed or public-domain media; no login, paywall "
         "or access control is bypassed."
     ),
     terms_url=TERMS_URL,
@@ -147,7 +140,6 @@ MIME_EXTENSIONS = {
 # A numeric MediaWiki page id, or the stable key for a hit without one (`file-` + 32 hex).
 PAGE_ID = re.compile(r"[1-9][0-9]{0,19}")
 TITLE_KEY = re.compile(r"file-[0-9a-f]{32}")
-_TAG = re.compile(r"<[^>]*>")
 
 
 @dataclass(frozen=True)
@@ -215,7 +207,7 @@ def search_url(query: str, limit: int = SEARCH_LIMIT, offset: int = 0) -> str:
         ("gsroffset", str(max(0, int(offset)))),
         ("gsrinfo", "totalhits"),  # `query.searchinfo.totalhits`, in the same request (#104)
         ("prop", "imageinfo"),
-        ("iiprop", "url|size|mime|extmetadata"),
+        ("iiprop", "url|size|mime"),
         ("format", "json"),
     ]
     return f"{API_URL}?{urlencode(params)}"
@@ -225,7 +217,7 @@ def _lookup_params(**key: str) -> str:
     params = [
         ("action", "query"),
         ("prop", "imageinfo"),
-        ("iiprop", "url|size|mime|extmetadata"),
+        ("iiprop", "url|size|mime"),
         *key.items(),
         ("format", "json"),
     ]
@@ -264,23 +256,6 @@ def _text(value: object, limit: int) -> str:
     """A usable single-line text: whitespace collapsed, or "" — never raises."""
     text = _raw_text(value, limit)
     return " ".join(text.split()) if text else ""
-
-
-def _plain_text(value: object, limit: int) -> str:
-    """HTML-ish metadata reduced to text: tags and entities removed, never markup.
-
-    `extmetadata.LicenseShortName.value` is untrusted HTML (usually a link). The page escapes
-    what it shows, and stripping the tags here means the licence itself is plain text. Decoding
-    entities and stripping once more also removes a tag that was written as `&lt;b&gt;`.
-    """
-    text = _raw_text(value, max(limit * 10, 1000))
-    if not text:
-        return ""
-    text = _TAG.sub(" ", text)
-    text = html.unescape(text)
-    text = _TAG.sub(" ", text)
-    cleaned = "".join(" " if ord(char) < 32 or 0x7F <= ord(char) <= 0x9F else char for char in text)
-    return " ".join(cleaned.split())[:limit].strip()
 
 
 def _positive_int(value: object) -> int | None:
@@ -364,21 +339,6 @@ def _extension(mime: str, url: str) -> str:
     if extension in (VIDEO_EXT | AUDIO_EXT):
         return extension
     return MIME_EXTENSIONS.get(mime.lower(), "")
-
-
-def _raw_licence(imageinfo: Mapping[str, Any]) -> str:
-    """`extmetadata.LicenseShortName.value` as plain text, or "" when absent/malformed."""
-    extmetadata = imageinfo.get("extmetadata")
-    if not isinstance(extmetadata, Mapping):
-        return ""
-    entry = extmetadata.get("LicenseShortName")
-    value = entry.get("value") if isinstance(entry, Mapping) else entry
-    return _plain_text(value, MAX_LICENCE) if isinstance(value, str) else ""
-
-
-def _licence(imageinfo: Mapping[str, Any]) -> str:
-    """The licence shown for a hit, or "Lizenz unbekannt" when the file states none."""
-    return _raw_licence(imageinfo) or UNKNOWN_LICENCE
 
 
 def _imageinfo(page: Mapping[str, Any]) -> Mapping[str, Any] | None:
@@ -477,7 +437,6 @@ def _hit(page: object, key: object = None) -> _Hit | None:
             page_url=_page_url(title),
             size_bytes=_positive_int(imageinfo.get("size")),
             duration_s=_duration(imageinfo.get("duration")),
-            licence=_licence(imageinfo),
             kind="direct",
             suggested_target="movies" if kind == "video" else "music",
             suggested_metadata=metadata,

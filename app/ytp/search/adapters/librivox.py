@@ -1,8 +1,8 @@
 """LibriVox as a search source (issue #98, overview #86).
 
 LibriVox publishes audiobooks that volunteers read from texts in the public domain. Every
-recording is itself released into the public domain; that is the legal basis in `SPEC` and the
-`LICENCE` every hit shows. The adapter asks only the project's JSON API, never its HTML pages:
+recording is itself released into the public domain; that is the legal basis in `SPEC`. The
+adapter asks only the project's JSON API, never its HTML pages:
 
 * search: `GET https://librivox.org/api/feed/audiobooks` with `title`, `format=json`,
   `extended=1` and a `limit` of at most 50 (the API's default; #98);
@@ -76,9 +76,6 @@ ID = re.compile(r"[0-9]{1,20}")
 # An Archive.org identifier as the metadata API documents it; used to build a download address.
 IA_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 AUDIO_EXT = frozenset({"mp3", "m4a", "m4b", "ogg", "oga", "opus", "flac", "wav", "aac"})
-
-# What every hit shows: LibriVox's own statement about its recordings.
-LICENCE = "Public Domain (LibriVox)"
 
 SPEC = SourceSpec(
     name=NAME,
@@ -289,7 +286,6 @@ def _result(book: object) -> SearchResult | None:
         page_url=_page_url(book.get("url_librivox")),
         size_bytes=None,  # the API states no size
         duration_s=_positive_int(book.get("totaltimesecs"), MAX_SECONDS),
-        licence=LICENCE,
         kind="torrent",  # the Archive BitTorrent is the preferred download for every hit
         suggested_target="audiobooks",
         suggested_metadata=metadata,

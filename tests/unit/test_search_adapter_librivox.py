@@ -140,7 +140,6 @@ EXPECTED = [
         "page_url": "https://librivox.org/the-adventures-of-sherlock-holmes/",
         "size_bytes": None,
         "duration_s": 37079,
-        "licence": lv.LICENCE,
         "kind": "torrent",
         "suggested_target": "audiobooks",
         "suggested_metadata": {
@@ -156,7 +155,6 @@ EXPECTED = [
         "page_url": "",
         "size_bytes": None,
         "duration_s": None,
-        "licence": lv.LICENCE,
         "kind": "torrent",
         "suggested_target": "audiobooks",
         "suggested_metadata": {
@@ -202,11 +200,10 @@ def test_the_request_limit_is_capped_at_fifty_and_zero_asks_nobody():
     assert never.calls == []
 
 
-def test_every_hit_is_an_audiobook_with_the_public_domain_statement():
+def test_every_hit_is_an_audiobook():
     results = adapter_for(FixtureFetcher(SEARCH_FIXTURE)).search("Adventures", 25, deadline())
     assert results
     for result in results:
-        assert result.licence == lv.LICENCE
         assert result.kind == "torrent"
         assert result.suggested_target == "audiobooks"
         assert set(result.suggested_metadata) == {"author", "title"}

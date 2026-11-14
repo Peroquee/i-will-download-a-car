@@ -3,9 +3,9 @@
 !!! LEGAL WARNING !!!
 Only download content from The Pirate Bay that you are legally allowed to download: Linux and
 other free-software images, public-domain films and recordings, Creative-Commons works and the
-like. The Pirate Bay states no licence for anything; every hit is therefore shown with
-`licence=""` and must be checked by hand before it is downloaded (the page shows no licence at
-all since #102, so the only warning on the page is this source's label). BitTorrent
+like. The Pirate Bay states no licence for anything; every hit must be checked by hand before
+it is downloaded (no hit carries a licence since #121, so the only warning on the page is this
+source's label). BitTorrent
 always uploads while it downloads, so fetching a copyrighted work means distributing it; in
 Germany that regularly leads to expensive cease-and-desist letters (Abmahnungen), even when the VPN
 killswitch fails for only a moment. This source is OFF by default; an admin switches it on.
@@ -130,8 +130,8 @@ SPEC = SourceSpec(
     legal_basis=(
         "WARNING: The Pirate Bay states no licence. Only content that may legally be downloaded "
         "(free software, public domain, Creative Commons) may be fetched through this source; "
-        "BitTorrent also uploads, so a copyrighted work would be distributed. Every hit has an "
-        "empty licence and must be checked by hand. For testing; off by default."
+        "BitTorrent also uploads, so a copyrighted work would be distributed. Every hit must be "
+        "checked by hand. For testing; off by default."
     ),
     terms_url=TERMS_URL,
     rate_limit_per_second=1.0,
@@ -318,7 +318,6 @@ def _result(entry: object) -> SearchResult | None:
         page_url=page_url(torrent_id),
         size_bytes=_positive_int(entry.get("size")),
         duration_s=None,
-        licence="",  # TPB states none
         kind="torrent",
         suggested_target=target,
         suggested_metadata=metadata,

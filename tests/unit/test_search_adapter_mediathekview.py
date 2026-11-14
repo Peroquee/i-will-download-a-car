@@ -16,7 +16,6 @@ from ytp.safefetch import Fetched, FetchError
 from ytp.search import REGISTRY, AdapterContext, find
 from ytp.search.adapters.mediathekview import (
     API_URL,
-    LICENCE_NOTE,
     SPEC,
     MediathekViewAdapter,
     _download_url,
@@ -168,8 +167,6 @@ def test_search_maps_the_recorded_hits():
     assert first.page_url == ""
     assert first.size_bytes == 30408704
     assert first.duration_s == 91
-    assert first.licence == LICENCE_NOTE
-    assert "§ 53 UrhG" in first.licence
     assert first.kind == "direct"
     # topic "Politik" differs from the title: an episode of a series, no invented episode number.
     assert first.suggested_target == "series"

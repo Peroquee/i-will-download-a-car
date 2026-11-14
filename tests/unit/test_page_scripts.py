@@ -553,7 +553,6 @@ def hit(source, number, **extra):
         "kind": "direct",
         "suggested_target": "movies",
         "suggested_metadata": {"title": f"{source} hit {number}", "year": 2020},
-        "licence": "CC BY 4.0",
         **extra,
     }
 

@@ -110,7 +110,7 @@ def test_the_real_app_starts_with_its_registered_sources(client):
 
 
 def test_a_search_answers_results_and_warnings_in_the_documented_shape(client):
-    one = FakeAdapter(spec_for("one"), [result("one", "a", "Big Buck Bunny", licence="CC BY 3.0")])
+    one = FakeAdapter(spec_for("one"), [result("one", "a", "Big Buck Bunny")])
     two = FakeAdapter(spec_for("two"), error=SourceError("Two is down"))
     install(client, one, two)
     answer = client.post("/api/search", json={"query": "big buck bunny"})
@@ -126,7 +126,6 @@ def test_a_search_answers_results_and_warnings_in_the_documented_shape(client):
             "page_url": "https://one.example/details/a",
             "size_bytes": None,
             "duration_s": None,
-            "licence": "CC BY 3.0",
             "kind": "direct",
             "suggested_target": "movies",
             "suggested_metadata": {},

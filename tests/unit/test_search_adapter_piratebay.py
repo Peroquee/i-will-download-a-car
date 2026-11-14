@@ -110,7 +110,6 @@ def test_search_maps_the_answer_to_results():
     first = hits[0]
     assert first.title == "Big.Buck.Bunny.BDRip.XviD-MEDiC"
     assert first.kind == "torrent"
-    assert first.licence == ""  # TPB states none
     assert first.size_bytes == 183567938
     assert first.published == 1264712003
     assert first.seeders == 0  # a dead torrent is reported as 0, not hidden (#108)
