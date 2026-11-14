@@ -308,6 +308,14 @@ class DirectWorker(QueueWorker):
         ):
             self._fail(job, "the download address is not one this source may use")
             return
+
+        def redirect_allowed(redirect_host: str) -> bool:
+            """The same registry rule on every redirect hop (review of #91)."""
+            try:
+                return self._host_allowed(meta.source, redirect_host)
+            except UnknownSource:
+                return False
+
         if looks_like_playlist(meta.url, "", b""):
             self._fail(job, "the result is a stream playlist, not a file")
             return
@@ -349,6 +357,7 @@ class DirectWorker(QueueWorker):
                     deadline_seconds=DEADLINE_SECONDS,
                     progress=self._progress(job),
                     require_https=True,  # a redirect must not downgrade the download (#91 review)
+                    allow_host=redirect_allowed,  # ... and must stay on the source's hosts
                 )
             except FetchError as error:
                 self._fail(job, error.message)

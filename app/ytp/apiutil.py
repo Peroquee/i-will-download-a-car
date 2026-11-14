@@ -72,24 +72,25 @@ TORRENT_URL_PREFIX = "torrent-url:"  # jobs.source of a torrent that came as a .
 MAX_TORRENT_FILE_BYTES = 2 * 1024 * 1024
 
 
-async def fetch_torrent_file(fetcher, url: str) -> bytes:
+async def fetch_torrent_file(fetcher, url: str, *, allow_host=None) -> bytes:
     """A .torrent file through the SafeFetcher (public addresses only, through the VPN proxy,
-    2 MiB at most, redirects re-checked), checked to be a well-formed torrent. Raises FetchError
-    or ValueError with a readable message. The caller has checked the address against the
-    source's allowed hosts."""
+    2 MiB at most, every redirect re-checked), checked to be a well-formed torrent. Raises
+    FetchError or ValueError with a readable message. `allow_host` is the source's host rule
+    and is applied to every hop; the caller has already checked the initial address."""
     fetched = await asyncio.to_thread(
         fetcher.fetch_bytes,
         url,
         kind="torrent",
         max_bytes=MAX_TORRENT_FILE_BYTES,
         require_https=True,  # the gate allows https only; a redirect must not downgrade (#90)
+        allow_host=allow_host,  # ... and must not leave the source's hosts either
     )
     inspect_torrent(fetched.body)
     return fetched.body
 
 
 async def hand_torrent_file_to_qbittorrent(
-    db: Database, qbit: QbitClient, fetcher, job: Job, url: str, category: str
+    db: Database, qbit: QbitClient, fetcher, job: Job, url: str, category: str, *, allow_host=None
 ) -> JSONResponse | None:
     """Fetch a .torrent file again and give it to qBittorrent for a retried job (#90).
 
@@ -98,7 +99,7 @@ async def hand_torrent_file_to_qbittorrent(
     the job is then `failed` with the reason.
     """
     try:
-        data = await fetch_torrent_file(fetcher, url)
+        data = await fetch_torrent_file(fetcher, url, allow_host=allow_host)
         if inspect_torrent(data).infohash != job.external_id.lower():
             raise ValueError("the source gave a torrent with another infohash than it announced")
     except (FetchError, ValueError) as exc:

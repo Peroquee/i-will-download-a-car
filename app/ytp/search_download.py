@@ -228,13 +228,15 @@ async def download(body: DownloadRequest, request: Request) -> JSONResponse:
 
     # 3. The handoff, per kind.
     if plan.kind == "torrent":
-        return await _torrent(request, body, plan)
+        return await _torrent(request, body, plan, spec)
     if plan.kind == "youtube":
         return await _youtube(request, body, plan, account)
     return await _direct(request, body, plan, item_id)
 
 
-async def _torrent(request: Request, body: DownloadRequest, plan: DownloadPlan) -> JSONResponse:
+async def _torrent(
+    request: Request, body: DownloadRequest, plan: DownloadPlan, spec: SourceSpec
+) -> JSONResponse:
     state = request.app.state
     if body.target not in TORRENT_TARGETS:
         return problem(422, "a torrent goes into movies, series, audiobooks or music")
@@ -271,7 +273,7 @@ async def _torrent(request: Request, body: DownloadRequest, plan: DownloadPlan) 
     if state.fetcher is None:
         return problem(503, "the fetcher is not available; see /health")
     try:
-        data = await fetch_torrent_file(state.fetcher, url)
+        data = await fetch_torrent_file(state.fetcher, url, allow_host=spec.allows_host)
         info = inspect_torrent(data)
     except (FetchError, ValueError) as exc:
         reason = getattr(exc, "message", None) or str(exc)

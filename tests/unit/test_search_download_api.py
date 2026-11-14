@@ -36,7 +36,9 @@ class FakeFetcher:
         self.files: dict[str, bytes | FetchError] = {TORRENT_URL: TORRENT_FILE.read_bytes()}
         self.calls: list[tuple[str, str, int]] = []
 
-    def fetch_bytes(self, url, *, kind, max_bytes, deadline_seconds=None, require_https=False):
+    def fetch_bytes(
+        self, url, *, kind, max_bytes, deadline_seconds=None, require_https=False, allow_host=None
+    ):
         self.calls.append((kind, url, max_bytes))
         answer = self.files.get(url)
         if answer is None:
