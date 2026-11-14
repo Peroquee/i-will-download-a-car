@@ -95,7 +95,7 @@ class NoDownload:
 
 
 VIDEO_URL = "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
-MAGNET = "magnet:?xt=urn:btih:" + "a" * 40 + "&dn=Big%20Buck%20Bunny"
+MAGNET = "magnet:?xt=urn:btih:" + "e" * 40 + "&dn=Big%20Buck%20Bunny"
 
 
 def search_service(app):

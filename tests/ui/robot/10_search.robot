@@ -45,9 +45,9 @@ A Hit On A Disallowed Host Has No Link
     ${allowed}=    The Row Of A Hit    Big Buck Bunny
     Element Should Be Visible    ${allowed}//a[contains(@class,'search-hit-link')]
 
-# The selected hits go together through the existing download route. This test runs before the
-# single-hit downloads below so that the magnet and the YouTube hit are still new jobs (a second
-# magnet with the same infohash would correctly be a duplicate instead).
+# The selected hits go together through the existing download route. The search's magnet uses its
+# own infohash, distinct from the magnet form's job and the seeded magnets, so the bulk test starts
+# from a clean state; the single-hit magnet test below then correctly sees that job as a duplicate.
 The Selected Hits Are Downloaded Together
     Search For Bunny
     Click Button    id:search-select-all
