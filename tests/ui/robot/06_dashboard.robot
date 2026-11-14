@@ -111,7 +111,35 @@ The Vpn Tab Shows The State And History
     Element Should Not Be Visible    id:dash-deploy
 
 
+The Dashboard Entry Opens The Overview And The Jobs Tab Lists Downloads
+    [Documentation]    From the input page the Dashboard entry opens /dashboard on the overview: its group is
+    ...    the current one and open, the internet state is filled in; the Jobs tab sets #jobs and lists
+    ...    downloads.
+    [Tags]    c43
+    Go To    ${BASE_URL}/
+    Wait Until Element Is Visible    id:form
+    Click Element    id:nav-dashboard
+    Wait Until Element Is Visible    id:dashboard
+    ${url}=    Get Location
+    Should Match Regexp    ${url}    /dashboard$
+    ${cls}=    Get Element Attribute    id:nav-dashboard    class
+    Should Contain    ${cls}    nav-group-current
+    Element Attribute Value Should Be    id:nav-dashboard-toggle    aria-expanded    true
+    Element Attribute Value Should Be    id:dash-tab-overview    aria-current    page
+    Wait Until Keyword Succeeds    15s    0.5s    The Element Has Text    id:status-internet-state
+    Click Element    id:dash-tab-jobs
+    Wait Until Element Is Visible    id:dash-jobs-view
+    ${url}=    Get Location
+    Should Match Regexp    ${url}    /dashboard\#jobs$
+    Wait Until Keyword Succeeds    15s    0.5s    Element Should Be Visible
+    ...    css:#dash-recent-list li, #dash-active-list li
+
 *** Keywords ***
+The Element Has Text
+    [Arguments]    ${locator}
+    ${text}=    Get Text    ${locator}
+    Should Not Be Empty    ${text}    msg=${locator} is empty.
+
 Finished Rows Equal
     [Arguments]    ${expected}
     ${rows}=    Get Element Count    xpath=//*[@id='dash-recent-list']/li
