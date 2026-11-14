@@ -49,6 +49,11 @@ variables:
   PYTHON_IMAGE: python:3.12-slim-bookworm
   DOCKER_CLI_IMAGE: docker:29-cli
   GITLEAKS_IMAGE: zricethezav/gitleaks:v8.28.0
+  # The browser of the UI tests: Chrome and its driver in a Selenium container that the runner
+  # starts next to the job (a GitLab service: no docker.sock, no privileged dind). Pinned to the exact
+  # version and its digest; to update, change both and run the pipeline (docs/testing.md).
+  SELENIUM_IMAGE: >-
+    selenium/standalone-chrome:157.0-20261101@sha256:e84d0ebd89836a4310060ae550d8103ba847c81f5a3f985319067d671248c628
   PIP_CACHE_DIR: $CI_PROJECT_DIR/.cache/pip
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
   PYTEST_COMMON: -ra --timeout=600 --junitxml=reports/junit-$CI_JOB_NAME_SLUG.xml
@@ -205,14 +210,27 @@ test:ui:
   extends: [.python, .reports]
   needs: [test:unit]
   timeout: 30m
-  # A real UI without a Docker daemon: Chromium and its driver run in this job, the app runs in
-  # the pytest process (tests/ui/test_c60_ui_robot.py) with stand-ins for YouTube/downloads.
+  # A real UI without a Docker daemon: the browser is the pinned Selenium service above, the app
+  # runs in the pytest process (tests/ui/test_c60_ui_robot.py) with stand-ins for YouTube and
+  # downloads. The app listens on all addresses and the browser reaches it under the job
+  # container's own address. These are the Robot suites in tests/ui/robot/ (the former c43 browser
+  # checks included, #106).
+  services:
+    - name: $SELENIUM_IMAGE
+      alias: selenium
+  variables:
+    # The checks that need a second session of their own use a plain HTTP client, so two browsers
+    # are the most one case needs; keep the node's memory small.
+    SE_NODE_MAX_SESSIONS: "2"
+    SE_NODE_OVERRIDE_MAX_SESSIONS: "true"
+    YTP_UI_BIND: "0.0.0.0"
+    YTP_UI_SELENIUM_URL: http://selenium:4444
   before_script:
-    - apt-get update -qq
-    - apt-get install -y -qq --no-install-recommends chromium chromium-driver fonts-liberation >/dev/null
     - *venv-test
     - pip install -q -r requirements-app.txt -r requirements-ui.txt
   script:
+    - export YTP_UI_HOST="$(hostname -i | awk '{print $1}')"
+    - echo "the browser reaches the app at $YTP_UI_HOST"
     - YTP_UI_TESTS=1 pytest tests/ui $PYTEST_COMMON
 
 test:integration:

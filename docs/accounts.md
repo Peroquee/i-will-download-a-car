@@ -193,7 +193,8 @@ changes both with `PATCH /api/accounts/{id}`, and a user with the right sets its
 | The page's scripts (sign-in, set-up message, role-dependent requests, account menu, settings page) in a fake DOM | `tests/unit/test_page_scripts.py` |
 | The installer's admin step and the update path | `tests/unit/test_installer_flow.py` |
 | `check-host.sh --only login` | `tests/unit/test_check_host.py` |
-| A real browser: visitor sees only the form, wrong password, brake, cookie flags, logout kills a copied cookie, admin vs user tabs, creating a user, password change, cross-site POST | `tests/system/test_c43_browser.py` (gated, run on the VM) |
+| A real browser: visitor sees only the form, wrong password, brake, cookie flags, logout kills a copied cookie, admin vs user tabs, password change, cross-site POST | `tests/ui/robot/11_auth_security.robot` (CI, `test:ui`, #106) |
+| A real browser: the admin creates a user on the settings page | `tests/system/test_c43_browser.py` (gated, run on the VM; moves to Robot in #106) |
 
 Tests that are not about the login run as a built-in test admin (`auth.TEST_ACCOUNT`, set only by
 `tests/conftest.py`; a test checks that nothing in `app/` sets it). Tests of the real login carry

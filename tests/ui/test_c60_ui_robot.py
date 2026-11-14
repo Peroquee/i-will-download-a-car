@@ -4,8 +4,10 @@
 
 The app runs in this process on a free localhost port
 (with stand-ins for YouTube and downloads, and a fake qBittorrent for the magnet form), and
-Robot drives Debian Chromium through chromedriver. The `test:ui` job installs both; locally
-they must be on PATH.
+Robot drives Chrome. In the `test:ui` job that is a pinned `selenium/standalone-chrome` service
+(`YTP_UI_SELENIUM_URL`): the app then listens on all addresses (`YTP_UI_BIND=0.0.0.0`) and the
+browser reaches it under the job container's address (`YTP_UI_HOST`). Locally Chromium and
+chromedriver must be on PATH and the app stays on 127.0.0.1.
 
 Reports: `reports/robot/output.xml`, `log.html`, `report.html`, `junit.xml` (CI artifacts).
 """
@@ -15,6 +17,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -234,15 +237,19 @@ class StubFeedFetcher:
 
 
 def start_server(app):
+    """The app in a thread. `YTP_UI_BIND` and `YTP_UI_HOST` are for a browser in another
+    container (CI): listen on all addresses, and name the address that browser can reach."""
     port = free_port()
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    bind = os.environ.get("YTP_UI_BIND", "127.0.0.1")
+    host = os.environ.get("YTP_UI_HOST", "127.0.0.1")
+    server = uvicorn.Server(uvicorn.Config(app, host=bind, port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     deadline = time.monotonic() + 30
     while not server.started and time.monotonic() < deadline:
         time.sleep(0.1)
     assert server.started, "the app did not start"
-    return server, thread, f"http://127.0.0.1:{port}"
+    return server, thread, f"http://{host}:{port}"
 
 
 @pytest.fixture(scope="module")
@@ -401,6 +408,8 @@ def _browser_tools() -> tuple[str, str]:
             "robotframework is not installed; install requirements-ui.txt "
             "or run this through the test:ui job"
         )
+    if os.environ.get("YTP_UI_SELENIUM_URL"):
+        return "", ""  # the browser runs in the Selenium service, there is nothing to find here
     chrome = (
         shutil.which("chromium")
         or shutil.which("chromium-browser")
@@ -437,6 +446,10 @@ def run_robot(base_url, suites, output_dir, junit):
         f"CHROME_BINARY:{chrome}",
         "--variable",
         f"CHROMEDRIVER:{driver}",
+        "--variable",
+        f"SELENIUM_URL:{os.environ.get('YTP_UI_SELENIUM_URL', '')}",
+        # e.g. YTP_UI_ROBOT_ARGS="--suite '11 Auth Security'" to run one suite while developing
+        *shlex.split(os.environ.get("YTP_UI_ROBOT_ARGS", "")),
         str(suites),
     ]
     result = subprocess.run(command, capture_output=True, text=True, timeout=1200, check=False)
