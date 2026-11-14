@@ -18,6 +18,7 @@ from fastapi import FastAPI, Response, status
 
 from . import __version__, accounts, api, auth, auth_api, jobs, youtube_cookies
 from .auth import AuthMiddleware, LoginLimiter
+from .bodylimit import BodyLimitMiddleware
 from .channel_videos import ChannelLister
 from .channels import ChannelResolver
 from .clients.jellyfin import JellyfinClient, LibraryRefresher
@@ -394,6 +395,10 @@ def create_app(
         database=lambda: app.state.db,
         test_account=lambda: app.state.test_account,
     )
+    # Inside the security middleware (its headers are on a 413 too, and a cross-site POST is
+    # refused before anything is read), outside the login check (an unauthenticated body is
+    # limited as well).
+    app.add_middleware(BodyLimitMiddleware)
     app.add_middleware(SecurityMiddleware)
 
     @app.get("/health")

@@ -8,7 +8,9 @@ reachable directly. **Caddy** is the only way in from the LAN. Before it passes 
 2. **Login, depending on the port.**
    - The **app port** (`PROXY_PORT`) has no proxy login since #44: the app has its own accounts,
      sessions and permissions and answers `401` itself ([accounts.md](accounts.md)). Caddy only
-     keeps the LAN check there.
+     keeps the LAN check there, and a limit on the size of a request body (`request_body { max_size 2MB }`,
+     answer `413`; the app has the same limit in `ytp/bodylimit.py`, #111): without it one POST to the
+     public login could make the app buffer as much memory as the sender liked.
    - The **qBittorrent port** (`PROXY_QBT_PORT`) keeps HTTP basic auth (`PROXY_USER` /
      `PROXY_PASSWORD_HASH`): `401` unless user and password match. That is the admin's door;
      qBittorrent has its own login behind it.

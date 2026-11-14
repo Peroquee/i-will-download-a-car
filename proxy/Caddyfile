@@ -46,6 +46,11 @@
 	}
 	route {
 		import lan_only
+		# No request body over 2 MB reaches the app (its biggest real one is the 1 MiB cookies file);
+		# the app has the same limit (ytp/bodylimit.py).
+		request_body {
+			max_size 2MB
+		}
 		# Nothing of the proxy's own login is ever forwarded (qBittorrent port) and, symmetrically,
 		# the app's login cookie stays between the browser and the app.
 		reverse_proxy app:8000 {

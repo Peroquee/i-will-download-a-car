@@ -46,6 +46,20 @@ def site_block(address: str) -> str:
 # --- compose ---------------------------------------------------------------------------
 
 
+@pytest.mark.security
+def test_the_app_port_limits_the_size_of_a_request_body_before_the_app_sees_it():
+    """Starlette buffers a whole body and uvicorn has no limit: Caddy must have one (#111), and it
+    must not be looser than the app's own (`ytp/bodylimit.py`)."""
+    from ytp.bodylimit import MAX_REQUEST_BYTES
+
+    block = site_block(":8080")
+    match = re.search(r"request_body \{\s*max_size (\d+)MB\s*\}", block)
+    assert match, block
+    assert int(match.group(1)) * 1000**2 <= MAX_REQUEST_BYTES
+    assert block.index("request_body") < block.index("reverse_proxy"), "limit before passing on"
+    assert block.index("import lan_only") < block.index("request_body"), "LAN check comes first"
+
+
 def test_the_proxy_starts_with_the_default_stack():
     assert not PROXY.get("profiles")
 

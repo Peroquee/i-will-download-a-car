@@ -33,6 +33,7 @@ an answer or a log line.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from typing import Any
 
@@ -51,15 +52,26 @@ INVALID_LOGIN = "wrong name or password"
 STATUS = {"invalid": 422, "exists": 409, "not_found": 404, "last_admin": 409}
 
 
-async def read_body(request: Request, fields: dict[str, int]) -> dict[str, str] | JSONResponse:
+async def read_body(
+    request: Request, fields: dict[str, int], optional: dict[str, int] | None = None
+) -> dict[str, str] | JSONResponse:
     """The JSON object of the request with the named text fields (name -> longest allowed), or a
-    422 that says only which field is wrong, never what was sent."""
-    raw = await request.body()
-    if len(raw) > MAX_BODY:
+    422 that says only which field is wrong, never what was sent. `optional` fields may be left
+    out; when they are sent they must be text of at most that length.
+
+    The body is read in chunks and refused as soon as it passes `MAX_BODY`: nothing bigger is ever
+    held in memory (the login is reachable without an account, #111)."""
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > MAX_BODY:
         return problem(413, "the request is too large")
+    raw = b""
+    async for chunk in request.stream():
+        raw += chunk
+        if len(raw) > MAX_BODY:
+            return problem(413, "the request is too large")
     try:
-        data = await request.json()
-    except ValueError:
+        data = json.loads(raw)
+    except ValueError:  # includes a body that is not UTF-8
         return problem(422, "the request is not JSON")
     if not isinstance(data, dict):
         return problem(422, "the request must be a JSON object")
@@ -69,6 +81,12 @@ async def read_body(request: Request, fields: dict[str, int]) -> dict[str, str] 
         if not isinstance(value, str) or not 0 < len(value) <= limit:
             return problem(422, f"{name} is missing or not a text of 1 to {limit} characters")
         values[name] = value
+    for name, limit in (optional or {}).items():
+        if name in data:
+            value = data[name]
+            if not isinstance(value, str) or not 0 < len(value) <= limit:
+                return problem(422, f"{name} is not a text of 1 to {limit} characters")
+            values[name] = value
     return values
 
 
@@ -243,10 +261,12 @@ async def create_account(request: Request) -> JSONResponse:
     db, failure = _db(request)
     if failure is not None:
         return failure
-    body = await read_body(request, {"username": 200, "password": passwords.MAX_LENGTH + 100})
+    body = await read_body(
+        request, {"username": 200, "password": passwords.MAX_LENGTH + 100}, {"role": 20}
+    )
     if isinstance(body, JSONResponse):
         return body
-    role = (await request.json()).get("role", "user")
+    role = body.get("role", "user")
     try:
         account = await asyncio.to_thread(
             accounts.create, db, body["username"], body["password"], role
