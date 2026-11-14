@@ -144,6 +144,26 @@ def test_a_native_submit_lands_on_a_page_that_says_to_reload_and_echoes_nothing(
     assert client.get("/api/jobs").json()["counts"]["queued"] == 0, "no job was made"
 
 
+def test_the_reload_page_obeys_the_csp_it_is_sent_with_and_names_its_icon(client):
+    """The CSP has no 'unsafe-inline' for styles: an inline style attribute or a <style> block would
+    be refused and the page shown unstyled, and a page without an icon makes the browser ask for
+    /favicon.ico (a 401 for a visitor). Its style and icon are static files (#115)."""
+    answer = client.post("/reload-needed", data={"link": "x"})
+    assert "style-src 'self'" in answer.headers["content-security-policy"]
+    assert "style=" not in answer.text
+    assert "<style" not in answer.text.lower()
+    stylesheet = re.search(
+        r'<link rel="stylesheet" href="(/static/reload\.css\?v=[0-9a-f]{12})"', answer.text
+    )
+    icon = re.search(r'<link rel="icon" href="(/static/favicon\.svg\?v=[0-9a-f]{12})"', answer.text)
+    assert stylesheet, answer.text
+    assert icon, answer.text
+    for found in (stylesheet, icon):
+        asset = client.get(found.group(1))
+        assert asset.status_code == 200, found.group(1)
+    assert "max-width" in client.get(stylesheet.group(1)).text
+
+
 @pytest.mark.parametrize(
     "headers",
     [

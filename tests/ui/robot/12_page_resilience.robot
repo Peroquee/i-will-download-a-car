@@ -29,6 +29,10 @@ Without Its Scripts The Form Warns And Ends On The Reload Page
     ${source}=    Get Source
     ${text}=    Evaluate    $source.lower()
     Should Contain    ${text}    reload    msg=The reload page does not say reload.
+    # Its style and icon are static files (the CSP refuses an inline style, #115): 36em at 16px.
+    ${width}=    Execute Javascript    return getComputedStyle(document.body).maxWidth
+    Should Be Equal    ${width}    576px    msg=The reload page is not styled.
+    Page Should Contain Element    css:link[rel=icon]
     ${after}=    Device Asks    ${admin}    GET    /api/jobs
     Should Be Equal    ${after}[1][jobs]    ${before}[1][jobs]    msg=The native submit made a job.
 
@@ -51,11 +55,9 @@ The Banner Stays Away While The Version Is The Same
 
 *** Keywords ***
 Sign Back In After Blocking
-    [Documentation]    Expected here: the blocked script and what the reload page costs: its 400, its inline
-    ...    style that the CSP refuses (it shows unstyled) and the /favicon.ico a browser asks for because
-    ...    the page names no icon (401 for a visitor). Findings of the code review #67; remove
-    ...    "/reload-needed" and "/favicon.ico" from this list when they are fixed.
+    [Documentation]    Expected here: the blocked script, and the reload page's own 400 (its status on purpose).
+    ...    Nothing else: no refused style, no /favicon.ico.
     Stop Arranging
     Go To    ${BASE_URL}/
     Ensure Signed In As Admin
-    The Browser Console Is Clean    ERR_BLOCKED_BY_CLIENT,/reload-needed,/favicon.ico
+    The Browser Console Is Clean    ERR_BLOCKED_BY_CLIENT,/reload-needed - Failed to load resource: the server responded with a status of 400

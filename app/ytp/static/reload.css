@@ -1,0 +1,4 @@
+/* The page a form lands on when its scripts did not load (`POST /reload-needed`, web.py). It is a
+   file of its own and not app.css: it must work without any script, and the CSP (`style-src 'self'`)
+   refuses the inline style it used to carry. */
+body { font-family: system-ui, sans-serif; max-width: 36em; margin: 3em auto; padding: 0 1em; }

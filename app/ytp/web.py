@@ -131,8 +131,10 @@ IMMUTABLE = "public, max-age=31536000, immutable"
 RELOAD_PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>youtube-premium</title></head>
-<body style="font-family: system-ui, sans-serif; max-width: 36em; margin: 3em auto; padding: 0 1em">
+<title>youtube-premium</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/reload.css"></head>
+<body>
 <h1>Bitte die Seite neu laden / Please reload the page</h1>
 <p>Die Skripte der Seite sind nicht geladen oder veraltet, deshalb wurde nichts abgeschickt.
 Mit Strg+F5 (am Handy: Seite neu laden) geht es weiter. <a href="/">Zur Startseite</a></p>
@@ -176,6 +178,8 @@ def register_ui(app: FastAPI) -> None:
     version = static_version()
     page = render_page((STATIC_DIR / "index.html").read_text(encoding="utf-8"), version)
     app.state.static_version = version
+    # The reload page names its two static files like the app page does (?v=, a year of caching).
+    reload_page = render_page(RELOAD_PAGE, version)
 
     async def index() -> HTMLResponse:
         # no-cache: the page names the versioned files of this release.
@@ -186,7 +190,7 @@ def register_ui(app: FastAPI) -> None:
 
     async def reload_needed() -> HTMLResponse:
         # Nothing of the request is read or shown (the body holds the pasted link).
-        return HTMLResponse(RELOAD_PAGE, status_code=400, headers={"Cache-Control": "no-store"})
+        return HTMLResponse(reload_page, status_code=400, headers={"Cache-Control": "no-store"})
 
     app.add_api_route("/", index, methods=["GET"], include_in_schema=False)
     # The dashboard (#38) is the same page: the script shows the dashboard view for this address.
