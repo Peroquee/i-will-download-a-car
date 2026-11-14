@@ -179,6 +179,16 @@ class YtpBrowser:
             lines.append(message)
         return lines
 
+    @keyword("Bounding Box")
+    def bounding_box(self, locator: str) -> dict[str, float]:
+        """The element's box in the viewport (x, y, width, height), like getBoundingClientRect()."""
+        element = self.sl.find_element(locator)
+        return self.sl.driver.execute_script(
+            "var r = arguments[0].getBoundingClientRect();"
+            "return {x: r.x, y: r.y, width: r.width, height: r.height};",
+            element,
+        )
+
     # ------------------------------------------------------------------ another device
 
     @keyword("New Device")

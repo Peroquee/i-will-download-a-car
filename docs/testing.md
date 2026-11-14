@@ -102,15 +102,15 @@ must fail) before its old check is deleted. "Moved" means the Robot case exists 
 | 23 | the admin makes an account on the settings page | planned (settings batch; `07_accounts` covers part of it) | |
 | 24 | a user sees other tabs than the admin and none of the admin's jobs | `11_auth_security`: A User Sees Other Tabs Than The Admin And None Of The Admins Jobs (moved) | a plain user may list the accounts (`GET /api/accounts` is not admin-only) |
 | 25 | the navigation shows Search and sets `aria-current` | planned (search batch) | |
-| 26 | a search shows the hits escaped, the failing source warned | planned (search batch) | |
-| 27 | selected hits are downloaded together with a summary | planned (search batch) | |
-| 28 | unnumbered Mediathek episodes are numbered in date order | planned (search batch) | |
-| 29 | a source with 120 hits loads all of them | planned (search batch) | |
-| 30 | the options panel works with the keyboard, sources in a row | planned (search batch) | |
+| 26 | a search shows the hits escaped, the failing source warned | `10_search`: The Search Shows Three Hits And Warns About The Failing Source; A Hit On A Disallowed Host Has No Link (moved) | the link loses `noreferrer`; the status line can no longer take the focus |
+| 27 | selected hits are downloaded together with a summary | `10_search`: The Selected Hits Are Downloaded Together (moved) | the text of the "Download selected (n)" button changes |
+| 28 | unnumbered Mediathek episodes are numbered in date order | `10_search`: Mediathek Episodes Without Numbers Are Numbered Before They Are Sent (moved) | the episode label reads "Episode"; the direct job label loses its `E01` part |
+| 29 | a source with 120 hits loads all of them | `10_search`: Load All Gets Every Hit Of A Source And Select All Takes Them (moved) | the load row moves above the hits; the progress bar value is always 0 |
+| 30 | the options panel works with the keyboard, sources in a row | `10_search`: The Options Panel Works With The Keyboard And Lays The Sources Out In A Row (moved) | the sources are a grid, one per line; the arrow does not turn |
 | 31 | a hit row is one line, at most 1.3x its checkbox | planned (layout batch) | |
 | 32 | on a phone a hit row keeps 44 px targets, no sideways scroll | planned (layout batch) | |
-| 33 | downloading a YouTube hit shows the job, a torrent hit makes a magnet | planned (search batch) | |
-| 34 | an account without admin rights can search and download | planned (search batch) | |
+| 33 | downloading a YouTube hit shows the job, a torrent hit makes a magnet | `10_search`: A YouTube Hit Can Be Downloaded; A Torrent Hit Can Be Downloaded (moved; the job named in the result line must exist with the right type) | the "queued" text names job #99999 |
+| 34 | an account without admin rights can search and download | `10_search`: A User Without Admin Rights Can Search And Download (moved) | `POST /api/search` is admin-only |
 | 35 | a user changes the own password, the other devices are signed out | `11_auth_security`: A User Changes The Own Password And The Other Devices Are Signed Out (moved) | a password change keeps the other sessions |
 | 36 | a page on another site cannot act with the admin's cookie | `11_auth_security`: A Page On Another Site Cannot Act With The Admins Cookie (moved) | the cross-site (Origin) check is switched off |
 | 37 | the storage bar draws its segments (CSP) | planned (layout batch) | |
