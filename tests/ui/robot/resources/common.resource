@@ -1,30 +1,27 @@
 *** Settings ***
 Library    SeleniumLibrary    timeout=15s    run_on_failure=Capture Page Screenshot
+Library    ${CURDIR}/../../lib/ytpbrowser.py
 
 *** Variables ***
 ${BASE_URL}          http://127.0.0.1:8000
 ${BROWSER}           chrome
 ${CHROME_BINARY}     ${EMPTY}
 ${CHROMEDRIVER}      ${EMPTY}
+# The CI job runs a pinned Chrome as a Selenium service and sets this; empty = Chrome on this machine.
+${SELENIUM_URL}      ${EMPTY}
 ${ADMIN_USER}        boss
 ${ADMIN_PASSWORD}    a long test password
 
 *** Keywords ***
 Open The App
-    ${options}=    Catenate    SEPARATOR=;
-    ...    add_argument("--headless=new")
-    ...    add_argument("--no-sandbox")
-    ...    add_argument("--disable-dev-shm-usage")
-    ...    add_argument("--disable-gpu")
-    ...    add_argument("--lang=en-US")
-    ...    add_argument("--window-size=1280,900")
-    IF    $CHROME_BINARY
-        ${options}=    Catenate    SEPARATOR=;    ${options}    binary_location="${CHROME_BINARY}"
-    END
-    Open Browser    ${BASE_URL}    ${BROWSER}    options=${options}    executable_path=${CHROMEDRIVER}
+    [Documentation]    Start Chrome (local, or the Selenium service of the CI job) and open the app.
+    # The Selenium service may still be starting when the first suite begins: try again for a while.
+    Wait Until Keyword Succeeds    8x    5s    Open Chrome
+    ...    chrome_binary=${CHROME_BINARY}    chromedriver=${CHROMEDRIVER}    selenium_url=${SELENIUM_URL}
     Set Selenium Timeout    15s
     Set Screenshot Directory    ${OUTPUT DIR}
     Register Keyword To Run On Failure    Capture Page Screenshot
+    Go To    ${BASE_URL}
 
 Open The App And Sign In As Admin
     Open The App

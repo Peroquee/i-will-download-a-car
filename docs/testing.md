@@ -7,7 +7,7 @@ placed anywhere else.
 | Level | Folder | Question it answers | Needs | Runs on |
 |---|---|---|---|---|
 | unit | `tests/unit/` | Does this piece of logic or config do what it says, in isolation? | nothing (stubs, fake dirs) | any runner, every push |
-| ui | `tests/ui/` | Does a real browser see and do what a person would? | Chromium, chromedriver, Robot Framework | shared runner (`test:ui`) |
+| ui | `tests/ui/` | Does a real browser see and do what a person would? | Robot Framework + SeleniumLibrary, a Chrome (CI: a pinned Selenium service) | shared runner (`test:ui`), every merge request |
 | integration | `tests/integration/` | Do two real components agree (our files + Compose CLI; later app + SQLite, app + qBittorrent API)? | the component under test | any runner (`docker compose` CLI only so far) |
 | smoke | `tests/smoke/` | Is this host or stack alive at all? Fast gate before slower tests. | Docker daemon | `ytp-host` runner (gated, see below); `make smoke-host` on the media VM |
 | system | `tests/system/` | Does the real thing behave correctly end to end, black-box? | Docker daemon, `/dev/net/tun` | `ytp-host` runner (gated) |
@@ -16,14 +16,20 @@ placed anywhere else.
 Cross-cutting markers, combinable with any level:
 
 - `security`: guards a ground rule (VPN-only traffic, LAN-only, no secrets in git). `pytest -m security` must always pass.
-- `tests/system/test_c43_browser.py` is a **real browser** test (headless Chromium in the Playwright container against the app running in the test process; gated by `YTP_NETWORK_TESTS=1` and Docker, not part of the pipeline, run on the VM; `YTP_PLAYWRIGHT_IMAGE` overrides the image; the image has the browsers, so the matching `playwright` package is installed with pip inside the container, `YTP_PLAYWRIGHT_VERSION`). The script it runs is `tests/system/browser/ui_checks.py`.
-- `tests/ui/test_c60_ui_robot.py` runs the **Robot Framework + SeleniumLibrary** suites in
-  `tests/ui/robot/` against the app running in the pytest process, with real headless
-  Chromium. The `test:ui` job installs Debian chromium/chromedriver and Robot inside the job (no
-  Docker daemon) and runs it on every merge request. Locally: install `requirements-ui.txt`,
-  have `chromium` and `chromedriver` on `PATH`, then
-  `YTP_UI_TESTS=1 pytest tests/ui` or `make test-ui`. Reports land in
-  `reports/robot/`. The Playwright test above stays until the Robot suites prove parity.
+- **UI tests are Robot Framework, in `tests/ui/robot/`** (#106). `tests/ui/test_c60_ui_robot.py` starts the
+  app in the pytest process (stand-ins for YouTube, downloads and the search sources) and runs the suites
+  with Robot against a real Chrome. In CI (`test:ui`) the browser is a **pinned `selenium/standalone-chrome`
+  service** next to the job; the runner starts it, so there is no `docker.sock` and no privileged dind.
+  The app listens on all addresses (`YTP_UI_BIND`) and the browser reaches it under the job container's
+  address (`YTP_UI_HOST`, `YTP_UI_SELENIUM_URL`). Locally: install `requirements-ui.txt`, have `chromium` and
+  `chromedriver` on `PATH`, then `YTP_UI_TESTS=1 pytest tests/ui` or `make test-ui`
+  (`YTP_UI_ROBOT_ARGS="--suite '11 Auth Security'"` runs one suite). Reports land in `reports/robot/`.
+  To update Chrome, change `SELENIUM_IMAGE` in `.gitlab-ci.yml` (tag and digest together) and let the pipeline
+  run; `tests/ui/lib/ytpbrowser.py` is the only place that knows how Chrome is started.
+- `tests/system/test_c43_browser.py` is the older Playwright version of the same idea (headless Chromium in
+  the Playwright container, gated by `YTP_NETWORK_TESTS=1` and Docker, run by hand on the VM). **It is being
+  replaced by the Robot suites** (see "UI tests: one technology" below) and removed once every check has a
+  Robot case; until then it stays and keeps its checks.
 - The browser-side tests in `test_web_ui.py` (about 110, including the dashboard smoke test) need `node`: `test:unit` installs Debian's 18 series; in CI they **fail** if it is missing, locally they skip with a loud reason.
 - Tests that build real git repositories (`test_autodeploy.py`) need `git`: the `test:unit` job installs it (Debian's 2.39 series) and the tests **fail** in CI if it is missing; locally they skip with a loud reason.
 - `compose`, `docker`, `tun`, `network`: required capabilities. Missing ones **skip with a reason** locally and **fail** in CI (`REQUIRE_CAPABILITIES=1`), so a broken runner can't produce a green pipeline.
@@ -51,6 +57,66 @@ on the media VM: `YTP_VPN_ENV_FILE=.env make test-system`. Without that variable
 skips, even under `REQUIRE_CAPABILITIES`. It uses a throwaway project name and data
 folder; it does not touch the running stack or the media volume.
 
+## UI tests: one technology (#106)
+
+Every UI check is a Robot case. The owner's rule: automate everything, no manual run before a merge.
+
+**Why SeleniumLibrary and not the Robot `Browser` library (Playwright).** The suite already ran 67 cases
+on SeleniumLibrary in CI; `Browser` would mean a second stack (Node, `rfbrowser init`, browsers downloaded
+at job time) and rewriting those cases. What the Playwright checks needed beyond SeleniumLibrary is small
+and is covered by plain keywords: a cookie's HttpOnly/SameSite (`Cookie Details`), what the page asked the
+app for (browser resource timing), the browser console (`Browser Console Errors`), geometry and computed
+style (`Execute Javascript`), and "another device" for sessions and cross-site requests (a plain HTTP client
+with its own cookie jar, not a second browser). They live in `tests/ui/lib/ytpbrowser.py`. Two things
+Playwright did with routes (hold an answer back, stage an error) become a script injected before the page
+loads (`Page.addScriptToEvaluateOnNewDocument`) in the batch that needs them.
+
+**Mapping of the old checks.** `tests/system/browser/ui_checks.py` is removed in the last step; each check
+needs a Robot case that proves itself with a **mutation control** (break the feature in the app, the case
+must fail) before its old check is deleted. "Moved" means the Robot case exists and its mutation was run.
+
+| # | Old check (`ui_checks.py`) | Robot case | Mutation that makes it fail |
+|---|---|---|---|
+| 1 | a visitor sees only the sign-in form and nothing is asked of the app | `11_auth_security`: A Visitor Sees Only The Sign In Form And Nothing Is Asked Of The App (moved) | the CSS rule that hides `[data-auth-only]` from a visitor is emptied |
+| 2 | a wrong password is refused with a message and no cookie | `11_auth_security`: A Wrong Password Is Refused With A Message And No Cookie (moved) | a failed login also sets a session cookie |
+| 3 | too many wrong passwords are braked | `11_auth_security`: Too Many Wrong Passwords Are Braked (moved) | the per-name limit is 500 instead of 5 |
+| 4 | the admin signs in, cookie HttpOnly and SameSite=Strict | `11_auth_security`: The Admin Signs In And The Cookie Is HttpOnly And SameSite Strict (moved) | `httponly=False`; `samesite="lax"` |
+| 5 | logout ends the session, a copied cookie is dead | `11_auth_security`: Logout Ends The Session On The Server So A Copied Cookie Is Dead (moved) | logout does not end the server session |
+| 6 | scripts start and URLs are versioned | `11_auth_security`: Scripts Start And Their Addresses Are Versioned (moved) | the `?v=` is left out of the script addresses |
+| 7 | the navigation reads in order | planned (navigation/dashboard batch) | |
+| 8 | a YouTube link becomes a job | planned (navigation/dashboard batch) | |
+| 9 | the dashboard tab opens the dashboard | planned (navigation/dashboard batch) | |
+| 10 | the VPN bar opens the VPN part from the dashboard | planned (navigation/dashboard batch) | |
+| 11 | the VPN bar works from the input page too | planned (navigation/dashboard batch) | |
+| 12 | subscriptions scrolls, the guide opens and closes | planned (navigation/dashboard batch) | |
+| 13 | the subscription settings window saves resolution and check interval | planned (settings batch) | |
+| 14 | the admin saves the server defaults | planned (settings batch) | |
+| 15 | the subscription settings window saves the check mode | planned (settings batch) | |
+| 16 | the admin sets the smart check numbers | planned (settings batch) | |
+| 17 | late resolution choices keep the admin panel's typed values | planned (settings batch, needs a held answer) | |
+| 18 | late resolution choices keep the settings window's typed values | planned (settings batch, needs a held answer) | |
+| 19 | on a phone the navigation is touchable and the page does not scroll sideways | planned (layout batch) | |
+| 20 | without its scripts the form warns and ends on the reload page | planned (navigation/dashboard batch, needs a blocked script) | |
+| 21 | a new server version makes the open page offer a reload | planned (navigation/dashboard batch, needs a staged answer) | |
+| 22 | a failed YouTube lookup says why, channel and title can be typed | planned (navigation/dashboard batch, needs a staged answer) | |
+| 23 | the admin makes an account on the settings page | planned (settings batch; `07_accounts` covers part of it) | |
+| 24 | a user sees other tabs than the admin and none of the admin's jobs | `11_auth_security`: A User Sees Other Tabs Than The Admin And None Of The Admins Jobs (moved) | a plain user may list the accounts (`GET /api/accounts` is not admin-only) |
+| 25 | the navigation shows Search and sets `aria-current` | planned (search batch) | |
+| 26 | a search shows the hits escaped, the failing source warned | planned (search batch) | |
+| 27 | selected hits are downloaded together with a summary | planned (search batch) | |
+| 28 | unnumbered Mediathek episodes are numbered in date order | planned (search batch) | |
+| 29 | a source with 120 hits loads all of them | planned (search batch) | |
+| 30 | the options panel works with the keyboard, sources in a row | planned (search batch) | |
+| 31 | a hit row is one line, at most 1.3x its checkbox | planned (layout batch) | |
+| 32 | on a phone a hit row keeps 44 px targets, no sideways scroll | planned (layout batch) | |
+| 33 | downloading a YouTube hit shows the job, a torrent hit makes a magnet | planned (search batch) | |
+| 34 | an account without admin rights can search and download | planned (search batch) | |
+| 35 | a user changes the own password, the other devices are signed out | `11_auth_security`: A User Changes The Own Password And The Other Devices Are Signed Out (moved) | a password change keeps the other sessions |
+| 36 | a page on another site cannot act with the admin's cookie | `11_auth_security`: A Page On Another Site Cannot Act With The Admins Cookie (moved) | the cross-site (Origin) check is switched off |
+| 37 | the storage bar draws its segments (CSP) | planned (layout batch) | |
+| 38 | separator lines only sit between sections | planned (layout batch) | |
+| 39 | no script errors, failed requests or bad static answers | `Browser Console Errors` in the cases of the new suites; the aggregate check goes in the last batch | |
+
 ## Rules
 
 1. **Per feature, per issue.** An issue is done when its acceptance criteria are covered by tests: unit for logic and config shape, integration for every boundary it touches, system for its observable behaviour, smoke if it adds something that must be alive, and a regression test for every bug found while building it.
@@ -64,7 +130,7 @@ folder; it does not touch the running stack or the media volume.
 ## Where the tests run
 
 - **Lint, unit, UI and integration** need no Docker daemon and run on the shared docker-executor runner.
-  The `test:ui` job installs chromium/chromedriver with apt; it does not use the host Docker daemon.
+  The `test:ui` job uses a pinned Selenium Chrome as a GitLab service; it does not use the host Docker daemon.
 - **Smoke, system and regression** need the real youtube-premium host (Docker daemon, `/dev/net/tun`). They carry the tag `ytp-host` and run only on a dedicated runner on that VM. They are deliberately **not** run on the shared runner: it would need `/var/run/docker.sock` mounted or privileged dind, which gives any job root on a host that also builds other projects.
 - **The `ytp-host` runner does not exist yet** (the VM is not provisioned). Until it does, these three jobs are gated by the CI/CD variable `YTP_HOST_RUNNER`: unless it is `"1"` they are absent from the pipeline. They do not block merge requests and they do not report a pass they did not earn. Run them by hand on the VM with `make smoke-host` / `make test`.
 - **To enable them:** register a runner on the VM with the tag `ytp-host` (docker executor with the host socket mounted, or shell executor; see the header of `.gitlab-ci.yml`), then set `YTP_HOST_RUNNER=1` under Settings > CI/CD > Variables. From then on a missing daemon or tun device fails the job (`REQUIRE_CAPABILITIES=1`).
