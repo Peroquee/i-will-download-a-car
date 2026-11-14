@@ -373,3 +373,41 @@ def test_resolve_uses_the_title_known_from_the_last_search():
     plan = found.resolve("-l8dz9v7J3M", time.monotonic())
     assert plan.title == "Big Buck Bunny"
     assert plan.url == "https://www.youtube.com/watch?v=-l8dz9v7J3M"
+
+
+# --- paging (#102) ---------------------------------------------------------------------------
+
+
+def test_a_first_page_of_fifty_asks_for_ytsearch50_and_may_have_more():
+    entries = [{"id": f"video{number:06d}", "title": f"Video {number}"} for number in range(50)]
+    found, extract = adapter(entries)
+    results = found.search("bunny", 50, deadline())
+    assert extract.calls[0][0] == "ytsearch50:bunny"
+    assert extract.calls[0][2] == 50
+    assert len(results) == 50
+    assert results.more is True
+
+
+def test_the_second_page_asks_for_a_hundred_and_keeps_the_tail():
+    entries = [{"id": f"video{number:06d}", "title": f"Video {number}"} for number in range(100)]
+    found, extract = adapter(entries)
+    results = found.search("bunny", 50, deadline(), offset=50)
+    assert extract.calls[0][0] == "ytsearch100:bunny"
+    assert [result.title for result in results][:2] == ["Video 50", "Video 51"]
+    assert len(results) == 50
+    assert results.more is True, "yt-dlp had a full list; the service applies the cap of 100"
+
+
+def test_a_short_list_is_the_end_and_a_page_past_the_cap_asks_nobody():
+    entries = [{"id": f"video{number:06d}", "title": f"Video {number}"} for number in range(70)]
+    found, extract = adapter(entries)
+    results = found.search("bunny", 50, deadline(), offset=50)
+    assert len(results) == 20
+    assert results.more is False
+    past = found.search("bunny", 50, deadline(), offset=100)
+    assert (past, past.more) == ([], False)
+    assert len(extract.calls) == 1
+
+
+def test_the_spec_caps_the_source_at_one_hundred_hits():
+    assert SPEC.max_hits == 100

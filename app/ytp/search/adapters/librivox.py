@@ -41,6 +41,7 @@ from ...safefetch import FetchError, check_url
 from ..base import (
     DownloadPlan,
     InvalidItemId,
+    SearchList,
     SearchResult,
     SourceError,
     SourceSpec,
@@ -100,14 +101,15 @@ SPEC = SourceSpec(
 )
 
 
-def search_url(query: str, limit: int) -> str:
-    """The documented title search, with the request limit capped at 50 (#98)."""
+def search_url(query: str, limit: int, offset: int = 0) -> str:
+    """The documented title search: `limit` books (capped at 50, #98) from `offset` (#102)."""
     wanted = max(1, min(int(limit), SEARCH_LIMIT))
     params = [
         ("title", query),
         ("format", "json"),
         ("extended", "1"),
         ("limit", str(wanted)),
+        ("offset", str(max(0, int(offset)))),
     ]
     return f"{API_URL}?{urlencode(params)}"
 
@@ -381,23 +383,29 @@ class LibriVoxAdapter:
     def __init__(self, context: AdapterContext):
         self._fetcher = context.fetcher
 
-    def search(self, query: str, limit: int, deadline: float) -> list[SearchResult]:
+    def search(
+        self, query: str, limit: int, deadline: float, offset: int = 0
+    ) -> list[SearchResult]:
         try:
             wanted = max(0, min(int(limit), SEARCH_LIMIT))
+            start = max(0, int(offset))
         except (TypeError, ValueError, OverflowError):
-            wanted = 0
+            wanted, start = 0, 0
         if wanted == 0:
-            return []
+            return SearchList(more=False)
         payload = get_json(
             self._fetcher,
-            search_url(query, wanted),
+            search_url(query, wanted, start),
             user_agent=USER_AGENT,
             deadline=deadline,
-            not_found_empty=True,  # the API answers "no matches" with HTTP 404
+            not_found_empty=True,  # the API answers "no matches" with HTTP 404 (also past the end)
         )
         if not payload:
-            return []
-        return parse_search(payload, wanted)
+            return SearchList(more=False)
+        results = SearchList(parse_search(payload, wanted))
+        # The API gives no total: a full page of books (also unusable ones) may have a next page.
+        results.more = len(_books(payload)) >= wanted
+        return results
 
     def resolve(self, item_id: str, deadline: float) -> DownloadPlan:
         # The source's own id rule is checked again at this boundary.

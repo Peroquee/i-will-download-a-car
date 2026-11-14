@@ -1637,9 +1637,51 @@ def test_the_search_section_is_a_view_with_the_required_parts():
     assert 'maxlength="120"' in field.group(0)
     assert 'id="search-status"' in section
     assert 'aria-live="polite"' in section
-    assert re.search(r'<ol id="search-results"[^>]*aria-busy="false"', section), "results list"
-    assert 'id="search-warnings"' in section
+    assert re.search(r'<div id="search-results"[^>]*aria-busy="false"', section), "results list"
+    assert 'id="search-warnings"' not in section, "a source's warning is shown in its group (#102)"
     assert 'id="search-sources"' in section
+
+
+def test_the_licence_is_gone_from_the_page_its_texts_and_its_styles():
+    """#102: the app is private; the "Lizenz: ..." line and its texts and CSS are removed. The
+    API field stays (documentation of the source), the page just does not show it."""
+    t = translations(HTML)
+    for lang in ("de", "en"):
+        assert not [key for key in t[lang] if "licence" in key], lang
+    assert "search-licence" not in CSS
+    assert "licence" not in re.sub(r"/\*.*?\*/", "", SEARCH_JS, flags=re.S).lower()
+
+
+def test_the_group_texts_exist_in_both_languages_with_the_same_placeholders():
+    t = translations(HTML)
+    keys = [key for key in t["de"] if key.startswith("search.group_")]
+    assert len(keys) == 12, keys
+    for key in keys:
+        assert key in t["en"], key
+        assert sorted(re.findall(r"\{(\w+)\}", t["de"][key])) == sorted(
+            re.findall(r"\{(\w+)\}", t["en"][key])
+        ), key
+    assert t["de"]["search.group_select"] == "Alle dieser Quelle auswählen"
+    assert t["de"]["search.group_more"] == "Weitere Treffer laden"
+    assert t["de"]["search.group_all"] == "Alle laden"
+
+
+def test_the_group_buttons_keep_the_touch_targets_and_the_group_has_its_styles():
+    for rule in (".search-group {", ".search-group-head {", ".search-group-hits {"):
+        assert rule in CSS, rule
+    controls = re.search(
+        r"\.search button, \.search select, \.search input\[type=\"text\"\],\s*"
+        r"\.search \.search-hit-link \{[^}]*\}",
+        CSS,
+        re.S,
+    ).group(0)
+    assert "min-height: 44px" in controls, "every .search button, so the group's too"
+
+
+def test_a_group_is_a_section_with_its_own_heading_and_hits_are_one_level_below():
+    assert 'el("section", "search-group")' in SEARCH_JS
+    assert 'el("h2", "search-group-title"' in SEARCH_JS
+    assert 'el("h3", "search-hit-title"' in SEARCH_JS
 
 
 def test_the_search_script_is_served_and_follows_the_same_rules(client):
@@ -1665,6 +1707,10 @@ def test_every_key_the_search_uses_exists_in_both_languages():
     # The fields of the metadata editor and the target choices come from explicit tables.
     used |= {
         "field.title", "field.year", "field.show", "field.season", "field.episode",
+        "search.group_count", "search.group_select", "search.group_more", "search.group_all",
+        "search.group_cancel", "search.group_loading", "search.group_progress",
+        "search.group_loaded", "search.group_done", "search.group_stopped",
+        "search.group_capped", "search.group_failed",
         "field.episode_number", "search.episode_number", "search.number_bad_start",
         "search.number_bad_season", "search.number_range", "search.bulk_missing_episode",
         "field.author", "field.book", "field.artist", "field.album", "yt.channel", "yt.title",

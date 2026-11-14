@@ -452,3 +452,38 @@ def test_the_archive_identifier_is_only_taken_from_a_safe_archive_address(value,
 def test_a_resolve_answer_without_a_books_list_is_a_source_error():
     with pytest.raises(SourceError, match="does not understand"):
         adapter_for(FixtureFetcher(body=b'{"books": "no"}')).resolve(TORRENT_ID, deadline())
+
+
+# --- paging (#102) ---------------------------------------------------------------------------
+
+
+def test_the_url_carries_limit_and_offset():
+    query = parse_qs(urlsplit(lv.search_url("^the", 50, 100)).query)
+    assert (query["limit"], query["offset"]) == (["50"], ["100"])
+    assert parse_qs(urlsplit(lv.search_url("^the", 500)).query)["limit"] == ["50"]
+    assert parse_qs(urlsplit(lv.search_url("^the", 5)).query)["offset"] == ["0"]
+
+
+def test_the_recorded_second_page_is_asked_with_its_offset_and_says_more_may_follow():
+    fetcher = FixtureFetcher(FIXTURES / "search_page2.json")
+    results = adapter_for(fetcher).search("^the", 5, deadline(), offset=5)
+    query = parse_qs(urlsplit(fetcher.calls[0][0]).query)
+    assert (query["limit"], query["offset"]) == (["5"], ["5"])
+    assert len(results) == 5
+    assert results.more is True, "the API has no total: a full page may have a next one"
+
+
+def test_a_short_page_is_the_last_one():
+    book = json.loads((FIXTURES / "search_page2.json").read_text(encoding="utf-8"))
+    book["books"] = book["books"][:2]
+    results = adapter_for(FixtureFetcher(body=json.dumps(book).encode())).search(
+        "^the", 5, deadline(), offset=5
+    )
+    assert len(results) == 2
+    assert results.more is False
+
+
+def test_past_the_end_the_api_says_not_found_and_that_is_an_empty_last_page():
+    fetcher = FixtureFetcher(error=FetchError("not_found", "not found (HTTP 404)"))
+    results = adapter_for(fetcher).search("^the", 50, deadline(), offset=500)
+    assert (results, results.more) == ([], False)

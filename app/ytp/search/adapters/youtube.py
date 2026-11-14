@@ -42,6 +42,7 @@ from ...youtube import VIDEO_ID, ProbeError, _clean, classify, ydl_options
 from ..base import (
     DownloadPlan,
     InvalidItemId,
+    SearchList,
     SearchResult,
     SourceError,
     SourceSpec,
@@ -56,7 +57,7 @@ logger = logging.getLogger(__name__)
 # The pinned yt-dlp (2026.10.26) calls these extractors `youtube` (YoutubeIE) and `youtube:search`
 # (YoutubeSearchIE). `allowed_extractors` fullmatches the regex, so both are exact names.
 ALLOWED_EXTRACTORS = ("youtube", "youtube:search")
-SEARCH_LIMIT = 25  # the issue asks for `ytsearch25:...`
+SEARCH_LIMIT = 100  # `ytsearchN` takes at most this many: the source's cap (#102)
 SOCKET_TIMEOUT = 10.0  # one read, like the probe's and the channel lister's default
 MAX_REMEMBERED_TITLES = 500
 
@@ -80,6 +81,7 @@ SPEC = SourceSpec(
     kinds=("youtube",),
     default_target="video",
     enabled_by_default=False,
+    max_hits=SEARCH_LIMIT,  # yt-dlp's ytsearchN is one long list, not pages: 100 at most
 )
 
 
@@ -149,23 +151,32 @@ class YoutubeSearch:
     def __repr__(self) -> str:
         return f"YoutubeSearch(proxy={'set' if self._proxy else 'none'})"
 
-    def search(self, query: str, limit: int, deadline: float) -> list[SearchResult]:
-        want = max(0, min(int(limit), SEARCH_LIMIT))
+    def search(
+        self, query: str, limit: int, deadline: float, offset: int = 0
+    ) -> list[SearchResult]:
+        """The page of `limit` videos from `offset`. yt-dlp has no paging: `ytsearchN` gives the
+        first N, so page two asks for `offset + limit` and keeps the tail (at most 100 in all)."""
+        start = max(0, int(offset))
+        want = max(0, min(int(limit), SEARCH_LIMIT - start))
         if not want:
-            return []
+            return SearchList(more=False)
+        total = start + want
         left = deadline - self._clock()
         if left <= 0:
             raise SourceError("YouTube did not answer in time")
         options = search_options(self._proxy, max(0.1, min(self._socket_timeout, left)))
-        url = f"ytsearch{SEARCH_LIMIT}:{query}"
+        url = f"ytsearch{total}:{query}"
         try:
-            raw = (self._extract or search_with_ytdlp)(url, options, want)
+            raw = (self._extract or search_with_ytdlp)(url, options, total)
         except ProbeError as exc:
             raise SourceError(exc.message) from None
         except Exception as exc:  # a bug or an odd yt-dlp failure: never leak query or traceback
             logger.error("YouTube search failed", extra={"error": type(exc).__name__})
             raise SourceError("YouTube search failed unexpectedly") from None
-        results = self._to_results(raw, want)
+        page = raw[start:total]
+        results = SearchList(self._to_results(page, want))
+        # A full list means yt-dlp may have more; the source's own cap is applied by the service.
+        results.more = len(raw) >= total
         self._remember(results)
         return results
 

@@ -176,11 +176,13 @@ def test_search_maps_the_recorded_hits():
     assert dict(first.suggested_metadata) == {"title": "Politik", "year": 2026}
 
 
-def test_the_limit_is_respected_but_the_agreed_page_size_is_sent():
+def test_the_limit_is_the_page_size_asked_for_and_never_more_than_fifty():
     fetcher = FakeFetcher(fixture("search.json"))
     results = adapter(fetcher).search("Bundestag", 3, deadline())
     assert len(results) == 3
-    assert json.loads(fetcher.calls[0][1]["body"])["size"] == 25
+    assert json.loads(fetcher.calls[0][1]["body"])["size"] == 3
+    adapter(fetcher).search("Bundestag", 500, deadline())
+    assert json.loads(fetcher.calls[1][1]["body"])["size"] == 50
 
 
 def test_an_empty_answer_is_an_empty_result():
@@ -526,3 +528,59 @@ def test_a_timestamp_in_milliseconds_or_out_of_range_is_handled():
     assert _seconds(1794577200000) == 1794577200
     assert _seconds(None) is None
     assert _seconds(10**20) is None
+
+
+# --- paging (#102) ---------------------------------------------------------------------------
+
+
+def test_the_page_is_asked_with_its_offset_and_size():
+    fetcher = FakeFetcher(fixture("search_page2.json"))
+    adapter(fetcher).search("Bundestag", 5, deadline(), offset=5)
+    body = json.loads(fetcher.calls[0][1]["body"])
+    assert (body["offset"], body["size"]) == (5, 5)
+    assert body["sortBy"] == "timestamp"
+    assert body["sortOrder"] == "desc"
+
+
+def test_the_recorded_second_page_has_the_next_hits_and_says_more_follow():
+    results = adapter(FakeFetcher(fixture("search_page2.json"))).search(
+        "Bundestag", 5, deadline(), offset=5
+    )
+    assert len(results) == 5
+    assert results.more is True, "5 + 5 of 1919 hits: the API's own total says more follow"
+    assert all(result.published for result in results)
+
+
+def test_the_recorded_last_page_says_nothing_follows():
+    results = adapter(FakeFetcher(fixture("search_last_page.json"))).search(
+        "Geheimdienstreform", 50, deadline()
+    )
+    assert len(results) == 3
+    assert results.more is False, "3 hits of a total of 3"
+
+
+def test_without_a_total_a_full_page_means_maybe_more_and_a_short_one_does_not():
+    answer = fixture("search_page2.json")
+    del answer["result"]["queryInfo"]["totalResults"]
+    full = adapter(FakeFetcher(answer)).search("Bundestag", 5, deadline(), offset=5)
+    assert full.more is True
+    short = adapter(FakeFetcher(answer)).search("Bundestag", 6, deadline(), offset=5)
+    assert short.more is False
+
+
+def test_unusable_entries_do_not_make_the_last_page_look_like_the_end():
+    """A page whose hits are all dropped (no title) is still followed by another one."""
+    answer = fixture("search_page2.json")
+    for entry in answer["result"]["results"]:
+        entry["title"] = ""
+    results = adapter(FakeFetcher(answer)).search("Bundestag", 5, deadline(), offset=5)
+    assert len(results) == 0
+    assert results.more is True
+
+
+def test_a_page_past_the_end_is_empty_with_no_more():
+    results = adapter(
+        FakeFetcher({"result": {"results": [], "queryInfo": {}}, "err": None})
+    ).search("Bundestag", 50, deadline(), offset=150)
+    assert results == []
+    assert results.more is False

@@ -10,6 +10,10 @@ Fairness towards the sources (#86):
   a token until the source's deadline, then gives up with a warning;
 * a cache of the last 200 (source, query) answers for 10 minutes, keyed by a hash, so the same
   question is not asked twice while someone refines their search;
+* paging (#102): a source answers `PAGE_SIZE` (50) hits per request and the page can ask for
+  page 2, 3, ... up to `MAX_HITS` (500) hits of one source and search (`MAX_PAGES`); a source
+  may lower that (`SourceSpec.max_hits`, YouTube 100). Every page is its own request through the
+  same token bucket, so "load all" is paced by the source's rate limit and nothing else;
 * one search in flight per account: a second one answers 429 (`SearchBusy`). A download's
   `resolve()` takes the same source token and allows at most `MAX_RESOLVING_PER_ACCOUNT` calls
   in flight per account, so the search page cannot bypass the source limits (#90 review).
@@ -36,20 +40,23 @@ import secrets
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 from .. import db as dbmod
 from . import AdapterContext, RegisteredSource
-from .base import SearchResult, SourceAdapter, SourceError, validate_query
+from .base import SearchList, SearchResult, SourceAdapter, SourceError, validate_query
 
 logger = logging.getLogger(__name__)
 
 SOURCE_TIMEOUT = 15.0
 CACHE_SECONDS = 600.0
 CACHE_ENTRIES = 200
-DEFAULT_LIMIT = 25
+PAGE_SIZE = 50
+MAX_HITS = 500  # per source and search; the page stops "load all" here
+MAX_PAGES = MAX_HITS // PAGE_SIZE
+DEFAULT_LIMIT = PAGE_SIZE
 MAX_TITLE = 300
 STATE_KEY = "search.{name}.enabled"
 # One account may have this many `resolve()` calls in flight (a download request). The search
@@ -59,6 +66,10 @@ MAX_RESOLVING_PER_ACCOUNT = 2
 
 class UnknownSource(ValueError):
     """A source name that is not in the registry."""
+
+
+class InvalidPage(ValueError):
+    """A page number outside 1..MAX_PAGES, or for a source that is not asked."""
 
 
 class SearchBusy(Exception):
@@ -120,12 +131,12 @@ class ResultCache:
         self._entries = entries
         self._seconds = seconds
         self._clock = clock
-        self._items: OrderedDict[str, tuple[float, list[SearchResult]]] = OrderedDict()
+        self._items: OrderedDict[str, tuple[float, SearchList]] = OrderedDict()
         self._lock = threading.Lock()
 
     @staticmethod
-    def key(source: str, query: str, limit: int) -> str:
-        raw = f"{source}\0{query.casefold()}\0{limit}".encode()
+    def key(source: str, query: str, limit: int, offset: int = 0) -> str:
+        raw = f"{source}\0{query.casefold()}\0{limit}\0{offset}".encode()
         return hashlib.sha256(raw).hexdigest()
 
     def get(self, key: str) -> list[SearchResult] | None:
@@ -138,11 +149,12 @@ class ResultCache:
                 del self._items[key]
                 return None
             self._items.move_to_end(key)
-            return list(results)
+            return SearchList(results, more=results.more)
 
     def put(self, key: str, results: list[SearchResult]) -> None:
         with self._lock:
-            self._items[key] = (self._clock() + self._seconds, list(results))
+            more = getattr(results, "more", None)
+            self._items[key] = (self._clock() + self._seconds, SearchList(results, more=more))
             self._items.move_to_end(key)
             while len(self._items) > self._entries:
                 self._items.popitem(last=False)
@@ -156,9 +168,18 @@ class SearchOutcome:
     results: list[dict[str, Any]] = field(default_factory=list)
     warnings: list[dict[str, str]] = field(default_factory=list)
     sources: list[str] = field(default_factory=list)  # the sources that were asked
+    # For each source that answered: does a next page exist, and did the cap stop it (#102).
+    more: dict[str, bool] = field(default_factory=dict)
+    capped: dict[str, bool] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
-        return {"results": self.results, "warnings": self.warnings, "sources": self.sources}
+        return {
+            "results": self.results,
+            "warnings": self.warnings,
+            "sources": self.sources,
+            "more": self.more,
+            "capped": self.capped,
+        }
 
 
 class SearchService:
@@ -290,17 +311,28 @@ class SearchService:
 
     # -- the search -------------------------------------------------------------------------
 
-    def _run_source(self, name: str, query: str, limit: int, deadline: float) -> list[SearchResult]:
-        """One source, in a worker thread: cache, rate limit, the adapter, a tidy-up."""
+    def _run_source(
+        self, name: str, query: str, limit: int, offset: int, deadline: float
+    ) -> SearchList:
+        """One page of one source, in a worker thread: cache, rate limit, the adapter, a tidy-up.
+
+        The answer's `more` says whether a next page exists; the source's cap (`max_hits`, at
+        most MAX_HITS) ends the paging however many hits the source has.
+        """
         spec = self.spec(name)
-        key = ResultCache.key(name, query, limit)
+        key = ResultCache.key(name, query, limit, offset)
         cached = self._cache.get(key)
         if cached is not None:
             return cached
+        if offset >= min(MAX_HITS, spec.max_hits):
+            return SearchList(more=False)  # past the cap: no request at all
         if not self._buckets[name].acquire(deadline):
             raise SourceError(f"{spec.label} is being asked too often; try again in a moment")
-        results = self.adapter(name).search(query, limit, deadline)
-        tidy: list[SearchResult] = []
+        results = self.adapter(name).search(query, limit, deadline, offset)
+        more = getattr(results, "more", None)
+        if more is None:  # the adapter cannot tell: a full page may be followed by another
+            more = len(results) >= limit
+        tidy = SearchList(more=more)
         for result in results[:limit]:
             if result.source != name:
                 raise SourceError(f"{spec.label} answered with a result of another source")
@@ -309,13 +341,13 @@ class SearchService:
         self._cache.put(key, tidy)
         return tidy
 
-    async def _ask(self, name: str, query: str, limit: int) -> tuple[str, Any]:
+    async def _ask(self, name: str, query: str, limit: int, offset: int = 0) -> tuple[str, Any]:
         deadline = self._clock() + self._timeout
         try:
             # The adapter gets the deadline and is expected to honour it; the grace second is
             # for one that does not, so a hung source becomes a warning, not a hung request.
             results = await asyncio.wait_for(
-                asyncio.to_thread(self._run_source, name, query, limit, deadline),
+                asyncio.to_thread(self._run_source, name, query, limit, offset, deadline),
                 timeout=self._timeout + 1.0,
             )
         except SourceError as error:
@@ -334,12 +366,25 @@ class SearchService:
         account_id: int,
         sources: Iterable[str] | None = None,
         limit: int = DEFAULT_LIMIT,
+        pages: Mapping[str, int] | None = None,
     ) -> SearchOutcome:
-        """Raises InvalidQuery and UnknownSource (422), SearchBusy (429), NoSourceEnabled (503)."""
+        """Raises InvalidQuery, InvalidPage and UnknownSource (422), SearchBusy (429),
+        NoSourceEnabled (503).
+
+        `pages` maps a source to the page (1..MAX_PAGES) of `limit` hits to answer; a source that
+        is not in it answers page 1. Only a source that is asked may be named.
+        """
         text = validate_query(query)
         wanted = list(sources) if sources is not None else list(self._entries)
         for name in wanted:
             self.spec(name)  # UnknownSource for a name that is not registered
+        pages = dict(pages or {})
+        for name, page in pages.items():
+            self.spec(name)
+            if name not in wanted:
+                raise InvalidPage(f"page names the source {name!r}, which is not asked")
+            if isinstance(page, bool) or not isinstance(page, int) or not 1 <= page <= MAX_PAGES:
+                raise InvalidPage(f"the page of a source is a number from 1 to {MAX_PAGES}")
         enabled = [name for name in self._entries if name in wanted and self.enabled(name)]
         if not enabled:
             raise NoSourceEnabled("no search source is switched on")
@@ -349,7 +394,12 @@ class SearchService:
             self._busy.add(account_id)
         started = self._clock()
         try:
-            answers = await asyncio.gather(*(self._ask(name, text, limit) for name in enabled))
+            answers = await asyncio.gather(
+                *(
+                    self._ask(name, text, limit, (pages.get(name, 1) - 1) * limit)
+                    for name in enabled
+                )
+            )
         finally:
             with self._busy_lock:
                 self._busy.discard(account_id)
@@ -359,6 +409,12 @@ class SearchService:
                 outcome.warnings.append({"source": name, "message": str(answer)})
             else:
                 outcome.results.extend(result.as_dict() for result in answer)
+                offset = (pages.get(name, 1) - 1) * limit
+                cap = min(MAX_HITS, self.spec(name).max_hits)
+                more = bool(answer.more)
+                reached = offset + limit >= cap
+                outcome.more[name] = more and not reached
+                outcome.capped[name] = more and reached
         # Never the query itself: its length and a short hash are enough to see repeats.
         logger.info(
             "search",
@@ -367,6 +423,7 @@ class SearchService:
                 "query_len": len(text),
                 "query_tag": self.query_tag(text),
                 "results": len(outcome.results),
+                "pages": pages,
                 "failed": [warning["source"] for warning in outcome.warnings],
                 "seconds": round(self._clock() - started, 3),
             },

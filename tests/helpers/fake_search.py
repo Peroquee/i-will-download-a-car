@@ -12,7 +12,7 @@ import time
 from dataclasses import dataclass, field
 
 from ytp.search import AdapterContext, RegisteredSource
-from ytp.search.base import DownloadPlan, SearchResult, SourceError, SourceSpec
+from ytp.search.base import DownloadPlan, SearchList, SearchResult, SourceError, SourceSpec
 
 
 def spec_for(name: str, **overrides) -> SourceSpec:
@@ -55,14 +55,18 @@ class FakeAdapter:
     honour_deadline: bool = True
     plans: dict[str, DownloadPlan] = field(default_factory=dict)
     queries: list[str] = field(default_factory=list)
+    offsets: list[int] = field(default_factory=list)
     resolved: list[str] = field(default_factory=list)
     calls: int = 0
     lock: threading.Lock = field(default_factory=threading.Lock)
 
-    def search(self, query: str, limit: int, deadline: float) -> list[SearchResult]:
+    def search(
+        self, query: str, limit: int, deadline: float, offset: int = 0
+    ) -> list[SearchResult]:
         with self.lock:
             self.calls += 1
             self.queries.append(query)
+            self.offsets.append(offset)
         if self.delay:
             end = time.monotonic() + self.delay
             while time.monotonic() < end:
@@ -71,7 +75,10 @@ class FakeAdapter:
                 time.sleep(0.01)
         if self.error is not None:
             raise self.error
-        return list(self.results)[:limit]
+        # One page of the list, like a source with real paging; `more` tells a next page exists.
+        page = SearchList(list(self.results)[offset : offset + limit])
+        page.more = offset + limit < len(self.results)
+        return page
 
     def resolve(self, item_id: str, deadline: float) -> DownloadPlan:
         self.resolved.append(item_id)
@@ -102,10 +109,12 @@ class FakeMediathek(FakeAdapter):
     for any other), so the other search tests keep their three hits; a download plan exists for
     each, and nothing is fetched (the test apps do not run the direct worker)."""
 
-    def search(self, query: str, limit: int, deadline: float) -> list[SearchResult]:
+    def search(
+        self, query: str, limit: int, deadline: float, offset: int = 0
+    ) -> list[SearchResult]:
         if MEDIATHEK_QUERY not in query.lower():
-            return []
-        return super().search(query, limit, deadline)
+            return SearchList(more=False)
+        return super().search(query, limit, deadline, offset)
 
 
 def mediathek_adapter() -> FakeMediathek:
@@ -140,3 +149,37 @@ def mediathek_adapter() -> FakeMediathek:
         for item_id, title, _ in episodes
     }
     return adapter
+
+
+MANY_QUERY = "viele"
+MANY_HITS = 120
+
+
+class FakeMany(FakeAdapter):
+    """A source with 120 hits (#102): the page loads 50, then "load all" gets the rest. It answers
+    only the query "viele", so the other search tests keep their three hits."""
+
+    def search(
+        self, query: str, limit: int, deadline: float, offset: int = 0
+    ) -> list[SearchResult]:
+        if MANY_QUERY not in query.lower():
+            return SearchList(more=False)
+        return super().search(query, limit, deadline, offset)
+
+
+def many_adapter() -> FakeMany:
+    return FakeMany(
+        spec_for("many", label="Many", kinds=("direct",), allowed_hosts=("many.example",)),
+        results=[
+            result(
+                "many",
+                f"m{number:03d}",
+                title=f"Folge {number}",
+                page_url="",
+                kind="direct",
+                suggested_target="movies",
+                suggested_metadata={"title": f"Folge {number}", "year": 2020},
+            )
+            for number in range(1, MANY_HITS + 1)
+        ],
+    )

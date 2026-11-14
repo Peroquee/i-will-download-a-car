@@ -1,6 +1,6 @@
 # The search page (issue #86)
 
-One search field asks several **open, legal** sources at once and shows the hits in one list. A
+One search field asks several **open, legal** sources at once and shows the hits grouped by source. A
 click on a hit starts the download through the pipeline the app already has: a `.torrent` goes
 to qBittorrent behind the VPN killswitch, a YouTube video to yt-dlp, a plain file to the
 direct-download worker through the VPN proxy. The result lands in the normal Jellyfin libraries.
@@ -37,9 +37,18 @@ navigation) and needs the same login as everything else.
    "Von der Verwaltung ausgeschaltet" next to it.
 2. Enter a query of 2 to 120 printable characters and submit. The page asks all ticked sources
    at once and shows their hits in one list; a source that is slow, down or refuses us becomes a
-   warning above the list, and the other sources' hits are still shown.
-3. Each hit shows its title, source, size (or duration), licence (or "Lizenz unbekannt") and,
-   when the source has a page on one of its allowed hosts, a link to it that opens in a new tab.
+   warning in its own group, and the other sources' hits are still shown.
+3. The hits are grouped by source: one heading per source with its hit count, its warning (if it
+   failed), and the hits below it in the source's order (a source that dates its hits, like
+   MediathekView, is shown oldest first, so a season stands in episode order). Each hit shows its
+   title, size (or duration) and, when the source has a page on one of its allowed hosts, a link
+   to it that opens in a new tab. The page shows no licence: the app is private and every user
+   knows the downloads are private copies (#102).
+   **More hits (#102):** a source's first page has 50 hits. Its group has *Weitere Treffer laden*
+   (the next 50), *Alle laden* (page after page, with progress and a *Abbrechen* button; the server
+   paces the pages by the source's rate limit) and *Alle dieser Quelle auswählen*. At most 500 hits
+   per source and search are loaded (YouTube: 100, the most `ytsearchN` gives); at the cap the group
+   says so and asks to narrow the search. *Alle auswählen* takes every hit loaded so far.
 4. Choose the target that fits the result (movies, series, audiobooks or music for a torrent; also
    video for a direct file; video or music for YouTube), click *Herunterladen* and check the
    prefilled metadata fields (title/year, author/title, artist/album, season/episode or channel).
@@ -76,11 +85,11 @@ The registry holds #92 Internet Archive, #93 MediathekView, #94 YouTube (off by 
 
 | Name | What | Legal basis | Download kind |
 |---|---|---|---|
-| `internet_archive` | Internet Archive (`archive.org`): films and audio from its JSON API | The uploader's licence in `metadata.licenseurl`/`rights` is shown with each hit; items without a CC/public-domain statement are marked "Lizenz unbekannt" | torrent, direct |
+| `internet_archive` | Internet Archive (`archive.org`): films and audio from its JSON API | The uploader's licence in `metadata.licenseurl`/`rights` is returned in the hit's `licence` field (the page does not show it) | torrent, direct |
 | `mediathekview` | MediathekViewWeb: programmes the public broadcasters offer in their media libraries (ARD, ZDF, MDR, NDR, WDR, BR, PHOENIX, SR, …) | Freely offered public broadcasts; a private copy for personal use under § 53 UrhG, only for the owner's private Jellyfin server | `direct` |
-| `youtube` | Public video search through yt-dlp's `ytsearch25:` (off by default) | Standard YouTube licence ("YouTube (Standard)"); public search results only | `youtube` |
+| `youtube` | Public video search through yt-dlp's `ytsearchN:`, at most 100 hits (off by default) | Standard YouTube licence ("YouTube (Standard)"); public search results only | `youtube` |
 | `librivox` | LibriVox: public-domain audiobooks read by volunteers, through its JSON API | LibriVox releases every recording into the public domain; each hit shows "Public Domain (LibriVox)" | torrent, direct |
-| `wikimedia_commons` | Wikimedia Commons: freely licensed video and audio files through the MediaWiki API | Free licences, taken per file from `extmetadata.LicenseShortName` and shown ("Lizenz unbekannt" when the file states none) | `direct` |
+| `wikimedia_commons` | Wikimedia Commons: freely licensed video and audio files through the MediaWiki API | Free licences, taken per file from `extmetadata.LicenseShortName` and returned in `licence` (empty when the file states none) | `direct` |
 
 LibriVox's API has a documented `id` lookup, so `resolve()` asks for the single record again
 instead of keeping search hits in memory; the Archive BitTorrent built from the record's
@@ -97,8 +106,8 @@ Wikimedia Commons is asked through its MediaWiki API only, with one request per 
 `burst=1`; search and resolve never run in parallel. The only download host is
 `upload.wikimedia.org` — a file served from anywhere else is skipped in the list and refused when
 a download is prepared (the description pages on `commons.wikimedia.org` are not download
-addresses). Every hit shows the licence from the file's `extmetadata.LicenseShortName` with tags
-and entities stripped, or "Lizenz unbekannt".
+addresses). Every hit carries the licence from the file's `extmetadata.LicenseShortName` with tags
+and entities stripped, or an empty one.
 
 ## The page
 
@@ -107,7 +116,7 @@ sources from `GET /api/search/sources` (a source an admin switched off stays vis
 out with the reason) and the hits of every switched-on source. A hit is rendered with
 `textContent` only; its source link is shown only when the address is `https` on one of the
 source's `allowed_hosts` (and then with `rel="noopener noreferrer"`). A failing source is a
-visible warning next to the other sources' hits.
+visible warning in its own group, next to the other sources' hits.
 
 The Download button opens the existing metadata fields (title/year, author/title, ...) prefilled
 from the hit's `suggested_metadata`; confirming sends
@@ -117,12 +126,24 @@ code) as it is.
 
 ## How a search runs
 
-1. `POST /api/search {query, sources?}`: the query is 2 to 120 printable characters.
+1. `POST /api/search {query, sources?, page?}`: the query is 2 to 120 printable characters.
+   `page` maps a source to the page it should answer (`{"mediathekview": 2}`; whole numbers 1 to
+   10, 50 hits each, only for a source that is asked); a source without an entry answers page 1.
+   The answer lists the hits, the warnings, the sources asked and, for each source that answered,
+   `more` (a next page exists) and `capped` (it exists, but the 500 cap, or the source's lower
+   `SourceSpec.max_hits`, stops it). A bad `page` is a `422`.
 2. The service asks every switched-on source in its own thread, each with a 15-second deadline
    (`ytp.search.service`). A source that is slow, down or refusing us becomes a warning; the hits
-   of the others are shown anyway.
-3. Hits of the same (source, query) are cached for 10 minutes (at most 200 entries, keyed by a
-   hash). One search per account runs at a time; a second one answers `429`.
+   of the others are shown anyway. Each source's adapter answers one page with its API's own
+   paging: MediathekView `offset`/`size`, Internet Archive `page`/`rows`, LibriVox
+   `offset`/`limit`, Wikimedia Commons `gsroffset`/`gsrlimit`, YouTube `ytsearchN` (the tail of
+   the list). The adapter says whether a next page exists (`SearchList.more`), because only it
+   knows which entries of the answer it could use; a plain list means "a full page may be
+   followed by another".
+3. Hits of the same (source, query, page) are cached for 10 minutes (at most 200 entries, keyed by
+   a hash). One search per account runs at a time; a second one answers `429`. *Alle laden* is
+   the page asking for page 2, 3, ... one after the other: every page takes a token of the
+   source's bucket, so a source with one request per second sees one request per second.
 
 ## Privacy
 
@@ -131,7 +152,7 @@ asked, the query's **length**, an 8-hex-character `query_tag`, the number of hit
 sources and the duration — never the query itself. The tag is an HMAC-SHA256 of the query under a
 random key made when the service starts and never written anywhere: within one run the same
 query has the same tag, so repeats are visible, but the tag cannot be turned back into a query.
-The in-memory answer cache is keyed by a SHA-256 of (source, casefolded query, limit) and is not
+The in-memory answer cache is keyed by a SHA-256 of (source, casefolded query, limit, offset) and is not
 persisted. The browser sends the query only in the POST body to this app, never in a URL, and the
 page loads no third-party script. The query does go to the source APIs that are asked; that is
 what searching them means.
@@ -144,7 +165,8 @@ current registry before the fetch — a stored address is not trusted for being 
 ## Limits
 
 * The query is 2 to 120 printable characters (control characters and newlines are refused).
-  Each source gets at most 25 hits. Every source has 15 seconds per search (plus one second of
+  A page has 50 hits and a source gives at most 500 per search (`MAX_HITS`, ten pages; YouTube
+  100). Every source has 15 seconds per request (plus one second of
   grace); a source that misses it becomes a warning, the other sources' hits are returned.
 * Every source is asked at the rate in its `SourceSpec` (currently one request per second, burst
   one); the same bucket is taken for a download's `resolve()`, so a page cannot bypass it.
@@ -202,5 +224,7 @@ Every merge request that adds or changes a source answers each point, in the des
 - [ ] `allowed_hosts` is minimal: only the hosts downloads really come from.
 - [ ] Fixtures are recorded with a script under `scripts/dev/`; no test uses the network.
 - [ ] No credentials, no bypassing of access controls (no login, no cookie tricks, no paywall).
-- [ ] The licence of every hit is shown, or "Lizenz unbekannt" when the source does not say.
+- [ ] The adapter pages through the source's own API (`offset` of a whole page) and says in
+      `SearchList.more` whether a next page exists; the licence the source states is returned in
+      `licence` (the page does not show it).
 - [ ] There is a test with a hostile fixture (markup in a title, a download on a wrong host).

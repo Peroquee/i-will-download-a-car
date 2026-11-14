@@ -279,7 +279,8 @@ def episode_hit(item_id, title, published, **suggested):
     }
 
 
-# Listed newest first, as the API sends them. Broadcast order: oldest (id 3), 200 (id 2), 300 (id 1).
+# Listed newest first, as the API sends them; the page shows a group oldest first, so the field ids
+# (search-field-<n>-...) follow the broadcast order: e3 is 1, e2 is 2, e1 is 3.
 UNNUMBERED = [
     episode_hit("e1", "Das Finale", 300),
     episode_hit("e2", "Mitte", 200),
@@ -329,9 +330,9 @@ def test_unnumbered_mediathek_episodes_are_numbered_by_date_and_shown_before_any
     )
     assert out["errors"] == [], out["errors"]
     assert out["reads"]["#search-bulk-number"]["hidden"] is False
-    # Oldest first: id 3 gets 4, id 2 gets 5, id 1 gets 6. Nothing was sent yet.
+    # Oldest first: the first row (e3) gets 4, then 5 and 6. Nothing was sent yet.
     assert [out["reads"][f"#search-field-{n}-episode"]["value"] for n in (1, 2, 3)] == [
-        "6", "5", "4",
+        "4", "5", "6",
     ]  # fmt: skip
     assert out["reads"]["#search-field-3-season"]["value"] == "1"
     assert sent_bodies(out, "POST", "/api/search/download") == []
@@ -374,7 +375,7 @@ def test_numbers_read_from_the_title_stay_and_only_the_gaps_are_numbered():
         hits,
         [
             {"click": "#search-bulk-number-apply"},
-            {"read": "#search-field-3-episode"},
+            {"read": "#search-field-1-episode"},
             {"click": "#search-bulk-download"},
         ],
     )
@@ -382,7 +383,7 @@ def test_numbers_read_from_the_title_stay_and_only_the_gaps_are_numbered():
     sent = {b["item_id"]: b["metadata"] for b in sent_bodies(out, "POST", "/api/search/download")}
     assert sent["e2"]["episode"] == 2, "the recognised number is never overwritten"
     assert (sent["e3"]["episode"], sent["e1"]["episode"]) == (1, 3), "2 is taken: 1, then 3"
-    assert out["reads"]["#search-field-3-episode"]["value"] == "1", "shown in the hit's own field"
+    assert out["reads"]["#search-field-1-episode"]["value"] == "1", "shown in the hit's own field"
 
 
 @needs_node
@@ -434,7 +435,11 @@ def test_the_numbering_is_offered_only_for_a_direct_series_with_a_missing_episod
         "/search",
         answers={
             "/api/search/sources": MEDIATHEK_SOURCES,
-            "POST /api/search": {"results": UNNUMBERED, "warnings": [], "sources": ["x"]},
+            "POST /api/search": {
+                "results": UNNUMBERED,
+                "warnings": [],
+                "sources": ["mediathekview"],
+            },
         },
         steps=[
             {"set": "#search-query", "value": "sendung"},
@@ -464,7 +469,7 @@ def test_sending_with_an_episode_missing_names_the_hit_and_keeps_the_buttons_usa
     )
     assert out["errors"] == [], out["errors"]
     status = out["reads"]["#search-bulk-result"]["text"]
-    assert "Das Finale" in status
+    assert "Der Anfang" in status, "the first hit in the shown (oldest first) order"
     assert "Every Mediathek episode needs a number" in status
     assert out["reads"]["#search-bulk-download"]["disabled"] is False
     assert out["reads"]["#search-bulk-number-apply"]["disabled"] is False
@@ -487,7 +492,7 @@ def test_an_emptied_number_blocks_the_send_and_names_the_hit():
     assert sent_bodies(out, "POST", "/api/search/download") == [], (
         "an emptied number blocks the send"
     )
-    assert "Das Finale" in out["reads"]["#search-bulk-result"]["text"]
+    assert "Der Anfang" in out["reads"]["#search-bulk-result"]["text"]
 
 
 @needs_node
@@ -502,7 +507,11 @@ def test_the_search_page_shows_the_episode_label_for_direct_series_in_both_langu
         language="de-DE",
         answers={
             "/api/search/sources": MEDIATHEK_SOURCES,
-            "POST /api/search": {"results": UNNUMBERED, "warnings": [], "sources": ["x"]},
+            "POST /api/search": {
+                "results": UNNUMBERED,
+                "warnings": [],
+                "sources": ["mediathekview"],
+            },
         },
         steps=[
             *SEARCH_STEPS[:2],
@@ -515,6 +524,478 @@ def test_the_search_page_shows_the_episode_label_for_direct_series_in_both_langu
     )
     assert "Folge (Nummer)" in de["reads"]["#search-results"]["text"]
     assert "ganzer Staffel" not in de["reads"]["#search-results"]["text"]
+
+
+# --- grouped by source, more hits, no licence (#102) -------------------------------------------
+
+
+def sources_of(*names):
+    return {
+        "sources": [
+            {
+                "name": name,
+                "label": name.title(),
+                "enabled": True,
+                "kinds": ["direct"],
+                "allowed_hosts": ["archive.example"],
+                "default_target": "movies",
+            }
+            for name in names
+        ]
+    }
+
+
+def hit(source, number, **extra):
+    return {
+        "source": source,
+        "item_id": f"{source}{number:04d}",
+        "title": f"{source} hit {number}",
+        "kind": "direct",
+        "suggested_target": "movies",
+        "suggested_metadata": {"title": f"{source} hit {number}", "year": 2020},
+        "licence": "CC BY 4.0",
+        **extra,
+    }
+
+
+def page_answer(source, start, count, *, more, capped=False, warnings=()):
+    """The answer of POST /api/search for one source's page: `count` hits from number `start`."""
+    return {
+        "results": [hit(source, number) for number in range(start, start + count)],
+        "warnings": list(warnings),
+        "sources": [source],
+        "more": {source: more},
+        "capped": {source: capped},
+    }
+
+
+def grouped_page(steps, first, *names, **answers):
+    """Search once (the answer `first`), then run `steps`. Later searches wait for a release."""
+    return page(
+        "/search",
+        answers={
+            "/api/search/sources": sources_of(*names),
+            "POST /api/search": {"__hold": True},
+            **answers,
+        },
+        steps=[
+            {"set": "#search-query", "value": "sendung"},
+            {"submit": "#search-form"},
+            {"release": "POST /api/search", "answer": first},
+            *steps,
+        ],
+    )
+
+
+def search_posts(out):
+    return sent_bodies(out, "POST", "/api/search")
+
+
+def release(answer):
+    return {"release": "POST /api/search", "answer": answer}
+
+
+FIRST_FIFTY = page_answer("big", 1, 50, more=True)
+
+
+@needs_node
+def test_the_hits_are_grouped_by_source_with_a_heading_a_count_and_the_sources_warning():
+    first = {
+        "results": [hit("alpha", 1), hit("beta", 1), hit("alpha", 2)],
+        "warnings": [{"source": "gamma", "message": "Gamma is down"}],
+        "sources": ["alpha", "beta", "gamma", "delta"],
+        "more": {"alpha": False, "beta": False},
+        "capped": {"alpha": False, "beta": False},
+    }
+    out = grouped_page(
+        [
+            {"read": "#search-group-alpha"},
+            {"read": "#search-group-alpha-hits"},
+            {"read": "#search-group-beta-hits"},
+            {"read": "#search-group-gamma-warning"},
+            {"read": "#search-group-gamma-hits"},
+            {"read": "#search-results"},
+            {"read": "#search-status"},
+        ],
+        first,
+        "alpha", "beta", "gamma", "delta",
+    )  # fmt: skip
+    assert out["errors"] == [], out["errors"]
+    reads = out["reads"]
+    assert reads["#search-group-alpha-hits"]["children"] == 2
+    assert reads["#search-group-beta-hits"]["children"] == 1
+    assert reads["#search-group-gamma-hits"]["children"] == 0
+    assert "Alpha" in reads["#search-group-alpha"]["text"]
+    assert "2 hits" in reads["#search-group-alpha"]["text"]
+    assert "Gamma is down" in reads["#search-group-gamma-warning"]["text"]
+    everything = reads["#search-results"]["text"]
+    assert "Delta" not in everything, "a source with neither hits nor a warning is no group"
+    assert reads["#search-status"]["text"] == "3 hits"
+    assert everything.index("Alpha") < everything.index("Beta") < everything.index("Gamma")
+
+
+@needs_node
+def test_a_group_with_dated_hits_is_oldest_first_and_the_download_follows_the_shown_order():
+    first = {
+        "results": [
+            hit("mv", 1, published=300),
+            hit("mv", 2, published=100),
+            hit("mv", 3, published=200),
+            hit("plain", 1),
+            hit("plain", 2),
+        ],
+        "warnings": [],
+        "sources": ["mv", "plain"],
+        "more": {"mv": False, "plain": False},
+        "capped": {"mv": False, "plain": False},
+    }
+    out = grouped_page(
+        [{"click": "#search-select-all"}, {"click": "#search-bulk-download"}],
+        first,
+        "mv", "plain",
+        **{"POST /api/search/download": QUEUED},
+    )  # fmt: skip
+    assert out["errors"] == [], out["errors"]
+    order = [body["item_id"] for body in sent_bodies(out, "POST", "/api/search/download")]
+    assert order == ["mv0002", "mv0003", "mv0001", "plain0001", "plain0002"]
+
+
+@needs_node
+@pytest.mark.parametrize("language", ["en-GB", "de-DE"])
+def test_no_licence_is_shown_in_any_language(language):
+    out = page(
+        "/search",
+        language=language,
+        answers={
+            "/api/search/sources": sources_of("alpha"),
+            "POST /api/search": page_answer("alpha", 1, 2, more=False),
+        },
+        steps=[
+            {"set": "#search-query", "value": "sendung"},
+            {"submit": "#search-form"},
+            {"read": "#search-results"},
+        ],
+    )
+    text = out["reads"]["#search-results"]["text"]
+    assert "alpha hit 1" in text
+    for word in ("CC BY", "Licen", "Lizenz"):
+        assert word not in text, word
+
+
+@needs_node
+def test_more_hits_are_loaded_page_by_page_into_the_same_group():
+    out = grouped_page(
+        [
+            {"click": "#search-group-big-more"},
+            release(page_answer("big", 51, 50, more=True)),
+            {"click": "#search-group-big-more"},
+            release(page_answer("big", 101, 20, more=False)),
+            {"read": "#search-group-big-hits"},
+            {"read": "#search-group-big-more"},
+            {"read": "#search-group-big-all"},
+            {"read": "#search-group-big-status"},
+            {"read": "#search-group-big"},
+            {"read": "#search-status"},
+        ],
+        FIRST_FIFTY,
+        "big",
+    )
+    assert out["errors"] == [], out["errors"]
+    assert search_posts(out) == [
+        {"query": "sendung", "sources": ["big"]},
+        {"query": "sendung", "sources": ["big"], "page": {"big": 2}},
+        {"query": "sendung", "sources": ["big"], "page": {"big": 3}},
+    ]
+    reads = out["reads"]
+    assert reads["#search-group-big-hits"]["children"] == 120
+    assert "120 hits" in reads["#search-group-big"]["text"]
+    assert reads["#search-status"]["text"] == "120 hits"
+    assert reads["#search-group-big-status"]["text"] == "120 hits loaded."
+    assert reads["#search-group-big-more"]["hidden"] is True, "the last page hides the buttons"
+    assert reads["#search-group-big-all"]["hidden"] is True
+
+
+@needs_node
+def test_while_a_page_loads_nothing_else_can_be_asked():
+    out = grouped_page(
+        [
+            {"click": "#search-group-big-more"},
+            {"read": "#search-group-big-more"},
+            {"read": "#search-group-big-all"},
+            {"read": "#search-submit"},
+            {"read": "#search-group-big-status"},
+        ],
+        FIRST_FIFTY,
+        "big",
+    )
+    reads = out["reads"]
+    assert reads["#search-group-big-more"]["disabled"] is True
+    assert reads["#search-group-big-all"]["disabled"] is True
+    assert reads["#search-submit"]["disabled"] is True
+    assert "Loading hits from Big" in reads["#search-group-big-status"]["text"]
+
+
+@needs_node
+def test_load_all_fetches_page_after_page_until_the_source_has_no_more():
+    out = grouped_page(
+        [
+            {"click": "#search-group-big-all"},
+            release(page_answer("big", 51, 50, more=True)),
+            release(page_answer("big", 101, 20, more=False)),
+            {"read": "#search-group-big-hits"},
+            {"read": "#search-group-big-status"},
+            {"click": "#search-select-all"},
+            {"read": "#search-selection-count"},
+            {"read": "#search-group-big-cancel"},
+        ],
+        FIRST_FIFTY,
+        "big",
+    )
+    assert out["errors"] == [], out["errors"]
+    posts = search_posts(out)
+    assert [post.get("page") for post in posts] == [None, {"big": 2}, {"big": 3}]
+    reads = out["reads"]
+    assert reads["#search-group-big-hits"]["children"] == 120
+    assert reads["#search-selection-count"]["text"] == "120 selected"
+    assert reads["#search-group-big-cancel"]["hidden"] is True
+    assert reads["#search-group-big-status"]["text"] == "All 120 hits loaded."
+
+
+@needs_node
+def test_load_all_shows_its_progress_and_a_cancel_button_while_it_runs():
+    out = grouped_page(
+        [
+            {"click": "#search-group-big-all"},
+            {"read": "#search-group-big-cancel"},
+            {"read": "#search-group-big-more"},
+            {"read": "#search-group-big-status"},
+        ],
+        FIRST_FIFTY,
+        "big",
+    )
+    reads = out["reads"]
+    assert reads["#search-group-big-cancel"]["hidden"] is False
+    assert reads["#search-group-big-more"]["hidden"] is True
+    assert "50 hits loaded" in reads["#search-group-big-status"]["text"]
+
+
+@needs_node
+def test_cancel_stops_load_all_after_the_running_page_and_keeps_what_was_loaded():
+    out = grouped_page(
+        [
+            {"click": "#search-group-big-all"},
+            {"click": "#search-group-big-cancel"},
+            release(page_answer("big", 51, 50, more=True)),
+            {"read": "#search-group-big-hits"},
+            {"read": "#search-group-big-status"},
+            {"read": "#search-group-big-more"},
+            {"read": "#search-submit"},
+        ],
+        FIRST_FIFTY,
+        "big",
+    )
+    assert out["errors"] == [], out["errors"]
+    assert len(search_posts(out)) == 2, "no third request after the cancel"
+    reads = out["reads"]
+    assert reads["#search-group-big-hits"]["children"] == 100
+    assert reads["#search-group-big-status"]["text"] == "Stopped at 100 hits."
+    assert reads["#search-group-big-more"]["hidden"] is False, "the user may go on later"
+    assert reads["#search-submit"]["disabled"] is False
+
+
+@needs_node
+def test_the_cap_ends_the_loading_with_a_note_and_no_buttons():
+    out = grouped_page(
+        [
+            {"click": "#search-group-big-all"},
+            release(page_answer("big", 51, 50, more=False, capped=True)),
+            {"read": "#search-group-big-status"},
+            {"read": "#search-group-big-more"},
+            {"read": "#search-group-big-all"},
+        ],
+        FIRST_FIFTY,
+        "big",
+    )
+    reads = out["reads"]
+    assert "100 hits loaded." in reads["#search-group-big-status"]["text"]
+    assert "no more per search" in reads["#search-group-big-status"]["text"]
+    assert reads["#search-group-big-more"]["hidden"] is True
+    assert reads["#search-group-big-all"]["hidden"] is True
+
+
+@needs_node
+def test_a_failed_page_is_the_groups_warning_and_keeps_the_hits_and_the_buttons():
+    out = grouped_page(
+        [
+            {"click": "#search-group-big-more"},
+            release({"__status": 429, "body": {"detail": "a search of this account is running"}}),
+            {"read": "#search-group-big-hits"},
+            {"read": "#search-group-big-warning"},
+            {"read": "#search-group-big-more"},
+            {"read": "#search-submit"},
+            {"click": "#search-group-big-more"},
+            release(page_answer("big", 51, 50, more=True)),
+        ],
+        FIRST_FIFTY,
+        "big",
+    )
+    assert out["errors"] == [], out["errors"]
+    reads = out["reads"]
+    assert "a search of this account is running" in reads["#search-group-big-warning"]["text"]
+    assert reads["#search-group-big-more"]["disabled"] is False
+    assert reads["#search-submit"]["disabled"] is False
+    assert [post.get("page") for post in search_posts(out)] == [None, {"big": 2}, {"big": 2}]
+
+
+@needs_node
+def test_a_source_warning_on_a_later_page_keeps_the_page_number_for_a_retry():
+    slow = {"source": "big", "message": "Big is slow"}
+    out = grouped_page(
+        [
+            {"click": "#search-group-big-all"},
+            release(page_answer("big", 0, 0, more=False, warnings=[slow])),
+            {"read": "#search-group-big-warning"},
+            {"read": "#search-group-big-hits"},
+            {"click": "#search-group-big-more"},
+            release(page_answer("big", 51, 50, more=False)),
+            {"read": "#search-group-big-warning"},
+            {"read": "#search-group-big-hits"},
+        ],
+        FIRST_FIFTY,
+        "big",
+    )
+    assert out["errors"] == [], out["errors"]
+    assert [post.get("page") for post in search_posts(out)] == [None, {"big": 2}, {"big": 2}]
+    assert out["reads"]["#search-group-big-hits"]["children"] == 100
+    assert out["reads"]["#search-group-big-warning"]["text"] == "", "a good page clears the warning"
+
+
+@needs_node
+def test_a_hit_that_comes_again_is_not_listed_twice():
+    again = page_answer("big", 40, 20, more=False)
+    out = grouped_page(
+        [
+            {"click": "#search-group-big-more"},
+            release(again),
+            {"read": "#search-group-big-hits"},
+            {"read": "#search-group-big"},
+        ],
+        FIRST_FIFTY,
+        "big",
+    )
+    assert out["reads"]["#search-group-big-hits"]["children"] == 59, "50 + 20 - the 11 repeated"
+    assert "59 hits" in out["reads"]["#search-group-big"]["text"]
+
+
+@needs_node
+def test_select_all_of_a_source_selects_only_its_hits_and_select_all_every_loaded_hit():
+    first = {
+        "results": [
+            hit("alpha", 1),
+            hit("alpha", 2),
+            hit("beta", 1),
+            hit("beta", 2),
+            hit("beta", 3),
+        ],
+        "warnings": [],
+        "sources": ["alpha", "beta"],
+        "more": {"alpha": False, "beta": False},
+        "capped": {"alpha": False, "beta": False},
+    }
+    out = grouped_page(
+        [
+            {"click": "#search-group-alpha-select"},
+            {"read": "#search-selection-count"},
+            {"click": "#search-group-beta-select"},
+            {"read": "#search-group-beta"},
+            {"click": "#search-select-none"},
+            {"click": "#search-select-all"},
+            {"read": "#search-selection-count"},
+        ],
+        first,
+        "alpha", "beta",
+    )  # fmt: skip
+    assert out["errors"] == [], out["errors"]
+    assert out["reads"]["#search-selection-count"]["text"] == "5 selected"
+
+
+@needs_node
+def test_a_source_selection_counts_only_that_source():
+    first = {
+        "results": [hit("alpha", 1), hit("alpha", 2), hit("beta", 1)],
+        "warnings": [],
+        "sources": ["alpha", "beta"],
+        "more": {"alpha": False, "beta": False},
+        "capped": {"alpha": False, "beta": False},
+    }
+    out = grouped_page(
+        [{"click": "#search-group-alpha-select"}, {"read": "#search-selection-count"}],
+        first,
+        "alpha", "beta",
+    )  # fmt: skip
+    assert out["reads"]["#search-selection-count"]["text"] == "2 selected"
+
+
+@needs_node
+def test_a_selection_survives_loading_more_and_select_all_then_takes_the_new_hits_too():
+    out = grouped_page(
+        [
+            {"click": "#search-select-all"},
+            {"click": "#search-group-big-more"},
+            release(page_answer("big", 51, 50, more=True)),
+            {"read": "#search-selection-count"},
+            {"click": "#search-select-all"},
+        ],
+        FIRST_FIFTY,
+        "big",
+    )
+    assert out["errors"] == [], out["errors"]
+    assert out["reads"]["#search-selection-count"]["text"] == "50 selected"
+    again = grouped_page(
+        [
+            {"click": "#search-select-all"},
+            {"click": "#search-group-big-more"},
+            release(page_answer("big", 51, 50, more=True)),
+            {"click": "#search-select-all"},
+            {"read": "#search-selection-count"},
+        ],
+        FIRST_FIFTY,
+        "big",
+    )
+    assert again["reads"]["#search-selection-count"]["text"] == "100 selected"
+
+
+@needs_node
+def test_a_new_search_replaces_the_groups_and_asks_page_one_again():
+    out = grouped_page(
+        [
+            {"set": "#search-query", "value": "other"},
+            {"submit": "#search-form"},
+            release(page_answer("big", 200, 3, more=False)),
+            {"read": "#search-group-big-hits"},
+            {"read": "#search-group-big-more"},
+        ],
+        FIRST_FIFTY,
+        "big",
+    )
+    assert out["errors"] == [], out["errors"]
+    assert out["reads"]["#search-group-big-hits"]["children"] == 3
+    assert out["reads"]["#search-group-big-more"]["hidden"] is True
+    assert [post["query"] for post in search_posts(out)] == ["sendung", "other"]
+
+
+@needs_node
+def test_loading_more_asks_for_the_query_of_the_search_not_for_what_is_typed_now():
+    out = grouped_page(
+        [
+            {"set": "#search-query", "value": "something else entirely"},
+            {"click": "#search-group-big-more"},
+            release(page_answer("big", 51, 50, more=True)),
+        ],
+        FIRST_FIFTY,
+        "big",
+    )
+    assert search_posts(out)[1]["query"] == "sendung"
 
 
 @needs_node

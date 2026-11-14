@@ -11,7 +11,12 @@
    Since #100 several hits can be ticked and downloaded together: one shared target and shared
    metadata, each hit keeps its own defaults (an episode's title, season and episode), a hit whose
    details are not recognised asks for them, and the hits are sent one after another through the
-   existing route. The summary counts what happened. */
+   existing route. The summary counts what happened.
+
+   Since #102 the hits are grouped by source (one heading, its warning, its buttons) and each
+   source can load more: 50 hits per page through `POST /api/search` with `page`, "load all" fetches
+   page after page (the server paces them by the source's rate limit) up to the cap the server
+   reports, and the user can stop it. The licence is not shown: the app is private. */
 (function (root) {
   "use strict";
 
@@ -24,7 +29,10 @@
     var sources = null;        // the last /api/search/sources answer
     var sourcesFailed = false;
     var renderedSources = false;
-    var lastData = null;       // the last {results, warnings} of a search
+    var groups = null;         // null = no search yet; else one entry per source with hits or a warning
+    var lastQuery = "";        // the query the groups came from (the input may have been edited since)
+    var groupRuntime = {};     // source name -> the DOM nodes of its group
+    var loadingAll = null;     // {name, cancelled} while "load all" runs
     var lastStatus = null;     // {key, vars, kind}: re-applied after a language switch
     var lastBulkStatus = null; // the same for the selection's summary
     var busy = false;
@@ -159,8 +167,13 @@
 
     /* ------------------------------------------------------------ the selection */
 
+    /* Every loaded hit, in the order the page shows them: group by group. */
     function resultHits() {
-      return lastData && Array.isArray(lastData.results) ? lastData.results : [];
+      var hits = [];
+      (groups || []).forEach(function (group) {
+        shownHits(group).forEach(function (hit) { hits.push(hit); });
+      });
+      return hits;
     }
 
     function hitKey(hit) { return L.searchSelectionKey(hit); }
@@ -296,10 +309,13 @@
        "search-bulk-number-apply"].forEach(function (id) { $(id).disabled = disabled; });
       var boxes = $("search-results").querySelectorAll(".search-select");
       for (var i = 0; i < boxes.length; i += 1) boxes[i].disabled = disabled;
-      var perHit = $("search-results").querySelectorAll(".search-download, .search-target");
+      var perHit = $("search-results").querySelectorAll(
+        ".search-download, .search-target, .search-group-select"
+      );
       for (var k = 0; k < perHit.length; k += 1) perHit[k].disabled = disabled;
       var inputs = $("search-bulk-fields").querySelectorAll("input");
       for (var j = 0; j < inputs.length; j += 1) inputs[j].disabled = disabled;
+      updateGroupControls();
     }
 
     function onSelectionChange() {
@@ -333,14 +349,6 @@
         return L.formatBytes(hit.size_bytes, ctx.lang());
       }
       return L.searchDuration(hit.duration_s);
-    }
-
-    function licenceNode(hit) {
-      var licence = String(hit.licence || "").trim();
-      if (!licence) {
-        return el("span", "search-licence search-licence-unknown", t("search.licence_unknown"));
-      }
-      return el("span", "search-licence", t("search.licence", { licence: licence }));
     }
 
     function metadataValues(hit, target) {
@@ -505,20 +513,12 @@
       });
       selectLabel.appendChild(checkbox);
       head.appendChild(selectLabel);
-      head.appendChild(el("h2", "search-hit-title", hit.title));
+      head.appendChild(el("h3", "search-hit-title", hit.title));
       item.appendChild(head);
 
-      var meta = el("p", "search-hit-meta");
-      var source = sourceByName(hit.source);
-      meta.appendChild(el("span", "search-hit-source", source ? source.label : hit.source));
+      /* The source is the group's heading; the licence is not shown (#102). */
       var extra = sizeText(hit);
-      if (extra) {
-        meta.appendChild(el("span", "search-hit-sep", " · "));
-        meta.appendChild(el("span", "search-hit-size", extra));
-      }
-      meta.appendChild(el("span", "search-hit-sep", " · "));
-      meta.appendChild(licenceNode(hit));
-      item.appendChild(meta);
+      if (extra) item.appendChild(el("p", "search-hit-meta", extra));
 
       /* Only a page address on the source's own, allowed hosts becomes a link. */
       var href = L.searchLink(hit.page_url, allowedHosts(hit.source));
@@ -570,6 +570,7 @@
       item.appendChild(editor);
       item.appendChild(resultNode);
       hitRuntime[key] = {
+        item: item,
         hitId: hitId,
         checkbox: checkbox,
         editor: editor,
@@ -590,23 +591,281 @@
 
     /* ------------------------------------------------------------ the results */
 
-    function renderWarnings(warnings) {
-      var box = $("search-warnings");
-      box.textContent = "";
-      box.hidden = !warnings || warnings.length === 0;
-      (warnings || []).forEach(function (warning) {
-        var source = sourceByName(warning.source);
-        var label = source ? source.label : warning.source;
-        var item = el("li", "search-warning");
-        item.textContent = t("search.source_error", { label: label, message: warning.message });
-        box.appendChild(item);
+    /* ---- the groups (#102) ---- */
+
+    function sourceLabel(name) {
+      var source = sourceByName(name);
+      return source && source.label ? source.label : name;
+    }
+
+    /* The hits of a group as they are shown: oldest first when every hit says when it was
+       published (a season is then in episode order), else in the order the source gave them. */
+    function shownHits(group) {
+      var hits = group.hits.slice();
+      var dated = hits.length > 0 && hits.every(function (hit) {
+        return typeof hit.published === "number" && isFinite(hit.published);
+      });
+      if (!dated) return hits;
+      return hits.map(function (hit, index) { return { hit: hit, index: index }; })
+        .sort(function (a, b) {
+          return a.hit.published - b.hit.published || a.index - b.index;
+        })
+        .map(function (entry) { return entry.hit; });
+    }
+
+    function groupByName(name) {
+      for (var i = 0; i < (groups || []).length; i += 1) {
+        if (groups[i].name === name) return groups[i];
+      }
+      return null;
+    }
+
+    /* One entry per source that has hits or a warning, in the order the server asked them. */
+    function makeGroups(data) {
+      var results = Array.isArray(data.results) ? data.results : [];
+      var warnings = Array.isArray(data.warnings) ? data.warnings : [];
+      var more = data.more && typeof data.more === "object" ? data.more : {};
+      var capped = data.capped && typeof data.capped === "object" ? data.capped : {};
+      var names = Array.isArray(data.sources) ? data.sources : [];
+      var made = [];
+      names.forEach(function (name) {
+        var hits = results.filter(function (hit) { return hit.source === name; });
+        var warning = warnings.filter(function (item) { return item.source === name; })[0];
+        if (!hits.length && !warning) return;
+        made.push({
+          name: name,
+          hits: hits,
+          page: 1,
+          more: more[name] === true,
+          capped: capped[name] === true,
+          warning: warning ? String(warning.message) : "",
+          status: null,   // {key, vars, kind}: re-applied after a language switch
+        });
+      });
+      return made;
+    }
+
+    function setGroupStatus(group, key, vars, kind) {
+      group.status = key ? { key: key, vars: vars, kind: kind } : null;
+      var run = groupRuntime[group.name];
+      if (!run) return;
+      run.status.textContent = key ? t(key, vars) : "";
+      run.status.className = "result search-group-status" + (kind ? " " + kind : "");
+    }
+
+    function totalHits() { return resultHits().length; }
+
+    /* Which of a group's buttons make sense now: the load buttons need a next page, and nothing
+       loads while another load, a search, a prompt or a running batch holds the one request. */
+    function updateGroupControls() {
+      var blocked = busy || bulkRunning || bulkPrompting;
+      (groups || []).forEach(function (group) {
+        var run = groupRuntime[group.name];
+        if (!run) return;
+        var loading = loadingAll !== null && loadingAll.name === group.name;
+        run.more.hidden = !group.more || loading;
+        run.all.hidden = !group.more || loading;
+        run.cancel.hidden = !loading;
+        run.more.disabled = blocked;
+        run.all.disabled = blocked;
+        run.cancel.disabled = false;
+        run.select.disabled = bulkRunning || bulkPrompting;
+      });
+      $("search-submit").disabled = busy;
+    }
+
+    function refreshGroup(group) {
+      var run = groupRuntime[group.name];
+      if (!run) return;
+      run.count.textContent = t("search.group_count", { n: group.hits.length });
+      run.warning.textContent = group.warning
+        ? t("search.source_error", { label: sourceLabel(group.name), message: group.warning })
+        : "";
+      run.select.hidden = group.hits.length === 0;
+      /* A hit that is already on the page keeps its row (selection, editor, result line); only
+         the order is set again, which also puts a newly loaded older episode in its place. */
+      shownHits(group).forEach(function (hit) {
+        var key = hitKey(hit);
+        var runtime = hitRuntime[key];
+        run.list.appendChild(runtime ? runtime.item : buildHit(hit));
+      });
+      if (group.status) setGroupStatus(group, group.status.key, group.status.vars, group.status.kind);
+      updateGroupControls();
+    }
+
+    function buildGroup(group) {
+      var section = el("section", "search-group");
+      section.id = "search-group-" + group.name;
+      var head = el("div", "search-group-head");
+      var title = el("h2", "search-group-title", sourceLabel(group.name));
+      var count = el("span", "search-group-count");
+      title.appendChild(count);
+      head.appendChild(title);
+      var actions = el("div", "search-group-actions");
+      function button(className, key) {
+        var node = el("button", "ghost " + className, t(key));
+        node.type = "button";
+        node.id = "search-group-" + group.name + "-" + className.replace("search-group-", "");
+        actions.appendChild(node);
+        return node;
+      }
+      var select = button("search-group-select", "search.group_select");
+      var more = button("search-group-more", "search.group_more");
+      var all = button("search-group-all", "search.group_all");
+      var cancel = button("search-group-cancel", "search.group_cancel");
+      head.appendChild(actions);
+      section.appendChild(head);
+      var status = el("p", "result search-group-status");
+      status.id = "search-group-" + group.name + "-status";
+      status.setAttribute("role", "status");
+      status.setAttribute("aria-live", "polite");
+      section.appendChild(status);
+      var warning = el("p", "search-group-warning");
+      warning.id = "search-group-" + group.name + "-warning";
+      warning.setAttribute("role", "alert");
+      section.appendChild(warning);
+      var list = el("ol", "search-group-hits");
+      list.id = "search-group-" + group.name + "-hits";
+      section.appendChild(list);
+      groupRuntime[group.name] = {
+        section: section, count: count, select: select, more: more, all: all, cancel: cancel,
+        status: status, warning: warning, list: list,
+      };
+      select.addEventListener("click", function () { selectGroup(group); });
+      more.addEventListener("click", function () { loadMore(group); });
+      all.addEventListener("click", function () { loadAll(group); });
+      cancel.addEventListener("click", function () {
+        if (loadingAll && loadingAll.name === group.name) loadingAll.cancelled = true;
+      });
+      return section;
+    }
+
+    function selectGroup(group) {
+      group.hits.forEach(function (hit) {
+        selected[hitKey(hit)] = true;
+        var runtime = hitRuntime[hitKey(hit)];
+        if (runtime) runtime.checkbox.checked = true;
+      });
+      onSelectionChange();
+    }
+
+    /* ---- loading more ---- */
+
+    /* The next page of one source: resolves {ok, added}. A failure is the group's status (and its
+       warning when the source said why); the loaded hits stay. */
+    function loadPage(group) {
+      var page = group.page + 1;
+      var pages = {};
+      pages[group.name] = page;
+      return ctx.post("/api/search", { query: lastQuery, sources: [group.name], page: pages })
+        .then(function (reply) {
+          if (reply.status !== 200 || !reply.data || typeof reply.data !== "object") {
+            setGroupStatus(group, null);
+            group.warning = errorText(reply, "search.group_failed");
+            return { ok: false, added: 0 };
+          }
+          var data = reply.data;
+          var warning = (data.warnings || []).filter(function (item) {
+            return item.source === group.name;
+          })[0];
+          if (warning) {
+            group.warning = String(warning.message);
+            return { ok: false, added: 0 };
+          }
+          group.warning = "";
+          var known = {};
+          group.hits.forEach(function (hit) { known[hitKey(hit)] = true; });
+          var added = 0;
+          (data.results || []).forEach(function (hit) {
+            if (hit.source !== group.name || known[hitKey(hit)]) return;
+            known[hitKey(hit)] = true;
+            group.hits.push(hit);
+            added += 1;
+          });
+          group.page = page;
+          group.more = data.more && data.more[group.name] === true;
+          group.capped = data.capped && data.capped[group.name] === true;
+          return { ok: true, added: added };
+        })
+        .catch(function () {
+          group.warning = t("search.group_failed") + " " + t("result.network");
+          return { ok: false, added: 0 };
+        });
+    }
+
+    function startLoading() {
+      busy = true;
+      $("search-results").setAttribute("aria-busy", "true");
+      updateGroupControls();
+    }
+
+    function endLoading(group) {
+      busy = false;
+      $("search-results").setAttribute("aria-busy", "false");
+      refreshGroup(group);
+      setStatus("search.hits", { n: totalHits() }, "ok");
+      updateBulk();
+    }
+
+    function finishedStatus(group, mode) {
+      if (!group.more && group.capped) {
+        setGroupStatus(group, "search.group_capped", { n: group.hits.length }, "");
+      } else if (mode === "all" && !group.more) {
+        setGroupStatus(group, "search.group_done", { n: group.hits.length }, "ok");
+      } else {
+        setGroupStatus(group, "search.group_loaded", { n: group.hits.length }, "ok");
+      }
+    }
+
+    function loadMore(group) {
+      if (busy || !group.more) return;
+      startLoading();
+      setGroupStatus(group, "search.group_loading", { label: sourceLabel(group.name) }, "");
+      loadPage(group).then(function (outcome) {
+        if (outcome.ok) finishedStatus(group, "more");
+        else setGroupStatus(group, null);
+        endLoading(group);
       });
     }
 
-    function renderResults(data) {
-      if (!data) {
-        resetSelection();
-      } else if (bulkPrompting) {
+    /* Page after page until the source has no more, the cap stops it, an error comes or the user
+       cancels. The requests follow each other (the next starts when the last answered), and the
+       server holds each one for the source's rate limit, so the source is never hurried. */
+    function loadAll(group) {
+      if (busy || !group.more) return;
+      loadingAll = { name: group.name, cancelled: false };
+      startLoading();
+      var state = loadingAll;
+
+      function next() {
+        setGroupStatus(group, "search.group_progress", { n: group.hits.length }, "");
+        loadPage(group).then(function (outcome) {
+          refreshGroup(group);
+          if (!outcome.ok) {
+            setGroupStatus(group, null);
+            finish();
+          } else if (state.cancelled) {
+            setGroupStatus(group, "search.group_stopped", { n: group.hits.length }, "");
+            finish();
+          } else if (group.more) {
+            next();
+          } else {
+            finishedStatus(group, "all");
+            finish();
+          }
+        });
+      }
+
+      function finish() {
+        loadingAll = null;
+        endLoading(group);
+      }
+
+      next();
+    }
+
+    function renderResults() {
+      if (bulkPrompting) {
         /* A language switch rebuilds the rows; the open per-hit prompt is gone. */
         bulkPrompting = false;
         clearBulkResult();
@@ -615,10 +874,12 @@
       list.textContent = "";
       serial = 0;
       hitRuntime = {};
-      var results = data && Array.isArray(data.results) ? data.results : [];
-      results.forEach(function (hit) { list.appendChild(buildHit(hit)); });
+      groupRuntime = {};
+      (groups || []).forEach(function (group) {
+        list.appendChild(buildGroup(group));
+        refreshGroup(group);
+      });
       refreshNumberEditors();
-      renderWarnings(data && Array.isArray(data.warnings) ? data.warnings : []);
       updateBulk();
     }
 
@@ -996,8 +1257,8 @@
       $("search-submit").disabled = true;
       list.setAttribute("aria-busy", "true");
       list.textContent = "";
-      renderWarnings([]);
-      lastData = null;
+      groups = null;
+      groupRuntime = {};
       resetSelection();
       updateBulk();
       setStatus("search.searching", null, "");
@@ -1007,23 +1268,25 @@
         $("search-submit").disabled = false;
         list.setAttribute("aria-busy", "false");
         if (reply.status === 200) {
-          lastData = reply.data && typeof reply.data === "object" ? reply.data : {};
-          renderResults(lastData);
-          var count = Array.isArray(lastData.results) ? lastData.results.length : 0;
+          lastQuery = query;
+          groups = makeGroups(reply.data && typeof reply.data === "object" ? reply.data : {});
+          renderResults();
+          var count = totalHits();
           if (count) setStatus("search.hits", { n: count }, "ok");
           else setStatus("search.none", null, "bad");
         } else {
-          lastData = null;
-          renderResults(null);
+          groups = null;
+          renderResults();
           setStatusText(errorText(reply, "search.failed"), "bad");
         }
+        updateGroupControls();
         if (typeof statusNode().focus === "function") statusNode().focus();
       }).catch(function () {
         busy = false;
         $("search-submit").disabled = false;
         list.setAttribute("aria-busy", "false");
-        lastData = null;
-        renderResults(null);
+        groups = null;
+        renderResults();
         setStatusText(t("search.failed") + " " + t("result.network"), "bad");
         if (typeof statusNode().focus === "function") statusNode().focus();
       });
@@ -1033,7 +1296,7 @@
 
     function render() {
       if (sources !== null || sourcesFailed) renderSources();
-      if (lastData) renderResults(lastData);
+      if (groups) renderResults();
       else updateBulk();
       if (lastStatus && lastStatus.key) setStatus(lastStatus.key, lastStatus.vars, lastStatus.kind);
       else if (lastStatus) setStatusText(lastStatus.text, lastStatus.kind);
