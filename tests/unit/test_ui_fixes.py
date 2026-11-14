@@ -224,17 +224,18 @@ def nav_html() -> str:
 def test_there_is_a_real_navigation_with_its_places_in_order():
     nav = nav_html()
     items = re.findall(r'id="(nav-[a-z]+|howto-open)"', nav)
-    # the accounts tab (#44) is for admins only: the style sheet hides it from everybody else
     assert items == [
         "nav-input",
         "nav-search",
         "nav-dashboard",
         "nav-subs",
-        "nav-accounts",
+        "nav-settings",
         "howto-open",
     ]
-    assert 'id="nav-accounts" class="nav-item" href="/accounts"' in nav
-    assert "data-admin-only" in nav.split('id="nav-accounts"')[1].split(">")[0]
+    assert 'id="nav-settings" class="nav-item" href="/settings"' in nav
+    assert "data-admin-only" not in nav.split('id="nav-settings"')[1].split(">")[0], (
+        "Konto is for every signed-in account"
+    )
     assert 'href="/"' in nav
     assert 'href="/dashboard"' in nav
     assert 'href="/#subscriptions"' in nav

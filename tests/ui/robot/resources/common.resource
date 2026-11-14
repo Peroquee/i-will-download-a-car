@@ -59,7 +59,9 @@ Sign In As Admin
 
 Ensure Signed In As Admin
     Wait Until Element Is Not Visible    id:js-warning
-    ${signed_in}=    Run Keyword And Return Status    Element Should Be Visible    id:form
+    # The account chip is visible on every signed-in view; #form only on the input view, so it
+    # cannot tell whether a page left on /settings or /dashboard is signed in.
+    ${signed_in}=    Run Keyword And Return Status    Element Should Be Visible    id:account-open
     IF    not ${signed_in}
         Sign In As Admin
     ELSE
@@ -73,7 +75,6 @@ Open Input Page
 
 Log Out
     Click Element    id:account-open
-    Wait Until Element Is Visible    id:account
     Wait Until Element Is Visible    id:account-logout
     # The click starts a reload, so the driver may lose the node while the navigation runs.
     Run Keyword And Ignore Error    Click Button    id:account-logout
@@ -132,9 +133,15 @@ Open Subscriptions Page
     Click Element    id:nav-subs
     Wait Until Element Is Visible    id:subscriptions
 
-Open Accounts Page
-    Click Element    id:nav-accounts
-    Wait Until Element Is Visible    id:accounts
+Open Settings Page
+    Ensure Signed In As Admin
+    Click Element    id:nav-settings
+    Wait Until Element Is Visible    id:settings
+
+Open Settings Users Page
+    Open Settings Page
+    Click Element    id:settings-tab-users
+    Wait Until Element Is Visible    id:settings-users
 
 Subscription Rows Decrease
     [Arguments]    ${before}

@@ -1472,7 +1472,7 @@
       });
     });
 
-    return { start: start, render: render, view: function () { return view; } };
+    return { start: start, render: render, refreshSources: loadSources, view: function () { return view; } };
   }
 
   root.Search = { create: create };

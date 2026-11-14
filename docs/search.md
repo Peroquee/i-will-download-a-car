@@ -86,9 +86,11 @@ navigation) and needs the same login as everything else.
 ## Settings
 
 `SEARCH_SOURCES` and `SEARCH_DIRECT_MAX_GB`, see [configuration.md](configuration.md#search-searchmdsearchmd).
-An admin can switch a source on or off with `PATCH /api/settings/search`
-(`{"source": "...", "enabled": true}`); the choice is kept in the database (`app_state`, key
-`search.<name>.enabled`) and wins over `.env`.
+An admin can switch a source on or off on the settings page (*Settings > Search & sources* for the
+sources that are on by default, *Settings > Experimental* for the ones that are off by default,
+currently YouTube and Pirate Bay) or with
+`PATCH /api/settings/search` (`{"source": "...", "enabled": true}`); the choice is kept in the
+database (`app_state`, key `search.<name>.enabled`) and wins over `.env`.
 
 ## The sources
 
@@ -137,7 +139,7 @@ and entities stripped, or an empty one.
 
 The adapter (`app/ytp/search/adapters/piratebay.py`) exists to test where the search pipeline's
 limits are. It is **off by default**; switch it on with `SEARCH_SOURCES=...,piratebay` or the
-admin switch (`PATCH /api/settings/search`).
+switch under *Settings > Experimental* (`PATCH /api/settings/search`).
 
 * **Search:** `GET https://apibay.org/q.php?q=<query>&cat=` answers with up to 100 torrents at
   once (no paging); the adapter cuts the requested page out of that answer (`max_hits` = 100) and

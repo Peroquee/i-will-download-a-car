@@ -415,15 +415,29 @@
     return days + " d" + (hours % 24 ? " " + (hours % 24) + " h" : "");
   }
 
-  /* Which view of the one page is wanted: "dashboard" for /dashboard, "accounts" for /accounts
-     (#44), "search" for /search (#95), "subscriptions" for /#subscriptions (the list of
-     subscriptions, a view of its own), else the form. */
+  /* The settings page's tabs (#103), in the order the page shows them. `users`, `subscriptions`,
+     `sources` and `experimental` are admins only; `account` is for every signed-in account. */
+  var SETTINGS_TABS = ["account", "users", "subscriptions", "sources", "experimental"];
+
+  /* Which view of the one page is wanted: "dashboard" for /dashboard, "settings" for /settings
+     (and the old /accounts, which opens its Users tab), "search" for /search (#95),
+     "subscriptions" for /#subscriptions (the list of subscriptions, a view of its own), else the
+     form. */
   function pageView(pathname, hash) {
     var path = String(pathname || "");
     if (/^\/dashboard\/?$/.test(path)) return "dashboard";
-    if (/^\/accounts\/?$/.test(path)) return "accounts";
+    if (/^\/(?:settings|accounts)\/?$/.test(path)) return "settings";
     if (/^\/search\/?$/.test(path)) return "search";
     return String(hash || "") === "#subscriptions" ? "subscriptions" : "input";
+  }
+
+  /* The settings tab the address asks for. A non-admin always gets the account tab; `/accounts`
+     (the old link) opens Users for an admin. An unknown hash falls back to Account. */
+  function settingsTab(pathname, hash, admin) {
+    if (!admin) return "account";
+    if (/^\/accounts\/?$/.test(String(pathname || ""))) return "users";
+    var name = String(hash || "").replace(/^#/, "");
+    return SETTINGS_TABS.indexOf(name) >= 0 ? name : "account";
   }
 
   function alertAnchor(id) { return "alert-" + id; }
@@ -806,6 +820,8 @@
     formatSpeed: formatSpeed,
     formatEta: formatEta,
     pageView: pageView,
+    settingsTab: settingsTab,
+    SETTINGS_TABS: SETTINGS_TABS,
     alertAnchor: alertAnchor,
     alertIdFromHash: alertIdFromHash,
     alertTexts: alertTexts,

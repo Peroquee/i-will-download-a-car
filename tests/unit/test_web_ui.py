@@ -276,7 +276,7 @@ def test_every_page_has_a_headline_with_its_name():
         "input-title": "nav.input",
         "dashboard-title": "nav.dashboard",
         "subs-title": "subs.title",
-        "accounts-title": "accounts.title",
+        "settings-title": "settings.title",
     }
     for element_id, key in expected.items():
         tag = re.search(rf'<h1 id="{element_id}"[^>]*>', HTML)
@@ -1025,7 +1025,11 @@ def test_the_colours_and_the_rounding_follow_the_new_palette():
     """Issue #56: a lighter background, buttons a little lighter than it, former yellow buttons
     almost white, delete buttons pastel red, and inputs rounded like buttons."""
     assert "--bg: #17232f" in CSS
-    inputs = re.search(r'input\[type="text"\], input\[type="password"\], select \{[^}]*\}', CSS)
+    inputs = re.search(
+        r'input\[type="text"\], input\[type="password"\], input\[type="number"\], '
+        r'input\[type="time"\], select \{[^}]*\}',
+        CSS,
+    )
     assert inputs
     assert "border-radius: 10px" in inputs.group(0)
     primary = re.search(r"button\.primary \{[^}]*\}", CSS).group(0)
@@ -1589,9 +1593,10 @@ def test_speed_is_empty_when_nothing_moves():
 @pytest.mark.parametrize(
     ("path", "view"),
     [("/dashboard", "dashboard"), ("/dashboard/", "dashboard"), ("/", "input"),
-     ("/accounts", "accounts"), ("/accounts/", "accounts"), ("/accountsx", "input"),
+     ("/settings", "settings"), ("/settings/", "settings"),
+     ("/accounts", "settings"), ("/accounts/", "settings"), ("/accountsx", "input"),
      ("/search", "search"), ("/search/", "search"), ("/searchx", "input"),
-     ("/dashboardx", "input"), ("", "input"), (None, "input")],
+     ("/settingsx", "input"), ("/dashboardx", "input"), ("", "input"), (None, "input")],
 )  # fmt: skip
 def test_the_path_decides_the_view(path, view):
     assert run_node(f"L.pageView({json.dumps(path)})") == view
@@ -1601,11 +1606,34 @@ def test_the_path_decides_the_view(path, view):
 @pytest.mark.parametrize(
     ("path", "hash_", "view"),
     [("/", "#subscriptions", "subscriptions"), ("/", "", "input"), ("/", "#other", "input"),
-     ("/dashboard", "#subscriptions", "dashboard"), ("/accounts", "#subscriptions", "accounts"),
-     ("/search", "#subscriptions", "search")],
+     ("/dashboard", "#subscriptions", "dashboard"), ("/accounts", "#subscriptions", "settings"),
+     ("/settings", "#subscriptions", "settings"), ("/search", "#subscriptions", "search")],
 )  # fmt: skip
 def test_the_subscriptions_hash_is_a_view_of_its_own(path, hash_, view):
     assert run_node(f"L.pageView({json.dumps(path)}, {json.dumps(hash_)})") == view
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("path", "hash_", "admin", "tab"),
+    [
+        ("/settings", "", True, "account"),
+        ("/settings", "#users", True, "users"),
+        ("/settings", "#subscriptions", True, "subscriptions"),
+        ("/settings", "#sources", True, "sources"),
+        ("/settings", "#experimental", True, "experimental"),
+        ("/settings", "#unknown", True, "account"),
+        ("/accounts", "", True, "users"),
+        ("/accounts", "#sources", True, "users"),
+        ("/settings", "#users", False, "account"),
+        ("/accounts", "", False, "account"),
+    ],
+)  # fmt: skip
+def test_the_settings_path_and_hash_pick_the_tab(path, hash_, admin, tab):
+    assert (
+        run_node(f"L.settingsTab({json.dumps(path)}, {json.dumps(hash_)}, {json.dumps(admin)})")
+        == tab
+    )
 
 
 # --- the search page (#95) ----------------------------------------------------------------
@@ -1616,6 +1644,42 @@ def test_the_search_page_is_served_at_search(client):
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-cache"
     assert re.search(r'src="/static/search\.js\?v=[0-9a-f]{12}"', response.text)
+
+
+def test_the_settings_page_is_served_at_settings_and_the_old_accounts_link(client):
+    for path in ("/settings", "/accounts"):
+        response = client.get(path)
+        assert response.status_code == 200, path
+        assert response.headers["cache-control"] == "no-cache", path
+
+
+def test_the_navigation_has_a_settings_entry_for_every_signed_in_account():
+    nav = re.search(r'<nav id="topnav".*?</nav>', HTML, re.S).group(0)
+    tag = re.search(r'<a id="nav-settings"[^>]*>.*?</a>', nav, re.S)
+    assert tag, "no settings entry in the navigation"
+    assert 'href="/settings"' in tag.group(0)
+    assert 'data-i18n="nav.settings"' in tag.group(0)
+    assert "data-admin-only" not in tag.group(0), "Konto is for every account"
+
+
+def test_the_settings_section_has_five_tabs_and_account_is_for_everyone():
+    for tab in ("account", "users", "subscriptions", "sources", "experimental"):
+        assert f'data-settings-tab="{tab}"' in HTML
+        assert f'data-settings-view="{tab}"' in HTML
+    account = re.search(r'<a id="settings-tab-account"[^>]*>', HTML).group(0)
+    assert "data-admin-only" not in account
+    for tab in ("users", "subscriptions", "sources", "experimental"):
+        tag = re.search(rf'<a id="settings-tab-{tab}"[^>]*>', HTML).group(0)
+        assert "data-admin-only" in tag, tab
+
+
+def test_the_interval_inputs_use_the_shared_input_style():
+    """#103 owner note: the number/time inputs are not small and dark beside the text inputs."""
+    rule = re.search(r'input\[type="text"\][^{]*\{[^}]*\}', CSS).group(0)
+    for selector in ('input[type="number"]', 'input[type="time"]'):
+        assert selector in rule
+    assert "min-height: 44px" in rule
+    assert "background: rgba(233, 228, 216, 0.04)" in rule
 
 
 def test_the_navigation_has_a_search_entry():

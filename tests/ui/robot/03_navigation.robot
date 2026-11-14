@@ -13,9 +13,10 @@ The Navigation Opens Every Page
     Click Element    id:nav-subs
     Wait Until Element Is Visible    id:subscriptions
     Element Attribute Value Should Be    id:nav-subs    aria-current    page
-    Click Element    id:nav-accounts
-    Wait Until Element Is Visible    id:accounts
-    Element Attribute Value Should Be    id:nav-accounts    aria-current    page
+    Click Element    id:nav-settings
+    Wait Until Element Is Visible    id:settings
+    Location Should Contain    /settings
+    Element Attribute Value Should Be    id:nav-settings    aria-current    page
     Click Element    id:nav-input
     Wait Until Element Is Visible    id:form
 
@@ -54,8 +55,46 @@ Every Page Shows Its Headline
     Assert Page Headline    dashboard-title    Dashboard
     Click Element    id:nav-subs
     Assert Page Headline    subs-title    Subscriptions
-    Click Element    id:nav-accounts
-    Assert Page Headline    accounts-title    Accounts
+    Click Element    id:nav-settings
+    Assert Page Headline    settings-title    Settings
+
+
+The Settings Tabs Are Deep Links
+    Click Element    id:nav-settings
+    Wait Until Element Is Visible    id:settings-account
+    Element Attribute Value Should Be    id:settings-tab-account    aria-current    page
+    Click Element    id:settings-tab-users
+    Wait Until Element Is Visible    id:settings-users
+    Location Should Contain    /settings#users
+    Element Attribute Value Should Be    id:settings-tab-users    aria-current    page
+    Click Element    id:settings-tab-subscriptions
+    Wait Until Element Is Visible    id:settings-subscriptions
+    Location Should Contain    /settings#subscriptions
+    Element Attribute Value Should Be    id:settings-tab-subscriptions    aria-current    page
+    Click Element    id:settings-tab-sources
+    Wait Until Element Is Visible    id:settings-sources
+    Element Attribute Value Should Be    id:settings-tab-sources    aria-current    page
+    Click Element    id:settings-tab-experimental
+    Wait Until Element Is Visible    id:settings-experimental
+    Element Attribute Value Should Be    id:settings-tab-experimental    aria-current    page
+
+
+The Old Accounts Link Opens The Users Tab
+    Go To    ${BASE_URL}/accounts
+    Wait Until Element Is Visible    id:settings-users
+    Element Attribute Value Should Be    id:nav-settings    aria-current    page
+    Element Attribute Value Should Be    id:settings-tab-users    aria-current    page
+
+
+The Interval Inputs Match The Text Inputs
+    Go To    ${BASE_URL}/
+    Wait Until Element Is Visible    id:link
+    ${text}=    Execute JavaScript    return getComputedStyle(document.getElementById('link')).height + '|' + getComputedStyle(document.getElementById('link')).backgroundColor
+    Click Element    id:nav-settings
+    Click Element    id:settings-tab-subscriptions
+    Select From List By Value    id:sd-channel-interval    custom
+    ${number}=    Execute JavaScript    return getComputedStyle(document.getElementById('sd-channel-minutes')).height + '|' + getComputedStyle(document.getElementById('sd-channel-minutes')).backgroundColor
+    Should Be Equal    ${number}    ${text}
 
 The Desktop Sidebar Stays At The Left Edge
     ${logo_x}=    Execute JavaScript    return document.querySelector('.logo').getBoundingClientRect().left

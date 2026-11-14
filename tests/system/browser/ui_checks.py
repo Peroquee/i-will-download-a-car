@@ -158,11 +158,11 @@ def a_visitor_sees_only_the_sign_in_form_and_nothing_is_asked_of_the_app(ctx):
     page.wait_for_timeout(1500)
     others = [u for u in asked if not u.endswith("/api/auth/me") and not u.endswith("/api/version")]
     assert not others, f"a visitor's page asked the app for: {others}"
-    for path in ("/dashboard", "/accounts", "/search"):
+    for path in ("/dashboard", "/settings", "/accounts", "/search"):
         page.goto(BASE + path)
         expect(page.locator("#login-form")).to_be_visible()
         expect(page.locator("#dashboard")).to_be_hidden()
-        expect(page.locator("#accounts")).to_be_hidden()
+        expect(page.locator("#settings")).to_be_hidden()
         expect(page.locator("#search")).to_be_hidden()
 
 
@@ -215,6 +215,7 @@ def logout_ends_the_session_on_the_server_so_a_copied_cookie_is_dead(ctx):
     thief.context.add_cookies([{"name": "ytp_session", "value": old, "url": BASE}])
     assert thief.request.get(BASE + "/api/auth/me").status == 200
     page.click("#account-open")
+    expect(page.locator("#account-logout")).to_be_visible()
     page.click("#account-logout")
     expect(page.locator("#login-form")).to_be_visible()
     assert thief.request.get(BASE + "/api/auth/me").status == 401, "logout must end the session"
@@ -235,7 +236,7 @@ def scripts_start_and_urls_are_versioned(ctx):
 @check
 def navigation_reads_in_order(ctx):
     expect(ctx.page.locator("#topnav > *:visible")).to_have_text(
-        ["Input", "Search", "Dashboard", "Subscriptions", "Accounts", "How to"]
+        ["Input", "Search", "Dashboard", "Subscriptions", "Settings", "How to"]
     )
     expect(ctx.page.locator("#nav-input")).to_have_attribute("aria-current", "page")
 
@@ -362,9 +363,9 @@ def the_subscription_settings_window_saves_resolution_and_check_interval(ctx):
 
 
 @check
-def the_admin_saves_the_server_defaults_on_the_accounts_page(ctx):
+def the_admin_saves_the_server_defaults_on_the_settings_page(ctx):
     page = ctx.page
-    page.goto(BASE + "/accounts")
+    page.goto(BASE + "/settings#subscriptions")
     expect(page.locator("#server-defaults")).to_be_visible(timeout=15000)
     page.select_option("#sd-channel-interval", "60")
     page.select_option("#sd-podcast-interval", "360")
@@ -411,38 +412,34 @@ def the_admin_sets_the_smart_check_numbers(ctx):
     """#80: the four numbers are admin-adjustable; a value outside its range is refused in the
     page, a valid one is saved and survives a reload."""
     page = ctx.page
-    page.goto(BASE + "/accounts")
-    expect(page.locator("#server-defaults")).to_be_visible(timeout=15000)
-    assert page.input_value("#sd-channel-mode") == "smart"
-    assert [
-        page.input_value(f"#sd-{name}")
-        for name in (
-            "smart_before_minutes",
-            "smart_after_minutes",
-            "smart_step_minutes",
-            "smart_base_minutes",
-        )
-    ] == ["10", "60", "5", "360"]
+    page.goto(BASE + "/settings#experimental")
+    expect(page.locator("#smart-settings")).to_be_visible(timeout=15000)
+    expect(page.locator("#sd-mode")).to_have_value("smart")
+    for name, value in (
+        ("smart_before_minutes", "10"),
+        ("smart_after_minutes", "60"),
+        ("smart_step_minutes", "5"),
+        ("smart_base_minutes", "360"),
+    ):
+        expect(page.locator(f"#sd-{name}")).to_have_value(value)
     page.fill("#sd-smart_before_minutes", "61")
-    page.click("#sd-save")
-    expect(page.locator("#sd-result")).to_contain_text("0 to 60")
+    page.click("#sd-smart-save")
+    expect(page.locator("#sd-smart-result")).to_contain_text("0 to 60")
     page.fill("#sd-smart_before_minutes", "10")
     page.fill("#sd-smart_after_minutes", "90")
     page.fill("#sd-smart_step_minutes", "10")
     page.fill("#sd-smart_base_minutes", "240")
-    page.click("#sd-save")
-    expect(page.locator("#sd-result")).to_have_text("The server defaults were saved.")
+    page.click("#sd-smart-save")
+    expect(page.locator("#sd-smart-result")).to_have_text("Smart mode was saved.")
     page.reload()
-    assert page.input_value("#sd-channel-mode") == "smart"
-    assert [
-        page.input_value(f"#sd-{name}")
-        for name in (
-            "smart_before_minutes",
-            "smart_after_minutes",
-            "smart_step_minutes",
-            "smart_base_minutes",
-        )
-    ] == ["10", "90", "10", "240"]
+    expect(page.locator("#sd-mode")).to_have_value("smart")
+    for name, value in (
+        ("smart_before_minutes", "10"),
+        ("smart_after_minutes", "90"),
+        ("smart_step_minutes", "10"),
+        ("smart_base_minutes", "240"),
+    ):
+        expect(page.locator(f"#sd-{name}")).to_have_value(value)
 
 
 LATE_OPTIONS = {
@@ -484,25 +481,29 @@ def late_resolution_choices_keep_the_admin_panels_typed_values(ctx):
     page, held = held_options(ctx.browser)
     watch(page, "late-options-admin", ctx.problems)
     try:
-        page.goto(BASE + "/accounts")
-        expect(page.locator("#sd-smart_before_minutes")).to_be_visible(timeout=20000)
+        page.goto(BASE + "/settings#subscriptions")
+        expect(page.locator("#sd-channel-interval")).to_be_visible(timeout=20000)
         page.select_option("#sd-channel-interval", "120")
+        page.click("#settings-tab-experimental")
+        expect(page.locator("#sd-smart_before_minutes")).to_be_visible()
         page.fill("#sd-smart_before_minutes", "61")  # typed before the answer arrives
         release_options(page, held)
         expect(page.locator("#sd-resolution option[value='480']")).to_have_count(1)
         expect(page.locator("#sd-channel-interval")).to_have_value("120")
         expect(page.locator("#sd-smart_before_minutes")).to_have_value("61")  # not wiped
+        page.click("#settings-tab-subscriptions")
         page.select_option("#sd-resolution", "480")
+        page.click("#sd-save")
+        expect(page.locator("#sd-result")).to_have_text("The server defaults were saved.")
+        page.click("#settings-tab-experimental")
         page.fill("#sd-smart_before_minutes", "15")
         page.fill("#sd-smart_after_minutes", "90")
         page.fill("#sd-smart_step_minutes", "10")
         page.fill("#sd-smart_base_minutes", "240")
-        page.click("#sd-save")
-        expect(page.locator("#sd-result")).to_have_text("The server defaults were saved.")
+        page.click("#sd-smart-save")
+        expect(page.locator("#sd-smart-result")).to_have_text("Smart mode was saved.")
         page.unroute("**/api/youtube/options*")
         page.reload()
-        expect(page.locator("#sd-channel-interval")).to_have_value("120")
-        expect(page.locator("#sd-resolution")).to_have_value("480")
         for name, value in (
             ("smart_before_minutes", "15"),
             ("smart_after_minutes", "90"),
@@ -510,6 +511,9 @@ def late_resolution_choices_keep_the_admin_panels_typed_values(ctx):
             ("smart_base_minutes", "240"),
         ):
             expect(page.locator(f"#sd-{name}")).to_have_value(value)
+        page.click("#settings-tab-subscriptions")
+        expect(page.locator("#sd-channel-interval")).to_have_value("120")
+        expect(page.locator("#sd-resolution")).to_have_value("480")
     finally:
         page.context.close()
 
@@ -562,7 +566,7 @@ def on_a_phone_the_navigation_is_touchable_and_the_page_does_not_scroll_sideways
         assert box["height"] >= 44, f"too small to touch: {box}"
     phone.locator("#nav-dashboard").tap()
     expect(phone).to_have_url(re.compile(r"/dashboard$"))
-    for path in ("/", "/#subscriptions", "/search", "/dashboard", "/accounts"):
+    for path in ("/", "/#subscriptions", "/search", "/dashboard", "/settings", "/accounts"):
         phone.goto(BASE + path)
         phone.wait_for_load_state()
         probe = phone.evaluate(OVERFLOW_PROBE)
@@ -629,12 +633,14 @@ def a_failed_youtube_lookup_says_why_and_channel_and_title_can_be_typed(ctx):
 
 
 @check
-def the_admin_makes_an_account_on_the_accounts_page(ctx):
+def the_admin_makes_an_account_on_the_settings_page(ctx):
     page = ctx.page
-    page.click("#nav-accounts")
-    expect(page).to_have_url(re.compile(r"/accounts$"))
-    expect(page.locator("#accounts")).to_be_visible()
-    expect(page.locator("#nav-accounts")).to_have_attribute("aria-current", "page")
+    page.click("#nav-settings")
+    expect(page).to_have_url(re.compile(r"/settings$"))
+    expect(page.locator("#settings")).to_be_visible()
+    expect(page.locator("#nav-settings")).to_have_attribute("aria-current", "page")
+    page.click("#settings-tab-users")
+    expect(page.locator("#settings-users")).to_be_visible()
     expect(page.locator("#accounts-list li")).to_have_count(1, timeout=15000)
     page.fill("#accounts-name", USER)
     page.fill("#accounts-password", USER_PASSWORD)
@@ -649,9 +655,10 @@ def the_admin_makes_an_account_on_the_accounts_page(ctx):
 def a_user_sees_other_tabs_than_the_admin_and_none_of_the_admins_jobs(ctx):
     page = signed_in(ctx, USER, USER_PASSWORD)
     expect(page.locator("#topnav > *:visible")).to_have_text(
-        ["Input", "Search", "Dashboard", "Subscriptions", "How to"]
+        ["Input", "Search", "Dashboard", "Subscriptions", "Settings", "How to"]
     )
-    expect(page.locator("#nav-accounts")).to_be_hidden()
+    expect(page.locator("#nav-settings")).to_be_visible()
+    expect(page.locator("#settings-tab-users")).to_be_hidden()
     expect(page.locator("#account-open")).to_have_text(USER[0].upper())
     expect(page.locator("#alert-strip")).to_be_hidden()
     expect(page.locator("#jobs-mini-text")).to_have_text("nothing running right now", timeout=15000)
@@ -665,7 +672,9 @@ def a_user_sees_other_tabs_than_the_admin_and_none_of_the_admins_jobs(ctx):
     expect(page.locator("#dash-vpn-list")).to_be_hidden()
     expect(page.locator("#dash-error")).to_have_text("")
     page.goto(BASE + "/accounts")
-    expect(page).to_have_url(BASE + "/")
+    expect(page).to_have_url(BASE + "/accounts")
+    expect(page.locator("#settings-account")).to_be_visible()
+    expect(page.locator("#settings-users")).to_be_hidden()
     assert page.request.get(BASE + "/api/accounts").status == 403
     assert page.request.get(BASE + "/api/alerts").status == 403
     expect(page.locator("#account-open")).to_have_text(USER[0].upper())
@@ -989,7 +998,7 @@ def an_account_without_admin_rights_can_search_and_download(ctx):
     try:
         page.goto(BASE + "/search")
         expect(page.locator("#search")).to_be_visible(timeout=20000)
-        expect(page.locator("#nav-accounts")).to_be_hidden()
+        expect(page.locator("#nav-settings")).to_be_visible()
         run_search(page)
         start_download(page, "Big Buck Bunny")
         jobs = page.request.get(BASE + "/api/jobs").json()["jobs"]
@@ -1004,6 +1013,7 @@ def a_user_changes_the_own_password_and_the_other_devices_are_signed_out(ctx):
     elsewhere = signed_in(ctx, USER, USER_PASSWORD)
     new_password = USER_PASSWORD + " 2"
     here.click("#account-open")
+    expect(here.locator("#account-form")).to_be_visible()
     here.fill("#account-current", USER_PASSWORD)
     here.fill("#account-new", new_password)
     here.fill("#account-repeat", new_password)

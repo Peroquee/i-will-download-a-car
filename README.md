@@ -50,7 +50,7 @@ No Linux knowledge needed. / Linux-Kenntnisse sind nicht nötig.
    on where it stopped.
 5. **Open the web page / Webseite öffnen.** At the end it prints the address, for example
    `http://192.168.178.20/`. Open it in a browser on any device in your home network, log in with
-   the administrator user and password from step 4, paste a link. More accounts (family, friends) are made there under *Accounts*. In Jellyfin create one library per folder
+   the administrator user and password from step 4, paste a link. More accounts (family, friends) are made under *Settings > Users*. In Jellyfin create one library per folder
    (e.g. `Filme`, `Serien`, `Musik`, `Podcasts`).
 
 Later: `./install.sh` on an existing installation offers *change settings / update / repair /

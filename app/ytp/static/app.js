@@ -58,6 +58,7 @@
     renderSubs();
     renderSettings();
     renderServerDefaults();
+    renderExperimentalDefaults();
     if (dash) dash.render();
     if (auth) auth.render();
     if (searchPage) searchPage.render();
@@ -793,7 +794,7 @@
         subsLoadFailed = false;
       })
       .catch(function () { subsLoadFailed = true; })
-      .then(function () { subsLoading = false; renderSubs(); renderServerDefaults(); });
+      .then(function () { subsLoading = false; renderSubs(); renderServerDefaults(); renderExperimentalDefaults(); });
   }
 
   function subsRequest(method, path, body) { return request(method, path, body); }
@@ -1412,11 +1413,12 @@
     $("sub-settings-form").addEventListener("submit", function (event) { event.preventDefault(); saveSettings(); });
   }
 
-  /* ---- the admin's server-wide defaults (accounts page) */
+  /* ---- the admin's server-wide defaults (#79, #80, #103) */
 
   var SMART_FIELDS = ["smart_before_minutes", "smart_after_minutes", "smart_step_minutes", "smart_base_minutes"];
   var serverForms = null;        // {channel, podcast} controls, built on the first render
-  var serverDirty = false;       // the admin is editing: a refresh must not overwrite it
+  var subsDirty = false;         // the admin is editing the subscription panel
+  var smartDirty = false;        // the admin is editing the experimental panel
 
   function fillServerDefaults() {
     if (!defaultsData || !serverForms) return;
@@ -1430,9 +1432,6 @@
       custom.podcast_poll_minutes ? defaultsData.podcast_poll_minutes : null,
       custom.podcast_poll_at ? defaultsData.podcast_poll_at : null,
       defaultsData.poll_mode);
-    SMART_FIELDS.forEach(function (name) {
-      $("sd-" + name).value = String(defaultsData[name]);
-    });
     $("sd-tz").textContent = defaultsData.timezone ? t("sched.tz", { zone: defaultsData.timezone }) : "";
   }
 
@@ -1441,7 +1440,7 @@
     var first = !serverForms;
     if (first) {
       serverForms = {
-        channel: scheduleControls($("sd-channel-schedule"), "sd-channel", "channel", true),
+        channel: scheduleControls($("sd-channel-schedule"), "sd-channel", "channel", true, false),
         podcast: scheduleControls($("sd-podcast-schedule"), "sd-podcast", "podcast", true, false),
       };
     } else {
@@ -1450,7 +1449,48 @@
     }
     fillResolutionSelect($("sd-resolution"), t("sched.initial"));
     $("sd-rule").textContent = t("sched.rule");
-    if (first || !serverDirty) fillServerDefaults();
+    if (first || !subsDirty) fillServerDefaults();
+  }
+
+  /* The experimental smart mode (#80, #103): the server default mode and its numbers. */
+  function renderExperimentalDefaults() {
+    var panel = $("smart-settings");
+    if (!panel || !auth || !auth.isAdmin()) return;
+    if (!defaultsData) {
+      // Never show half-loaded values: the admin can only edit what the server sent.
+      panel.hidden = true;
+      return;
+    }
+    panel.hidden = false;
+    var mode = $("sd-mode");
+    if (!mode) return;
+    var keepMode = mode.value;
+    mode.textContent = "";
+    mode.appendChild(optionEl("smart", t("sched.mode_smart")));
+    mode.appendChild(optionEl("fixed", t("sched.mode_fixed")));
+    if (smartDirty) {
+      mode.value = keepMode || "smart";
+      return;
+    }
+    mode.value = defaultsData.poll_mode === "fixed" ? "fixed" : "smart";
+    SMART_FIELDS.forEach(function (name) {
+      $("sd-" + name).value = String(defaultsData[name]);
+    });
+  }
+
+  function readSmartNumbers() {
+    var numbers = {};
+    var bad = null;
+    SMART_FIELDS.forEach(function (name) {
+      var limit = (defaultsData && defaultsData.limits && defaultsData.limits.smart || {})[name] || {};
+      var raw = String($("sd-" + name).value).trim();
+      var n = Number(raw);
+      if (!/^\d+$/.test(raw) || (limit.min != null && n < limit.min) || (limit.max != null && n > limit.max)) {
+        bad = bad || { error: "sd.err_smart", vars: { min: limit.min, max: limit.max } };
+      }
+      numbers[name] = n;
+    });
+    return { ok: !bad, numbers: numbers, error: bad && bad.error, vars: bad && bad.vars };
   }
 
   function saveServerDefaults() {
@@ -1461,25 +1501,7 @@
     var result = $("sd-result");
     if (bad) { result.className = "result bad"; result.textContent = t(bad.error, bad.vars); return; }
     var height = $("sd-resolution").value;
-    // one mode for channels and podcasts; the channel's select is the one shown for both
-    var smartNumbers = {};
-    var badNumber = null;
-    SMART_FIELDS.forEach(function (name) {
-      var limit = (defaultsData && defaultsData.limits && defaultsData.limits.smart || {})[name] || {};
-      var raw = String($("sd-" + name).value).trim();
-      var n = Number(raw);
-      if (!/^\d+$/.test(raw) || (limit.min != null && n < limit.min) || (limit.max != null && n > limit.max)) {
-        badNumber = badNumber || { error: "sd.err_smart", vars: { min: limit.min, max: limit.max } };
-      }
-      smartNumbers[name] = n;
-    });
-    if (badNumber) { result.className = "result bad"; result.textContent = t(badNumber.error, badNumber.vars); return; }
     var body = {
-      poll_mode: channel.poll_mode,
-      smart_before_minutes: smartNumbers.smart_before_minutes,
-      smart_after_minutes: smartNumbers.smart_after_minutes,
-      smart_step_minutes: smartNumbers.smart_step_minutes,
-      smart_base_minutes: smartNumbers.smart_base_minutes,
       max_height: height === "" ? null : Number(height),
       subscription_poll_minutes: channel.poll_minutes,
       subscription_poll_at: channel.poll_at,
@@ -1490,7 +1512,7 @@
     request("PATCH", "/api/settings/defaults", body).then(function (reply) {
       if (reply.status === 200) {
         defaultsData = reply.data;
-        serverDirty = false;
+        subsDirty = false;
         renderServerDefaults();
         result.className = "result ok";
         result.textContent = t("sd.saved");
@@ -1505,11 +1527,53 @@
     }).then(function () { $("sd-save").disabled = false; });
   }
 
+  function saveExperimentalDefaults() {
+    var smart = readSmartNumbers();
+    var result = $("sd-smart-result");
+    if (!smart.ok) {
+      result.className = "result bad";
+      result.textContent = t(smart.error, smart.vars);
+      return;
+    }
+    var body = { poll_mode: $("sd-mode").value };
+    SMART_FIELDS.forEach(function (name) { body[name] = smart.numbers[name]; });
+    $("sd-smart-save").disabled = true;
+    request("PATCH", "/api/settings/defaults", body).then(function (reply) {
+      if (reply.status === 200) {
+        defaultsData = reply.data;
+        smartDirty = false;
+        renderExperimentalDefaults();
+        result.className = "result ok";
+        result.textContent = t("sd.smart_saved");
+        renderSubs();
+      } else {
+        result.className = "result bad";
+        result.textContent = failureText(reply, "sd.failed");
+      }
+    }).catch(function () {
+      result.className = "result bad";
+      result.textContent = t("sd.failed") + " " + t("result.network");
+    }).then(function () { $("sd-smart-save").disabled = false; });
+  }
+
   function startServerDefaults() {
-    if (!$("server-defaults")) return;
-    $("server-defaults").addEventListener("change", function () { serverDirty = true; $("sd-result").textContent = ""; });
-    $("sd-save").addEventListener("click", saveServerDefaults);
-    $("sd-form").addEventListener("submit", function (event) { event.preventDefault(); saveServerDefaults(); });
+    var panel = $("server-defaults");
+    if (panel) {
+      panel.addEventListener("change", function () { subsDirty = true; $("sd-result").textContent = ""; });
+      $("sd-save").addEventListener("click", saveServerDefaults);
+      $("sd-form").addEventListener("submit", function (event) { event.preventDefault(); saveServerDefaults(); });
+    }
+    var smart = $("smart-settings");
+    if (smart) {
+      smart.addEventListener("change", function () {
+        smartDirty = true;
+        $("sd-smart-result").textContent = "";
+      });
+      $("sd-smart-form").addEventListener("submit", function (event) {
+        event.preventDefault();
+        saveExperimentalDefaults();
+      });
+    }
   }
 
   /* ---------------------------------------------------------------- How to guide (#33) */
@@ -1569,6 +1633,9 @@
       auth = window.Auth ? window.Auth.create({
         t: t, $: $, post: post, request: request, requestText: requestText, getJson: getJson, timeText: timeText,
         resolutionChoices: function () { return ytChoices; },
+        refreshSearchSources: function () {
+          if (searchPage && searchPage.refreshSources) searchPage.refreshSources();
+        },
       }) : null;
     } catch (e) { auth = null; }
     try {
@@ -1621,7 +1688,7 @@
      part is hidden and there is nothing to scroll to: do it once it shows. The dashboard's hashes
      are tabs (and an alert, which it brings into view itself): nothing to scroll to there. */
   function scrollToAnchor() {
-    if (dash && dash.view() === "dashboard") return;
+    if (dash && (dash.view() === "dashboard" || dash.view() === "settings")) return;
     var id = (window.location.hash || "").replace(/^#/, "");
     if (!/^[A-Za-z][\w-]*$/.test(id) || (auth && !auth.isIn())) return;
     var target = document.getElementById(id);
