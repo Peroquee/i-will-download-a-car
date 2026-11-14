@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from datetime import UTC, datetime
 from typing import Any
 
@@ -69,6 +70,27 @@ async def hand_to_qbittorrent(
 
 
 TORRENT_URL_PREFIX = "torrent-url:"  # jobs.source of a torrent that came as a .torrent file (#90)
+
+
+def torrent_source(source: str, url: str) -> str:
+    """The `jobs.source` of a torrent that came as a .torrent file: `torrent-url:<source>@<url>`.
+
+    The source's registered name is kept so a retry can apply that source's host rule to the stored
+    address again (#114). (Jobs made before had `torrent-url:<url>`, see `parse_torrent_source`.)"""
+    return f"{TORRENT_URL_PREFIX}{source}@{url}"
+
+
+_NAMED_TORRENT_SOURCE = re.compile(r"([a-z0-9_]+)@(https://.+)", re.DOTALL)
+
+
+def parse_torrent_source(value: str) -> tuple[str | None, str]:
+    """(source name or None, address) from a `torrent-url:` value. A job from before the name was
+    stored has `torrent-url:https://...` and no name."""
+    rest = value[len(TORRENT_URL_PREFIX) :]
+    named = _NAMED_TORRENT_SOURCE.fullmatch(rest)
+    return (named.group(1), named.group(2)) if named else (None, rest)
+
+
 MAX_TORRENT_FILE_BYTES = 2 * 1024 * 1024
 
 

@@ -47,10 +47,10 @@ from pydantic import BaseModel, ConfigDict, StrictBool, StrictStr, ValidationErr
 
 from . import accounts, jobs, resolution
 from .apiutil import (
-    TORRENT_URL_PREFIX,
     fetch_torrent_file,
     hand_to_qbittorrent,
     problem,
+    torrent_source,
     upload_torrent_file,
 )
 from .direct_jobs import JOB_TYPE as DIRECT_JOB_TYPE
@@ -288,7 +288,7 @@ async def _torrent(
         "magnet",
         info.infohash,
         metadata_json,
-        TORRENT_URL_PREFIX + url,
+        torrent_source(body.source, url),
         priority=priority,
     )
     await asyncio.to_thread(accounts.add_job_owner, state.db, job.id, request.state.account.id)
