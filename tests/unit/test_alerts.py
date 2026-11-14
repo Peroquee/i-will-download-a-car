@@ -95,6 +95,17 @@ def test_a_recovery_is_not_urgent(target):
     assert target.received[0]["headers"]["tags"] == "white_check_mark"
 
 
+def test_a_sender_can_name_its_own_priority_and_tags(target):
+    """The nightly test run (#106) is worth a message but not an alarm; the headers are ASCII."""
+    Alerter(target.url).notify(
+        Alert("nightly_failed", "x", "y", "t", priority="high", tags="warning,\nm\u00fcll")
+    )
+    assert target.wait_for(1)
+    headers = target.received[0]["headers"]
+    assert headers["priority"] == "high"
+    assert headers["tags"] == "warning, m?ll"  # the line break became a space
+
+
 def test_webhook_format_is_json(target):
     Alerter(target.url, fmt="webhook").notify(NOW)
     assert target.wait_for(1)

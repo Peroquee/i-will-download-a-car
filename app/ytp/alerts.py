@@ -35,6 +35,11 @@ logger = logging.getLogger(__name__)
 FORMATS = ("ntfy", "webhook")
 
 
+def _ascii(text: str) -> str:
+    """An HTTP header is not UTF-8: replace what is not ASCII and drop line breaks."""
+    return " ".join(text.encode("ascii", "replace").decode().split())
+
+
 @dataclass(frozen=True)
 class Alert:
     kind: str  # "down", "recovered", "blind", "sighted" ...
@@ -42,6 +47,10 @@ class Alert:
     message: str
     timestamp: str  # ISO 8601 UTC
     urgent: bool = False
+    # ntfy only, ASCII: urgent or not is enough for the watchdog; a sender with other needs (the
+    # nightly test run, #106: worth a message, not a night-time alarm) names its own.
+    priority: str = ""
+    tags: str = ""
 
 
 class Alerter:
@@ -132,8 +141,9 @@ class Alerter:
             headers |= {
                 "Content-Type": "text/plain; charset=utf-8",
                 "Title": alert.title.encode("ascii", "replace").decode(),
-                "Priority": "urgent" if alert.urgent else "default",
-                "Tags": "rotating_light" if alert.urgent else "white_check_mark",
+                "Priority": _ascii(alert.priority) or ("urgent" if alert.urgent else "default"),
+                "Tags": _ascii(alert.tags)
+                or ("rotating_light" if alert.urgent else "white_check_mark"),
             }
         else:
             body = json.dumps(

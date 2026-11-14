@@ -34,6 +34,48 @@ Cross-cutting markers, combinable with any level:
 - Tests that build real git repositories (`test_autodeploy.py`) need `git`: the `test:unit` job installs it (Debian's 2.39 series) and the tests **fail** in CI if it is missing; locally they skip with a loud reason.
 - `compose`, `docker`, `tun`, `network`: required capabilities. Missing ones **skip with a reason** locally and **fail** in CI (`REQUIRE_CAPABILITIES=1`), so a broken runner can't produce a green pipeline.
 - `slow`: more than ~10 s.
+- `nightly`: part of the nightly network run (#106, see "Where the tests run"): live APIs and real YouTube, gentle, no real downloads. Only for `network` tests that need no Docker, no VPN and no torrent client (`tests/unit/test_pipeline.py` refuses the marker on anything else).
+
+### Where the tests run (#106)
+
+| Where | When | What | Why there |
+|---|---|---|---|
+| **Merge-request pipeline** (shared runner) | every push and merge request | lint, `tests/unit`, `tests/ui` (Robot + the pinned Selenium service), `tests/integration` | needs nothing from a host; fast; blocks a merge when red |
+| **Nightly network run** (`test:nightly-network`, shared runner) | once a night, GitLab pipeline schedule | the tests marked `nightly`: every search source against its real API (one search each, plus one metadata lookup for the sources whose hits become a plan), the YouTube probe, a channel's listing, the channel RSS feed, the yt-dlp traits, a podcast feed and its cover | they need the real internet, so they cannot be in a merge request (they would fail for reasons outside the code) and a source that changes its API should be noticed within a day |
+| **App VM only** (`ytp-host` runner, `make test-system`, by hand) | before a release, or when the VM runner exists | smoke, system and regression tests: Docker, `/dev/net/tun`, qBittorrent, the VPN, the proxy, Jellyfin, the real-size downloads (`test_c91`: 47 MB; the podcast episode of `test_c34`), the many-call YouTube tests (`test_c20_channel_listing`: every spelling of a channel, a whole poll) | they need the daemon, the tunnel or a lot of traffic; the shared runner has no Docker rights and no VPN on purpose |
+
+The nightly run never runs a torrent or VPN test: the runner goes out through its own (home) address
+and a torrent test would need the tunnel. It is **gentle on purpose**: once a night, tests one after the
+other, one search per source and each source within its own rate limit (`SourceSpec.rate_limit_per_second`),
+a pause between tests, nothing downloaded in real size. It never blocks a merge request: its job exists only
+in a pipeline with `YTP_NIGHTLY=1` (a schedule, or "Run pipeline" by hand), and in such a pipeline **every
+other job is switched off**, so a red nightly run is always about the real internet.
+
+**Set-up in GitLab (once, by the project maintainer).** The repository cannot create these:
+
+1. *Build > Pipeline schedules > New schedule*: description `Nightly network tests`, an odd minute at night
+   (for example `17 3 * * *`), the project's time zone, target branch `main`, **variable `YTP_NIGHTLY` = `1`**,
+   active. (Without the variable a schedule is just a normal full pipeline.)
+2. *Settings > CI/CD > Variables* (all optional, for the message on a failure; without them GitLab's own
+   "pipeline failed" email to the schedule's owner is the only notice):
+   - `NIGHTLY_ALERT_URL`: where to send it, an ntfy topic URL or a webhook (the same kind of address as the
+     watchdog's `ALERT_URL`, possibly another topic). **Masked** (it works like a password).
+   - `NIGHTLY_ALERT_FORMAT`: `ntfy` (default) or `webhook`.
+   - `NIGHTLY_ALERT_TOKEN`: a bearer token, if the target wants one. Masked.
+3. Try it once: *Build > Pipelines > Run pipeline* on `main` with the variable `YTP_NIGHTLY` = `1` (or the
+   same through the API).
+
+**A red nightly run** means a source, YouTube or a feed answers differently from what the code expects (or is
+down for a while, or YouTube refuses the runner's address). Look at the job log; the test names say which
+source. Re-run by hand before acting: a source that is only briefly down passes again. The message
+(`scripts/ops/nightly_alert.py`, sent through the app's own alert sender, `ytp.alerts`) names the job and
+pipeline and carries no test output; it has priority "high", not "urgent": worth a look in the morning, not a
+night-time alarm.
+
+**To add a test to the nightly run:** put it in `tests/system/`, give it `pytest.mark.network` (and the
+`YTP_NETWORK_TESTS` gate like its neighbours) and `pytest.mark.nightly`; keep it to one or two requests per
+source and no real download. `tests/unit/test_pipeline.py` refuses the marker on a module that mentions
+Docker, the tunnel, qBittorrent, Gluetun, magnet links, `slow` or the Pirate Bay source.
 
 ### The app (C3)
 

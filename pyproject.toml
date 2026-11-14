@@ -24,6 +24,7 @@ markers = [
   "tun: needs /dev/net/tun on the Docker host",
   "network: needs outbound internet",
   "slow: takes more than ~10 s",
+  "nightly: part of the nightly network run (#106): live APIs and real YouTube, gentle, no real downloads",
   # Cross-cutting concerns.
   "security: guards a ground rule (VPN-only traffic, LAN-only, no secrets in git)",
   "real_ytdlp: the test asks the real YouTube through yt-dlp (gated system tests only)",

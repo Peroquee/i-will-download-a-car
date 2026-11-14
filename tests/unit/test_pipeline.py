@@ -28,6 +28,8 @@ JOBS: dict[str, dict[str, Any]] = {
     if name not in RESERVED and not name.startswith(".") and isinstance(body, dict)
 }
 LEVELS = ("unit", "ui", "integration", "smoke", "system", "regression")
+NIGHTLY = "test:nightly-network"  # not a level: the live-network tests of tests/system (#106)
+NOT_NIGHTLY = {"when": "never", "if": '$YTP_NIGHTLY == "1"'}
 
 
 def resolved(job: dict[str, Any]) -> dict[str, Any]:
@@ -55,7 +57,11 @@ def test_stages_are_the_test_levels_in_order():
 
 @pytest.mark.parametrize("level", LEVELS)
 def test_every_test_level_has_exactly_one_job_running_its_folder(level):
-    runners = [n for n, j in JOBS.items() if f"pytest tests/{level}" in script_text(resolved(j))]
+    runners = [
+        n
+        for n, j in JOBS.items()
+        if f"pytest tests/{level}" in script_text(resolved(j)) and n != NIGHTLY
+    ]
     assert runners == [f"test:{level}"]
     assert resolved(JOBS[f"test:{level}"])["stage"] == level
 
@@ -91,7 +97,8 @@ def test_daemon_jobs_are_gated_on_the_host_runner_variable():
     """Until the ytp-host runner exists they must be absent, not failing, not allowed to fail."""
     for name in sorted(DAEMON_JOBS):
         job = resolved(JOBS[name])
-        assert job["rules"] == [{"if": '$YTP_HOST_RUNNER == "1"'}], name
+        # a nightly run (YTP_NIGHTLY=1) never starts them; otherwise the host-runner gate decides
+        assert job["rules"] == [NOT_NIGHTLY, {"if": '$YTP_HOST_RUNNER == "1"'}], name
         assert "allow_failure" not in job, name
 
 
@@ -199,3 +206,71 @@ def test_the_ui_job_installs_no_browser_and_asks_for_no_docker_rights():
     assert "privileged" not in text
     assert "dind" not in text
     assert "tags" not in job, "the UI job runs on the shared runner like the others"
+
+
+# --- the nightly network run (#106) -------------------------------------------------------------
+
+
+def test_the_nightly_job_runs_only_from_a_schedule_or_by_hand_with_the_variable():
+    """Never in a merge request's pipeline, so it can never block one."""
+    rules = resolved(JOBS[NIGHTLY])["rules"]
+    assert len(rules) == 1
+    condition = rules[0]["if"]
+    assert '$YTP_NIGHTLY == "1"' in condition
+    assert "schedule" in condition
+    assert "merge_request_event" not in condition
+    assert "when" not in rules[0] or rules[0]["when"] == "on_success"
+
+
+def test_the_nightly_job_needs_nothing_from_the_host_and_runs_only_the_marked_tests():
+    job = resolved(JOBS[NIGHTLY])
+    assert "tags" not in job, "it runs on the shared runner: no Docker, no VPN, no torrent"
+    assert job["needs"] == []
+    assert job["variables"]["YTP_NETWORK_TESTS"] == "1"
+    assert "-m nightly" in script_text(job)
+    text = str(job)
+    for word in ("docker.sock", "privileged", "dind", "ytp-host", "qbittorrent", "gluetun"):
+        assert word not in text, word
+
+
+def test_the_nightly_job_sends_its_message_after_the_run_and_never_fails_on_it():
+    job = resolved(JOBS[NIGHTLY])
+    after = "\n".join(job["after_script"])
+    assert "scripts/ops/nightly_alert.py" in after
+    assert "allow_failure" not in job
+
+
+def test_every_other_job_stays_out_of_a_nightly_run():
+    """A scheduled pipeline with YTP_NIGHTLY=1 runs the nightly job and nothing else, so the
+    alarm of the nightly run is never about an unrelated failure."""
+    for name, job in JOBS.items():
+        if name == NIGHTLY:
+            continue
+        rules = resolved(job).get("rules") or []
+        assert rules, name
+        assert rules[0] == NOT_NIGHTLY, name
+
+
+def test_the_nightly_selection_holds_only_network_tests_that_need_no_host():
+    """What the marker may be put on: tests of the live internet. Not Docker, not the tunnel, not
+    a torrent client, not the VPN, and not a real-size download."""
+    tests = REPO_ROOT / "tests" / "system"
+    marked = [
+        path
+        for path in sorted(tests.glob("test_*.py"))
+        if "pytest.mark.nightly" in path.read_text(encoding="utf-8")
+    ]
+    assert marked, "no test carries the nightly marker"
+    for path in marked:
+        text = path.read_text(encoding="utf-8")
+        assert "pytest.mark.network" in text, path.name
+        for word in (
+            "mark.docker",
+            "mark.tun",
+            "qbit",
+            "gluetun",
+            "piratebay",
+            "magnet",
+            "mark.slow",
+        ):
+            assert word not in text.lower(), f"{path.name} mentions {word}"
