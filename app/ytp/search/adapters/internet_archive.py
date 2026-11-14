@@ -39,6 +39,7 @@ from ...safefetch import FetchError, check_url
 from ..base import (
     DownloadPlan,
     InvalidItemId,
+    SearchList,
     SearchResult,
     SourceError,
     SourceSpec,
@@ -71,7 +72,7 @@ SEARCH_FIELDS = (
     "creator",
     "date",
 )
-SEARCH_ROWS = 25
+SEARCH_ROWS = 50  # one page (#102)
 MAX_IDENTIFIER = 100
 MAX_TITLE = 500
 MAX_METADATA_NAME = 500
@@ -126,11 +127,12 @@ SPEC = SourceSpec(
 )
 
 
-def search_url(query: str) -> str:
-    """The advancedsearch address for one query, exactly as #92 specifies it."""
+def search_url(query: str, rows: int = SEARCH_ROWS, page: int = 1) -> str:
+    """The advancedsearch address for one query, as #92 specifies it; `page` (1-based) of `rows`
+    hits is the API's own paging (#102)."""
     params: list[tuple[str, str]] = [("q", f"{query} AND mediatype:(movies OR audio)")]
     params.extend(("fl[]", field) for field in SEARCH_FIELDS)
-    params.extend((("rows", str(SEARCH_ROWS)), ("output", "json")))
+    params.extend((("rows", str(rows)), ("page", str(page)), ("output", "json")))
     return f"{SEARCH_URL}?{urlencode(params)}"
 
 
@@ -304,6 +306,20 @@ def _result(doc: object) -> SearchResult | None:
     )
 
 
+def _more(payload: object, start: int, rows: int) -> bool:
+    """Is there a page after this one? `response.numFound` counts every hit of the query; without
+    it a full page of docs means "maybe"."""
+    response = payload.get("response") if isinstance(payload, dict) else None
+    if not isinstance(response, dict):
+        return False
+    docs = response.get("docs")
+    shown = len(docs) if isinstance(docs, list) else 0
+    found = response.get("numFound")
+    if isinstance(found, int) and not isinstance(found, bool):
+        return start + shown < found
+    return shown >= rows
+
+
 def parse_search(payload: object, limit: int) -> list[SearchResult]:
     """The docs of an advancedsearch answer, at most `limit`; bad docs are skipped."""
     if limit <= 0 or not isinstance(payload, dict):
@@ -450,14 +466,22 @@ class InternetArchiveAdapter:
     def __init__(self, context: Any):
         self._fetcher = context.fetcher
 
-    def search(self, query: str, limit: int, deadline: float) -> list[SearchResult]:
+    def search(
+        self, query: str, limit: int, deadline: float, offset: int = 0
+    ) -> list[SearchResult]:
+        if int(limit) <= 0:
+            return SearchList(more=False)
+        rows = min(int(limit), SEARCH_ROWS)
+        start = max(0, int(offset))
         payload = get_json(
             self._fetcher,
-            search_url(query),
+            search_url(query, rows, start // rows + 1),
             user_agent=USER_AGENT,
             deadline=deadline,
         )
-        return parse_search(payload, limit)
+        results = SearchList(parse_search(payload, rows))
+        results.more = _more(payload, start, rows)
+        return results
 
     def resolve(self, item_id: str, deadline: float) -> DownloadPlan:
         # The source's own, stricter id rule (#92) is checked again here: `resolve()` is a

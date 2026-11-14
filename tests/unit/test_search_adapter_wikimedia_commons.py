@@ -124,8 +124,8 @@ def test_the_source_is_registered_after_youtube():
 def test_the_search_url_is_the_documented_api_call():
     assert wc.search_url("Big Buck Bunny") == (
         "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6"
-        "&gsrsearch=Big+Buck+Bunny+filetype%3Avideo%7Caudio&prop=imageinfo"
-        "&iiprop=url%7Csize%7Cmime%7Cextmetadata&format=json"
+        "&gsrsearch=Big+Buck+Bunny+filetype%3Avideo%7Caudio&gsrlimit=50&gsroffset=0"
+        "&prop=imageinfo&iiprop=url%7Csize%7Cmime%7Cextmetadata&format=json"
     )
 
 
@@ -540,3 +540,42 @@ def test_the_recent_titles_are_bounded_and_expire():
     now[0] = 10.0
     assert recent.get("file-00000000000000000000000000000002") is None
     assert recent.get("file-00000000000000000000000000000003") is None
+
+
+# --- paging (#102) ---------------------------------------------------------------------------
+
+
+def test_the_url_carries_gsrlimit_and_gsroffset_and_the_limit_is_capped_at_fifty():
+    query = parse_qs(urlsplit(wc.search_url("x", 50, 100)).query)
+    assert (query["gsrlimit"], query["gsroffset"]) == (["50"], ["100"])
+    assert parse_qs(urlsplit(wc.search_url("x", 500)).query)["gsrlimit"] == ["50"]
+
+
+def test_the_recorded_second_page_is_asked_with_its_offset_and_continues():
+    fetcher = FixtureFetcher(FIXTURES / "search_page2.json")
+    results = adapter_for(fetcher).search("Big Buck Bunny", 5, deadline(), offset=5)
+    query = parse_qs(urlsplit(fetcher.calls[0][0]).query)
+    assert (query["gsrlimit"], query["gsroffset"]) == (["5"], ["5"])
+    assert len(results) == 5
+    assert results.more is True, "the answer has a `continue` block with gsroffset"
+
+
+def test_the_recorded_first_page_continues_and_one_without_the_block_is_the_last_page():
+    first = adapter_for(FixtureFetcher(SEARCH_FIXTURE)).search("Big Buck Bunny", 10, deadline())
+    assert first.more is True, "the recorded answer has `continue: {gsroffset: 10}`"
+    answer = fixture("search.json")
+    del answer["continue"]
+    last = adapter_for(FixtureFetcher(body=json.dumps(answer).encode())).search(
+        "Big Buck Bunny", 10, deadline()
+    )
+    assert len(last) == len(first)
+    assert last.more is False
+
+
+def test_a_continue_block_of_another_kind_is_no_next_page():
+    answer = fixture("search_page2.json")
+    answer["continue"] = {"gsrcontinue": "x", "continue": "-||"}
+    results = adapter_for(FixtureFetcher(body=json.dumps(answer).encode())).search(
+        "Big Buck Bunny", 5, deadline(), offset=5
+    )
+    assert results.more is False

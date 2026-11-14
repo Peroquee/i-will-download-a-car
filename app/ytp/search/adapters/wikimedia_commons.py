@@ -51,6 +51,7 @@ from ...safefetch import FetchError, check_url
 from ..base import (
     DownloadPlan,
     InvalidItemId,
+    SearchList,
     SearchResult,
     SourceError,
     SourceSpec,
@@ -79,6 +80,7 @@ MAX_TITLE = 500
 MAX_LICENCE = 200
 MAX_MIME = 100
 MAX_PAGE_ID = 10**15
+SEARCH_LIMIT = 50  # `gsrlimit`: one page, the most an ordinary client may ask (#102)
 MAX_DURATION = 10**7
 MAX_VALUE = 10**15
 RECENT_ENTRIES = 1000
@@ -201,13 +203,16 @@ class _RecentTitles:
             return len(self._items)
 
 
-def search_url(query: str) -> str:
-    """The exact search address from issue #99, with the query URL-encoded."""
+def search_url(query: str, limit: int = SEARCH_LIMIT, offset: int = 0) -> str:
+    """The search address from issue #99 with the query URL-encoded; `gsrlimit` hits from
+    `gsroffset` is the API's own paging (#102; without a limit it gives only ten)."""
     params = [
         ("action", "query"),
         ("generator", "search"),
         ("gsrnamespace", "6"),
         ("gsrsearch", f"{query} filetype:video|audio"),
+        ("gsrlimit", str(max(1, min(int(limit), SEARCH_LIMIT)))),
+        ("gsroffset", str(max(0, int(offset)))),
         ("prop", "imageinfo"),
         ("iiprop", "url|size|mime|extmetadata"),
         ("format", "json"),
@@ -578,17 +583,20 @@ class WikimediaCommonsAdapter:
         self._fetcher = context.fetcher
         self._recent = _RecentTitles()
 
-    def search(self, query: str, limit: int, deadline: float) -> list[SearchResult]:
+    def search(
+        self, query: str, limit: int, deadline: float, offset: int = 0
+    ) -> list[SearchResult]:
         text = validate_query(query)
         try:
-            wanted = max(0, int(limit))
+            wanted = max(0, min(int(limit), SEARCH_LIMIT))
+            start = max(0, int(offset))
         except (TypeError, ValueError):
-            wanted = 0
+            wanted, start = 0, 0
         if wanted == 0:
-            return []
+            return SearchList(more=False)
         payload = get_json(
             self._fetcher,
-            search_url(text),
+            search_url(text, wanted, start),
             user_agent=SPEC.user_agent,
             deadline=deadline,
         )
@@ -596,7 +604,11 @@ class WikimediaCommonsAdapter:
         for hit in hits:
             if TITLE_KEY.fullmatch(hit.item_id):
                 self._recent.put(hit.item_id, hit.canonical_title)
-        return [hit.result for hit in hits]
+        results = SearchList(hit.result for hit in hits)
+        # MediaWiki says there is a next page with a `continue` block (`gsroffset`).
+        more = payload.get("continue") if isinstance(payload, Mapping) else None
+        results.more = isinstance(more, Mapping) and "gsroffset" in more
+        return results
 
     def resolve(self, item_id: str, deadline: float) -> DownloadPlan:
         """Look the page up again by id (or remembered title) and return its direct file address."""

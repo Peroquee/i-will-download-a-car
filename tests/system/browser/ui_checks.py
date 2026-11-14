@@ -674,7 +674,7 @@ SEARCH_QUERY = "bunny"
 
 def run_search(page):
     """Type the query, press Enter and wait for the three fake hits and the slow source."""
-    expect(page.locator("#search-sources input[type=checkbox]")).to_have_count(4, timeout=20000)
+    expect(page.locator("#search-sources input[type=checkbox]")).to_have_count(5, timeout=20000)
     page.fill("#search-query", SEARCH_QUERY)
     page.press("#search-query", "Enter")
     expect(page.locator("#search-results li")).to_have_count(3, timeout=20000)
@@ -686,17 +686,17 @@ def a_search_shows_the_hits_escaped_with_the_failing_source_warned(ctx):
     """#96: a hostile title stays text, a disallowed host gets no link, a timeout is a warning."""
     page = ctx.page
     page.goto(BASE + "/search")
-    expect(page.locator("#search-sources input[type=checkbox]")).to_have_count(4, timeout=20000)
-    # The disabled source is greyed out and the other three are offered.
+    expect(page.locator("#search-sources input[type=checkbox]")).to_have_count(5, timeout=20000)
+    # The disabled source is greyed out and the other four are offered.
     assert page.locator("#search-sources input:disabled").count() == 1
-    assert page.locator("#search-sources input:checked").count() == 3
+    assert page.locator("#search-sources input:checked").count() == 4
     run_search(page)
     expect(page.locator("#search-results")).to_contain_text("<img src=x onerror=alert(1)>")
     expect(page.locator("#search-results img")).to_have_count(0)
-    expect(page.locator("#search-results")).to_contain_text("Licence unknown")
-    expect(page.locator("#search-warnings")).to_be_visible()
-    expect(page.locator("#search-warnings li")).to_have_count(1)
-    expect(page.locator("#search-warnings")).to_contain_text("Slow")
+    expect(page.locator("#search-results")).not_to_contain_text("Licence")
+    expect(page.locator("#search-group-archive")).to_contain_text("3 hits")
+    expect(page.locator("#search-group-slow-warning")).to_be_visible()
+    expect(page.locator("#search-group-slow-warning")).to_contain_text("Slow")
     # The hit on evil.example has no link; the one on archive.example has a safe one.
     refused = page.locator("#search-results li", has_text="Blender Open Movie")
     expect(refused.locator("a.search-hit-link")).to_have_count(0)
@@ -748,7 +748,7 @@ def unnumbered_mediathek_episodes_are_numbered_in_date_order_and_shown_before_se
     numbering fills each hit's own fields (oldest episode first), and the jobs carry E01-E03."""
     page = ctx.page
     page.goto(BASE + "/search")
-    expect(page.locator("#search-sources input[type=checkbox]")).to_have_count(4, timeout=20000)
+    expect(page.locator("#search-sources input[type=checkbox]")).to_have_count(5, timeout=20000)
     page.uncheck("#search-sources input[value=archive]")
     page.uncheck("#search-sources input[value=slow]")
     page.fill("#search-query", "mediathek")
@@ -784,6 +784,30 @@ def unnumbered_mediathek_episodes_are_numbered_in_date_order_and_shown_before_se
         "Direct - Die Serie S01E02",
         "Direct - Die Serie S01E03",
     ], labels
+
+
+@check
+def a_source_with_120_hits_loads_all_of_them_into_its_group_and_select_all_takes_them(ctx):
+    """#102: 50 hits first, then "Load all" (page after page, paced by the source's rate limit);
+    the group holds 120 and "Select all" says 120."""
+    page = ctx.page
+    page.goto(BASE + "/search")
+    expect(page.locator("#search-sources input[type=checkbox]")).to_have_count(5, timeout=20000)
+    page.uncheck("#search-sources input[value=archive]")
+    page.uncheck("#search-sources input[value=slow]")
+    page.fill("#search-query", "viele")
+    page.press("#search-query", "Enter")
+    hits = page.locator("#search-group-many-hits li")
+    expect(hits).to_have_count(50, timeout=20000)
+    expect(page.locator("#search-group-many")).to_contain_text("50 hits")
+    page.click("#search-group-many-more")
+    expect(hits).to_have_count(100, timeout=20000)
+    page.click("#search-group-many-all")
+    expect(hits).to_have_count(120, timeout=30000)
+    expect(page.locator("#search-group-many-status")).to_contain_text("All 120 hits loaded")
+    expect(page.locator("#search-group-many-all")).to_be_hidden()
+    page.click("#search-select-all")
+    expect(page.locator("#search-selection-count")).to_have_text("120 selected")
 
 
 @check

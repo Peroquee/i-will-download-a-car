@@ -18,11 +18,16 @@ Search For Bunny
     Wait Until Keyword Succeeds    20s    0.5s    Search Shows Three Hits
 
 Search Shows Three Hits
-    ${count}=    Get Element Count    xpath=//ol[@id='search-results']/li
+    ${count}=    Get Element Count    xpath=//li[contains(@class,'search-hit')]
     Should Be Equal As Integers    ${count}    3
 
+Group Should Hold Hits
+    [Arguments]    ${source}    ${count}
+    ${found}=    Get Element Count    xpath=//*[@id='search-group-${source}-hits']/li
+    Should Be Equal As Integers    ${found}    ${count}
+
 Search Shows Three Mediathek Hits
-    ${count}=    Get Element Count    xpath=//ol[@id='search-results']/li
+    ${count}=    Get Element Count    xpath=//li[contains(@class,'search-hit')]
     Should Be Equal As Integers    ${count}    3
     Element Should Contain    id:search-results    Das Finale
 
@@ -42,9 +47,10 @@ The Search Shows Three Hits And Warns About The Failing Source
     Search For Bunny
     Element Should Contain    id:search-status    hits
     Element Should Contain    id:search-results    <img src=x onerror=alert(1)>
-    Element Should Contain    id:search-results    Licence unknown
-    Element Should Contain    id:search-warnings    Slow
-    ${images}=    Get Element Count    xpath=//ol[@id='search-results']//img
+    Element Should Not Contain    id:search-results    Licence
+    Element Should Contain    id:search-group-archive    3 hits
+    Element Should Contain    id:search-group-slow-warning    Slow
+    ${images}=    Get Element Count    xpath=//*[@id='search-results']//img
     Should Be Equal As Integers    ${images}    0
 
 A Hit On A Disallowed Host Has No Link
@@ -71,7 +77,7 @@ The Selected Hits Are Downloaded Together
     ...    Element Should Contain    id:search-bulk-result    2 queued
     Element Should Contain    id:search-bulk-result    1 failed
     ${jobs}=    Get Element Count
-    ...    xpath=//ol[@id='search-results']//p[contains(@class,'search-hit-result')][contains(.,'job #')]
+    ...    xpath=//*[@id='search-results']//p[contains(@class,'search-hit-result')][contains(.,'job #')]
     Should Be Equal As Integers    ${jobs}    2
 
 # Series needs a season and an episode per hit. Those are not recognised in the fake hit, so the
@@ -93,7 +99,7 @@ The UI Asks For Missing Details Per Hit
     Click Button    ${hostile}//button[contains(@class,'search-cancel')]
     Wait Until Keyword Succeeds    5s    0.5s    Element Should Be Enabled    id:search-bulk-download
     ${jobs}=    Get Element Count
-    ...    xpath=//ol[@id='search-results']//p[contains(@class,'search-hit-result')][contains(.,'job #')]
+    ...    xpath=//*[@id='search-results']//p[contains(@class,'search-hit-result')][contains(.,'job #')]
     Should Be Equal As Integers    ${jobs}    0
 
 # A season from the Mediathek: three episodes without numbers, listed newest first. Sending them
@@ -124,7 +130,7 @@ Mediathek Episodes Without Numbers Are Numbered Before They Are Sent
     Wait Until Keyword Succeeds    20s    0.5s
     ...    Element Should Contain    id:search-bulk-result    3 queued
     ${jobs}=    Get Element Count
-    ...    xpath=//ol[@id='search-results']//p[contains(@class,'search-hit-result')][contains(.,'job #')]
+    ...    xpath=//*[@id='search-results']//p[contains(@class,'search-hit-result')][contains(.,'job #')]
     Should Be Equal As Integers    ${jobs}    3
     Open Dashboard Page
     Click Element    id:dash-tab-jobs
@@ -133,6 +139,26 @@ Mediathek Episodes Without Numbers Are Numbered Before They Are Sent
     ...    Element Should Contain    id:dash-active-list    Die Serie S01E01
     Element Should Contain    id:dash-active-list    Die Serie S01E02
     Element Should Contain    id:dash-active-list    Die Serie S01E03
+
+# A source with 120 hits: the first page has 50, "Load all" fetches the rest (the server paces the
+# pages by the source's rate limit), and "Select all" takes every loaded hit (#102).
+Load All Gets Every Hit Of A Source And Select All Takes Them
+    Input Text    id:search-query    viele
+    Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='archive']
+    Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='slow']
+    Press Keys    id:search-query    ENTER
+    Wait Until Keyword Succeeds    20s    0.5s    Group Should Hold Hits    many    50
+    Element Should Contain    id:search-group-many    50 hits
+    Click Button    id:search-group-many-more
+    Wait Until Keyword Succeeds    20s    0.5s    Group Should Hold Hits    many    100
+    Click Button    id:search-group-many-all
+    Wait Until Keyword Succeeds    30s    0.5s    Group Should Hold Hits    many    120
+    Wait Until Keyword Succeeds    10s    0.5s
+    ...    Element Should Contain    id:search-group-many-status    All 120 hits loaded
+    Element Should Not Be Visible    id:search-group-many-all
+    Click Button    id:search-select-all
+    Wait Until Keyword Succeeds    5s    0.5s
+    ...    Element Should Contain    id:search-selection-count    120 selected
 
 A Torrent Hit Can Be Downloaded
     Search For Bunny

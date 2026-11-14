@@ -352,8 +352,7 @@
           <p id="search-bulk-result" class="result search-bulk-result" role="status"
              aria-live="polite" tabindex="-1"></p>
         </div>
-        <ul id="search-warnings" class="search-warnings" role="alert" hidden></ul>
-        <ol id="search-results" class="search-results" aria-live="polite" aria-busy="false"></ol>
+        <div id="search-results" class="search-results" aria-live="polite" aria-busy="false"></div>
       </form>
     </section>
 
@@ -1109,8 +1108,6 @@
     "search.none": "Keine Treffer.",
     "search.failed": "Die Suche hat nicht geklappt.",
     "search.source_error": "Quelle {label}: {message}",
-    "search.licence": "Lizenz: {licence}",
-    "search.licence_unknown": "Lizenz unbekannt",
     "search.source_link": "Zur Quelle",
     "search.target": "Ziel",
     "search.download": "Herunterladen",
@@ -1133,6 +1130,18 @@
     "search.bulk_failed": "{n} fehlgeschlagen",
     "search.bulk_missing": "Bitte ergänzen: {title}",
     "search.bulk_apply": "Übernehmen",
+    "search.group_count": "{n} Treffer",
+    "search.group_select": "Alle dieser Quelle auswählen",
+    "search.group_more": "Weitere Treffer laden",
+    "search.group_all": "Alle laden",
+    "search.group_cancel": "Abbrechen",
+    "search.group_loading": "Lade Treffer von {label} …",
+    "search.group_progress": "{n} Treffer geladen … (Abbrechen beendet nach der laufenden Seite)",
+    "search.group_loaded": "{n} Treffer geladen.",
+    "search.group_done": "Alle {n} Treffer geladen.",
+    "search.group_stopped": "Abgebrochen bei {n} Treffern.",
+    "search.group_capped": "{n} Treffer geladen. Mehr lädt die App pro Suche nicht; bitte die Suche eingrenzen.",
+    "search.group_failed": "Weitere Treffer konnten nicht geladen werden.",
     "search.bulk_missing_episode": "Folge fehlt: {title}. Jede Mediathek-Folge braucht eine Nummer.",
     "search.number_hint": "Mediathek-Folgen brauchen eine Nummer. Die Nummern folgen dem Sendedatum, die älteste Folge zuerst. Sie erscheinen in den Feldern der Treffer und lassen sich dort ändern, bevor etwas gesendet wird. Vorhandene Nummern bleiben.",
     "search.number_start": "Erste Folgennummer",
@@ -1732,8 +1741,6 @@
     "search.none": "No hits.",
     "search.failed": "The search did not work.",
     "search.source_error": "Source {label}: {message}",
-    "search.licence": "Licence: {licence}",
-    "search.licence_unknown": "Licence unknown",
     "search.source_link": "At the source",
     "search.target": "Target",
     "search.download": "Download",
@@ -1756,6 +1763,18 @@
     "search.bulk_failed": "{n} failed",
     "search.bulk_missing": "Please complete: {title}",
     "search.bulk_apply": "Apply",
+    "search.group_count": "{n} hits",
+    "search.group_select": "Select all of this source",
+    "search.group_more": "Load more hits",
+    "search.group_all": "Load all",
+    "search.group_cancel": "Cancel",
+    "search.group_loading": "Loading hits from {label} …",
+    "search.group_progress": "{n} hits loaded … (Cancel stops after the page that is running)",
+    "search.group_loaded": "{n} hits loaded.",
+    "search.group_done": "All {n} hits loaded.",
+    "search.group_stopped": "Stopped at {n} hits.",
+    "search.group_capped": "{n} hits loaded. The app loads no more per search; please narrow the search.",
+    "search.group_failed": "More hits could not be loaded.",
     "search.bulk_missing_episode": "Episode missing: {title}. Every Mediathek episode needs a number.",
     "search.number_hint": "Mediathek episodes need a number. The numbers follow the broadcast date, the oldest episode first. They appear in the fields of the results, where you can change them before anything is sent. Numbers that are already there stay.",
     "search.number_start": "First episode number",

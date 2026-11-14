@@ -34,6 +34,7 @@ from tests.helpers.fake_search import (
     FakeAdapter,
     context,
     fake_registry,
+    many_adapter,
     mediathek_adapter,
     result,
     spec_for,
@@ -172,7 +173,7 @@ def search_service(app) -> SearchService:
     slow = FakeAdapter(spec_for("slow", label="Slow"), delay=5.0)
     off = FakeAdapter(spec_for("off", label="Off", enabled_by_default=False))
     return SearchService(
-        fake_registry(archive, slow, off, mediathek_adapter()),
+        fake_registry(archive, slow, off, mediathek_adapter(), many_adapter()),
         app.state.settings,
         lambda: app.state.db,
         context(),

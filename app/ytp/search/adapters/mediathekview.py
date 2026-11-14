@@ -7,7 +7,12 @@ through MediathekViewWeb. This adapter asks that API only; it never reads the si
 **Legal basis (accepted by the owner).** The hits are freely offered programmes of the public
 broadcasters. A private copy for personal use is allowed under § 53 UrhG, and the file goes only
 to the owner's private Jellyfin server. `SPEC.legal_basis` carries that note; the API says nothing
-per item, so every hit shows `LICENCE_NOTE` as its short legal-basis text.
+per item, so every hit carries `LICENCE_NOTE` as its short legal-basis text (the page no longer
+shows a licence, #102; the note stays in the API answer).
+
+**Paging (#102).** `search(query, limit, deadline, offset)` asks the API for `limit` (at most
+`PAGE_SIZE`, 50) hits from `offset`, newest first. `result.queryInfo.totalResults` says how many
+hits the whole query has, so `SearchList.more` is exact; without it a full page means "maybe".
 
 **Fairness.** There are no published API terms. The adapter therefore limits itself: `SPEC` says
 one request per second (`burst=1`), and the service's result cache holds a (source, query) answer
@@ -56,6 +61,7 @@ from ...metadata import MIN_YEAR, sanitize_name
 from ..base import (
     DownloadPlan,
     InvalidItemId,
+    SearchList,
     SearchResult,
     SourceError,
     SourceSpec,
@@ -71,7 +77,7 @@ logger = logging.getLogger(__name__)
 
 API_URL = "https://mediathekviewweb.de/api/query"
 REPO_URL = "https://github.com/Peroquee/i-will-download-a-car"
-PAGE_SIZE = 25  # the API answer the owner agreed on; the service trims it to its own limit
+PAGE_SIZE = 50  # one page of the API (the owner's #102 decision); the service asks for whole pages
 CACHE_ENTRIES = 1000  # bounded: enough for many searches, never grows without limit
 CACHE_SECONDS = 600.0  # the same ten minutes as the service's result cache
 MAX_ID_LENGTH = 200
@@ -386,16 +392,25 @@ def _results(payload: object) -> list[Any]:
     return items
 
 
-def _request_body(query: str) -> dict[str, Any]:
-    """The documented query body (the owner's decision: 25 per page, newest first)."""
+def _request_body(query: str, offset: int = 0, size: int = PAGE_SIZE) -> dict[str, Any]:
+    """The documented query body: newest first, `size` hits from `offset` (#102)."""
     return {
         "queries": [{"fields": ["title", "topic"], "query": query}],
         "sortBy": "timestamp",
         "sortOrder": "desc",
         "future": False,
-        "offset": 0,
-        "size": PAGE_SIZE,
+        "offset": offset,
+        "size": size,
     }
+
+
+def _total(payload: object) -> int | None:
+    """`result.queryInfo.totalResults`, the number of hits for the whole query, if it is given."""
+    if not isinstance(payload, Mapping):
+        return None
+    result = payload.get("result")
+    info = result.get("queryInfo") if isinstance(result, Mapping) else None
+    return _number(info.get("totalResults")) if isinstance(info, Mapping) else None
 
 
 def _download_url(item: _Item) -> str:
@@ -467,30 +482,36 @@ class MediathekViewAdapter:
         self._fetcher = context.fetcher
         self._recent = _RecentItems()
 
-    def search(self, query: str, limit: int, deadline: float) -> list[SearchResult]:
+    def search(
+        self, query: str, limit: int, deadline: float, offset: int = 0
+    ) -> list[SearchResult]:
         text = validate_query(query)
         try:
-            wanted = max(0, int(limit))
+            wanted = max(0, min(int(limit), PAGE_SIZE))
+            start = max(0, int(offset))
         except (TypeError, ValueError):
-            wanted = 0
+            wanted, start = 0, 0
         if wanted == 0:
-            return []
+            return SearchList()
         payload = post_json(
             self._fetcher,
             API_URL,
-            _request_body(text),
+            _request_body(text, start, wanted),
             user_agent=SPEC.user_agent,
             deadline=deadline,
         )
-        found: list[SearchResult] = []
-        for raw in _results(payload):
-            if len(found) >= wanted:
-                break
+        raw_hits = _results(payload)
+        found = SearchList()
+        for raw in raw_hits[:wanted]:
             item = _item(raw)
             if item is None:
                 continue
             self._recent.put(item)
             found.append(item.as_result())
+        # The API counts every hit, also the ones this adapter cannot use, so the sum is what
+        # tells whether another page exists (a page of unusable entries is not the last one).
+        total = _total(payload)
+        found.more = start + len(raw_hits) < total if total is not None else len(raw_hits) >= wanted
         return found
 
     def resolve(self, item_id: str, deadline: float) -> DownloadPlan:

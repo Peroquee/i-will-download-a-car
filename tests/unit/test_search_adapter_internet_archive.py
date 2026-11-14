@@ -636,3 +636,55 @@ def test_a_resolve_answer_that_is_not_an_object_or_has_no_media_is_refused():
     for answer in ([], "x", {}, {"metadata": "no", "files": []}, {"files": [None, 1]}):
         with pytest.raises(SourceError):
             ia._plan(answer, "item1")
+
+
+# --- paging (#102) ---------------------------------------------------------------------------
+
+
+def test_the_page_is_the_apis_own_rows_and_page_numbers():
+    parts = [parse_qs(urlsplit(ia.search_url("x", 50, page)).query) for page in (1, 2, 5)]
+    assert [(p["rows"], p["page"]) for p in parts] == [
+        (["50"], ["1"]),
+        (["50"], ["2"]),
+        (["50"], ["5"]),
+    ]
+    assert ia.SEARCH_ROWS == 50
+    assert parse_qs(urlsplit(ia.search_url("x")).query)["page"] == ["1"]
+
+
+def test_an_offset_becomes_the_page_of_that_many_rows():
+    fetcher = FixtureFetcher(FIXTURES / "search_page2.json")
+    adapter_for(fetcher).search("Big Buck Bunny", 50, deadline(), offset=50)
+    query = parse_qs(urlsplit(fetcher.calls[0][0]).query)
+    assert (query["rows"], query["page"]) == (["50"], ["2"])
+    adapter_for(fetcher).search("Big Buck Bunny", 20, deadline(), offset=40)
+    query = parse_qs(urlsplit(fetcher.calls[1][0]).query)
+    assert (query["rows"], query["page"]) == (["20"], ["3"])
+
+
+def test_the_recorded_second_page_has_fifty_hits_and_more_follow():
+    results = adapter_for(FixtureFetcher(FIXTURES / "search_page2.json")).search(
+        "Big Buck Bunny", 50, deadline(), offset=50
+    )
+    assert 1 <= len(results) <= 50
+    assert len({result.item_id for result in results}) == len(results)
+    assert results.more is True, "50 + 50 of 203 (numFound)"
+
+
+def test_the_recorded_last_page_has_the_rest_and_nothing_follows():
+    results = adapter_for(FixtureFetcher(FIXTURES / "search_last_page.json")).search(
+        "Big Buck Bunny", 50, deadline(), offset=200
+    )
+    assert len(results) == 3
+    assert results.more is False, "200 + 3 of 203"
+
+
+def test_a_page_without_a_total_is_judged_by_its_size():
+    body = json.dumps({"response": {"docs": []}}).encode()
+    results = adapter_for(FixtureFetcher(body=body)).search("x", 50, deadline())
+    assert (results, results.more) == ([], False)
+
+
+def test_an_answer_of_another_shape_has_no_more_and_no_hits():
+    results = adapter_for(FixtureFetcher(body=b"[]")).search("x", 50, deadline())
+    assert (results, results.more) == ([], False)

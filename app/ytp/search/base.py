@@ -84,6 +84,7 @@ class SourceSpec:
     default_target: str  # one of TARGETS
     enabled_by_default: bool = True  # YouTube is off until an admin turns it on (#86, Q3)
     burst: int = 2  # how many requests may go out at once before the rate limit bites
+    max_hits: int = 500  # the most hits of one search the page may load from this source (#102)
 
     def __post_init__(self) -> None:
         if not re.fullmatch(r"[a-z0-9_]+", self.name):
@@ -95,6 +96,8 @@ class SourceSpec:
             raise ValueError(f"{self.name}: default_target must be one of {TARGETS}")
         if self.rate_limit_per_second <= 0:
             raise ValueError(f"{self.name}: rate_limit_per_second must be positive")
+        if not 1 <= self.max_hits <= 500:
+            raise ValueError(f"{self.name}: max_hits must be 1 to 500")
         for host in self.allowed_hosts:
             if not host or host != host.lower().strip(".") or "/" in host or ":" in host:
                 raise ValueError(f"{self.name}: allowed host {host!r} is not a bare host name")
@@ -130,7 +133,7 @@ class SearchResult:
     page_url: str = ""  # the item's page at the source; shown as a link only if its host is allowed
     size_bytes: int | None = None
     duration_s: int | None = None
-    licence: str = ""  # "" = unknown: the page says "Lizenz unbekannt" (#86, Q2)
+    licence: str = ""  # kept in the API, no longer shown (the app is private, #102)
     kind: str = "direct"
     suggested_target: str = "movies"
     suggested_metadata: Mapping[str, Any] = field(default_factory=dict)
@@ -160,6 +163,22 @@ class SearchResult:
         return data
 
 
+class SearchList(list):
+    """The hits of one page, plus what the adapter knows about the pages after it (#102).
+
+    `more` is True when the source has more hits after this page, False when it has not, and
+    None when the adapter cannot tell (the service then takes a full page to mean "maybe more").
+    Only the adapter knows: it may have skipped unusable entries of the answer, so the number of
+    hits it returns is not the number the source sent.
+    """
+
+    more: bool | None
+
+    def __init__(self, items=(), more: bool | None = None):
+        super().__init__(items)
+        self.more = more
+
+
 @dataclass(frozen=True)
 class DownloadPlan:
     """What `resolve()` hands the server: the one address to fetch, and what to expect."""
@@ -179,10 +198,16 @@ class DownloadPlan:
 class SourceAdapter(Protocol):
     """What the service calls. Both methods run in a worker thread and are given a monotonic
     `deadline` (time.monotonic() value) by which they must return; a slow source raises
-    SourceError rather than holding the thread."""
+    SourceError rather than holding the thread.
+
+    `search()` returns the page of `limit` hits that starts at hit number `offset` (0-based; the
+    service only asks for whole pages, so `offset` is a multiple of `limit`). It should return a
+    `SearchList` whose `more` says whether a next page exists."""
 
     spec: SourceSpec
 
-    def search(self, query: str, limit: int, deadline: float) -> list[SearchResult]: ...
+    def search(
+        self, query: str, limit: int, deadline: float, offset: int = 0
+    ) -> list[SearchResult]: ...
 
     def resolve(self, item_id: str, deadline: float) -> DownloadPlan: ...
