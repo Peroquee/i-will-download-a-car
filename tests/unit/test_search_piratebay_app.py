@@ -28,14 +28,15 @@ from ytp.search.adapters import piratebay as tpb
 from ytp.search.service import SearchService
 
 FIXTURES = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "search" / "piratebay"
-BUNNY_HASH = "dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c"
+BUNNY_HASH = "c39fe3eefbdb62da9c27eb6398ff4a7d2e26e7ab"
+SUGGESTED = {"title": "Big Buck Bunny BDRip XviD-MEDiC"}
 MOVIE = {"title": "Big Buck Bunny", "year": 2008}
 
 
 class ApibayFetcher:
     """The SafeFetcher stand-in: apibay's two routes answer from the fixtures, nothing else."""
 
-    ROUTES: ClassVar[dict[str, str]] = {"/q.php": "search.json", "/t.php": "resolve_10001.json"}
+    ROUTES: ClassVar[dict[str, str]] = {"/q.php": "search.json", "/t.php": "resolve_5316077.json"}
 
     def __init__(self):
         self.calls: list[str] = []
@@ -84,7 +85,7 @@ def source_view(client) -> dict:
     return next(source for source in sources if source["name"] == "piratebay")
 
 
-def download(client, item_id="10001", target="movies", metadata=None):
+def download(client, item_id="5316077", target="movies", metadata=None):
     body = {
         "source": "piratebay",
         "item_id": item_id,
@@ -158,13 +159,14 @@ def test_a_search_through_the_api_answers_the_hits_as_torrents(world):
     body = answer.json()
     assert body["warnings"] == []
     hits = body["results"]
-    assert [hit["item_id"] for hit in hits] == [
-        "10001", "10002", "10003", "10004", "10005", "10006",
+    assert len(hits) == 22
+    assert [hit["item_id"] for hit in hits[:6]] == [
+        "5316077", "5317685", "6225770", "5421757", "5426602", "5975688",
     ]  # fmt: skip
     assert {hit["source"] for hit in hits} == {"piratebay"}
     assert {hit["kind"] for hit in hits} == {"torrent"}
     assert {hit["licence"] for hit in hits} == {""}
-    assert hits[0]["suggested_metadata"] == MOVIE
+    assert hits[0]["suggested_metadata"] == SUGGESTED
     assert [urlsplit(url).path for url in fetcher.calls] == ["/q.php"]
 
 
@@ -199,7 +201,7 @@ def test_a_hit_becomes_a_magnet_job_in_qbittorrent(world):
 def test_the_browser_cannot_send_a_magnet_link_of_its_own(world):
     client, _fetcher, qbit = world
     client.app.state.search.set_enabled("piratebay", True)
-    body = {"source": "piratebay", "item_id": "10001", "target": "movies", "metadata": MOVIE}
+    body = {"source": "piratebay", "item_id": "5316077", "target": "movies", "metadata": MOVIE}
     smuggled = f"magnet:?xt=urn:btih:{'b' * 40}"
     assert client.post("/api/search/download", json={**body, "magnet": smuggled}).status_code == 422
     assert client.post("/api/search/download", json={**body, "url": smuggled}).status_code == 422
@@ -218,7 +220,7 @@ def test_an_item_id_of_the_wrong_shape_is_a_422_and_asks_nobody(world, item_id):
 def test_a_torrent_the_source_does_not_know_is_a_502_and_queues_nothing(world):
     client, _fetcher, qbit = world
     client.app.state.search.set_enabled("piratebay", True)
-    # The fixture answers every id with torrent 10001, like an answer for another torrent.
+    # The fixture answers every id with torrent 5316077, like an answer for another torrent.
     assert download(client, item_id="99999").status_code == 502
     assert qbit.calls("torrents/add") == []
     assert job_rows(client) == []

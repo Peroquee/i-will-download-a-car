@@ -145,9 +145,9 @@ admin switch (`PATCH /api/settings/search`).
   that value empty it goes out directly, which is accepted for this source. The host name
   `apibay.org` is looked up by the app's own resolver, outside the VPN, and the link to a hit's
   page opens `thepiratebay.org` in the user's own browser.
-* **Fixtures:** `tests/fixtures/search/piratebay/` holds answers in apibay's shape with freely
-  licensed sample titles only; `scripts/dev/record_search_piratebay.py` replaces them with
-  recorded answers.
+* **Fixtures:** `tests/fixtures/search/piratebay/` holds the recorded answers for the legal query
+  "big buck bunny" (2026-11-14) and the hand-written hostile answer; re-record them with
+  `scripts/dev/record_search_piratebay.py`.
 
 ## The page
 

@@ -242,7 +242,17 @@ def _clean_title(name: str) -> str:
     for match in (_year_match(name), EPISODE_RE.search(text)):
         if match is not None and 0 < match.start() < cut:
             cut = match.start()
-    return " ".join(text[:cut].replace("(", " ").replace("[", " ").split()) or name
+    return (
+        " ".join(
+            text[:cut]
+            .replace("(", " ")
+            .replace(")", " ")
+            .replace("[", " ")
+            .replace("]", " ")
+            .split()
+        )
+        or name
+    )
 
 
 def _suggestion(name: str, category: str, fallback: str) -> tuple[str, dict[str, Any]]:

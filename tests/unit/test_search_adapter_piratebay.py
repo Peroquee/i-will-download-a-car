@@ -103,32 +103,34 @@ def test_search_maps_the_answer_to_results():
     hits = adapter_for(FixtureFetcher("search.json")).search("x", 25, deadline())
     assert isinstance(hits, SearchList)
     assert hits.more is False
-    assert [h.item_id for h in hits] == ["10001", "10002", "10003", "10004", "10005", "10006"]
+    assert len(hits) == 22
+    assert [h.item_id for h in hits[:6]] == [
+        "5316077", "5317685", "6225770", "5421757", "5426602", "5975688",
+    ]  # fmt: skip
     first = hits[0]
-    assert first.title == "Big Buck Bunny (2008) 1080p [Public Domain]"
+    assert first.title == "Big.Buck.Bunny.BDRip.XviD-MEDiC"
     assert first.kind == "torrent"
     assert first.licence == ""  # TPB states none
-    assert first.size_bytes == 276134947
-    assert first.published == 1700000000
-    assert first.page_url == "https://thepiratebay.org/description.php?id=10001"
+    assert first.size_bytes == 183567938
+    assert first.published == 1264712003
+    assert first.page_url == "https://thepiratebay.org/description.php?id=5316077"
     assert first.suggested_target == "movies"
-    assert first.suggested_metadata == {"title": "Big Buck Bunny", "year": 2008}
-    assert hits[1].suggested_metadata == {"title": "Sintel", "year": 2010}
+    assert first.suggested_metadata == {"title": "Big Buck Bunny BDRip XviD-MEDiC"}
+    assert hits[2].suggested_metadata == {"title": "Big Buck Bunny", "year": 2008}
 
 
 def test_categories_and_names_suggest_the_library():
     found = adapter_for(FixtureFetcher("search.json")).search("x", 25, deadline())
     hits = {h.item_id: h for h in found}
-    series = hits["10003"]
-    assert series.suggested_target == "series"
-    assert series.suggested_metadata == {"title": "Elephants Dream", "season": [1], "episode": 1}
-    music = hits["10004"]
+    music = hits["4294609"]
     assert music.suggested_target == "music"
-    assert music.suggested_metadata["artist"] == "Kevin MacLeod"
-    book = hits["10005"]
-    assert book.suggested_target == "audiobooks"
-    assert book.suggested_metadata["author"] == "LibriVox"
-    assert hits["10006"].suggested_target == "movies"  # unknown category: the default
+    assert music.suggested_metadata == {
+        "artist": "Big Buck Bunny soundtracks",
+        "album": "Stereo Extended mp3 MP3 Surround",
+    }
+    # 207 (HD movies) and an unknown category both suggest the default library.
+    assert hits["6225770"].suggested_target == "movies"
+    assert hits["4206613"].suggested_target == "movies"  # category 299: the default
 
 
 @pytest.mark.parametrize(
@@ -175,10 +177,10 @@ def test_paging_cuts_the_one_answer_into_pages():
     adapter = adapter_for(FixtureFetcher("search.json"))
     first = adapter.search("x", 4, deadline(), offset=0)
     second = adapter.search("x", 4, deadline(), offset=4)
-    assert [h.item_id for h in first] == ["10001", "10002", "10003", "10004"]
+    assert [h.item_id for h in first] == ["5316077", "5317685", "6225770", "5421757"]
     assert first.more is True
-    assert [h.item_id for h in second] == ["10005", "10006"]
-    assert second.more is False
+    assert [h.item_id for h in second] == ["5426602", "5975688", "4206613", "4224248"]
+    assert second.more is True
     assert adapter.search("x", 4, deadline(), offset=100) == []
 
 
@@ -269,6 +271,13 @@ def test_a_series_suggestion_is_metadata_the_form_accepts(name, category, expect
     parse_metadata({**metadata, "type": target})
 
 
+def test_an_audiobook_name_suggests_author_and_title():
+    target, metadata = tpb._suggestion("LibriVox - Pride and Prejudice (Public Domain)", "102", "1")
+    assert target == "audiobooks"
+    assert metadata == {"author": "LibriVox", "title": "Pride and Prejudice Public Domain"}
+    parse_metadata({**metadata, "type": target})
+
+
 def test_a_hostile_answer_is_skipped_or_kept_as_plain_text():
     hits = adapter_for(FixtureFetcher("hostile.json")).search("x", 25, deadline())
     assert [h.item_id for h in hits] == ["20001", "20006"]
@@ -296,21 +305,21 @@ def test_a_refusing_source_becomes_a_source_warning():
 
 
 def test_resolve_builds_a_magnet_link_from_the_validated_hash():
-    fetcher = FixtureFetcher("resolve_10001.json")
-    plan = adapter_for(fetcher).resolve("10001", deadline())
+    fetcher = FixtureFetcher("resolve_5316077.json")
+    plan = adapter_for(fetcher).resolve("5316077", deadline())
     parts = urlsplit(fetcher.calls[0][0])
-    assert (parts.hostname, parts.path, parts.query) == ("apibay.org", "/t.php", "id=10001")
+    assert (parts.hostname, parts.path, parts.query) == ("apibay.org", "/t.php", "id=5316077")
     assert plan.kind == "torrent"
-    assert plan.url.startswith("magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c")
-    assert infohash_from_magnet(plan.url) == "dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c"
+    assert plan.url.startswith("magnet:?xt=urn:btih:c39fe3eefbdb62da9c27eb6398ff4a7d2e26e7ab")
+    assert infohash_from_magnet(plan.url) == "c39fe3eefbdb62da9c27eb6398ff4a7d2e26e7ab"
     trackers = [v for k, v in parse_qsl(plan.url.partition("?")[2]) if k == "tr"]
     assert trackers == list(tpb.TRACKERS)
-    assert plan.size_bytes == 276134947
+    assert plan.size_bytes == 183567938
 
 
 def test_the_servers_plan_gate_accepts_the_magnet_link():
     check_plan = pytest.importorskip("ytp.search_download").check_plan  # needs the app's deps
-    plan = adapter_for(FixtureFetcher("resolve_10001.json")).resolve("10001", deadline())
+    plan = adapter_for(FixtureFetcher("resolve_5316077.json")).resolve("5316077", deadline())
     check_plan(tpb.SPEC, plan)
 
 
@@ -328,7 +337,7 @@ def test_a_hostile_name_cannot_smuggle_anything_into_the_magnet_link():
 
 @pytest.mark.parametrize("item_id", ["0", "abc", "1/2", "../1", "", "1" * 13])
 def test_a_wrong_item_id_is_refused_before_any_request(item_id):
-    fetcher = FixtureFetcher("resolve_10001.json")
+    fetcher = FixtureFetcher("resolve_5316077.json")
     with pytest.raises(InvalidItemId):
         adapter_for(fetcher).resolve(item_id, deadline())
     assert fetcher.calls == []
