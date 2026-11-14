@@ -22,32 +22,53 @@ The Navigation Opens Every Page
     Click Element    id:nav-input
     Wait Until Element Is Visible    id:form
 
+The Navigation Reads In Order
+    [Documentation]    The sidebar lists Input, Search, Dashboard, Subscriptions, Settings and How to, in this
+    ...    order, and the current page is marked for assistive technology.
+    [Tags]    c43
+    ${texts}=    Texts Of Visible Elements
+    ...    css:#topnav > a, #topnav > .nav-group > .nav-group-head > a, #topnav > button
+    Should Be Equal    ${texts}    ${{ ["Input", "Search", "Dashboard", "Subscriptions", "Settings", "How to"] }}
+    Element Attribute Value Should Be    id:nav-input    aria-current    page
+
 The Navigation Groups Expand And Collapse
-    Click Element    id:nav-dashboard
-    Wait Until Element Is Visible    id:dashboard
-    Element Attribute Value Should Be    id:nav-dashboard-toggle    aria-expanded    true
-    Wait Until Element Is Visible    id:nav-dashboard-sub
-    Click Element    id:nav-dashboard-toggle
-    Wait Until Element Is Not Visible    id:nav-dashboard-sub
+    [Documentation]    A group starts collapsed on the input page, the toggle opens and closes it and says so in
+    ...    aria-expanded; the link opens the page and leaves its group open.
+    [Tags]    c43
+    Element Should Not Be Visible    id:nav-dashboard-sub
     Element Attribute Value Should Be    id:nav-dashboard-toggle    aria-expanded    false
     Click Element    id:nav-dashboard-toggle
     Wait Until Element Is Visible    id:nav-dashboard-sub
     Element Attribute Value Should Be    id:nav-dashboard-toggle    aria-expanded    true
     Click Element    id:nav-dashboard-toggle
     Wait Until Element Is Not Visible    id:nav-dashboard-sub
+    Element Attribute Value Should Be    id:nav-dashboard-toggle    aria-expanded    false
     Click Element    id:nav-dashboard
     Wait Until Element Is Visible    id:dashboard
+    Location Should Contain    /dashboard
+    Wait Until Element Is Visible    id:nav-dashboard-sub
+    Element Attribute Value Should Be    id:nav-dashboard-toggle    aria-expanded    true
+    Element Attribute Value Should Be    id:dash-tab-overview    aria-current    page
+    # Closing the group while on its page works as well, and the link opens it again.
+    Click Element    id:nav-dashboard-toggle
+    Wait Until Element Is Not Visible    id:nav-dashboard-sub
+    Click Element    id:nav-dashboard
     Wait Until Element Is Visible    id:nav-dashboard-sub
 
 A Deep Link Expands Its Group
+    [Tags]    c43
     Go To    ${BASE_URL}/dashboard#jobs
     Wait Until Element Is Visible    id:dash-jobs-view
+    Wait Until Element Is Visible    id:nav-dashboard-sub
     Element Attribute Value Should Be    id:nav-dashboard-toggle    aria-expanded    true
     Element Attribute Value Should Be    id:dash-tab-jobs    aria-current    page
     Go To    ${BASE_URL}/settings#experimental
     Wait Until Element Is Visible    id:settings-experimental
+    Wait Until Element Is Visible    id:nav-settings-sub
     Element Attribute Value Should Be    id:nav-settings-toggle    aria-expanded    true
     Element Attribute Value Should Be    id:settings-tab-experimental    aria-current    page
+    Page Should Not Contain Element    id:dash-tabs
+    Page Should Not Contain Element    id:settings-tabs
 
 The In-page Tab Rows Are Gone
     Page Should Not Contain Element    id:dash-tabs
@@ -154,3 +175,43 @@ A Phone Layout Does Not Scroll Sideways
     Element Should Not Be Visible    id:topnav
     Element Attribute Value Should Be    id:menu-open    aria-expanded    false
     Set Window Size    1280    900
+
+The Navigation Shows Search And The Page Sets Aria Current
+    [Documentation]    #96: the entry reads "Search", opens /search and is the current page there; the result
+    ...    list is not busy while nothing is searched.
+    [Tags]    c43
+    Element Text Should Be    id:nav-search    Search
+    Click Element    id:nav-search
+    Wait Until Element Is Visible    id:search
+    Location Should Contain    /search
+    Element Attribute Value Should Be    id:nav-search    aria-current    page
+    Element Attribute Value Should Be    id:search-results    aria-busy    false
+
+The Subscriptions Page Is For Managing And The How To Guide Closes With Escape
+    [Documentation]    The Subscriptions entry scrolls to the list, which has no form, no downloads line and no
+    ...    input; it is the current page; the Input entry brings the form back; Esc closes the guide.
+    [Tags]    c43
+    Click Element    id:nav-subs
+    Wait Until Element Is Visible    id:subscriptions
+    ${url}=    Get Location
+    Should Match Regexp    ${url}    /\#subscriptions$
+    Wait Until Keyword Succeeds    5s    0.2s    Element Should Be In Viewport    id:subscriptions
+    Element Should Not Be Visible    id:form
+    Element Should Not Be Visible    id:jobs-mini
+    Page Should Not Contain Element    css:#subscriptions input
+    Element Attribute Value Should Be    id:nav-subs    aria-current    page
+    Click Element    id:nav-input
+    Wait Until Element Is Visible    id:form
+    Element Should Not Be Visible    id:subscriptions
+    Click Element    id:nav-subs
+    Wait Until Element Is Visible    id:subscriptions
+    Click Element    id:howto-open
+    Wait Until Element Is Visible    id:howto
+    Press Keys    NONE    ESCAPE
+    Wait Until Element Is Not Visible    id:howto
+
+*** Keywords ***
+Element Should Be In Viewport
+    [Arguments]    ${locator}
+    ${inside}=    Element Is In Viewport    ${locator}
+    Should Be True    ${inside}    msg=${locator} is not in the visible part of the page.

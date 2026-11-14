@@ -8,6 +8,9 @@ now. Most of what they do is plain SeleniumLibrary. This library adds the few lo
   for script errors;
 * the details of a cookie (HttpOnly, SameSite) that `Get Cookie` does not report;
 * what a page asked the app for (the browser's resource timing list);
+* what a case needs to *arrange* in the browser: a script that must not load (`Block Requests`)
+  and an answer of the app that arrives staged or late (`Stage Answer`, `Release Held Answers`).
+  They use the browser's DevTools commands, which a remote Selenium (the CI job) passes on too;
 * "another device": a plain HTTP client with its own session, to sign in somewhere else, to replay a
   copied cookie, or to send a request with a foreign `Origin` header (CSRF). It uses only the
   standard library, so no browser is involved and the answer is the server's own.
@@ -26,6 +29,56 @@ from robot.api.deco import keyword, library
 from robot.libraries.BuiltIn import BuiltIn
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.chrome.service import Service
+
+STAGE_SCRIPT = """
+(function () {
+  var rules = %RULES%;
+  var held = [];
+  var original = window.fetch;
+  window.fetch = function (input, init) {
+    var url = typeof input === "string" ? input : input.url;
+    var method = ((init && init.method) || (input && input.method) || "GET").toUpperCase();
+    for (var i = 0; i < rules.length; i += 1) {
+      var rule = rules[i];
+      if (url.indexOf(rule.match) === -1 || (rule.method && rule.method !== method)) continue;
+      var make = function () {
+        return new Response(rule.body, {
+          status: rule.status, headers: {"Content-Type": "application/json"}
+        });
+      };
+      if (!rule.hold) return Promise.resolve(make());
+      return new Promise(function (resolve) { held.push(function () { resolve(make()); }); });
+    }
+    return original.apply(this, arguments);
+  };
+  window.__ytpHeld = function () { return held.length; };
+  window.__ytpRelease = function () {
+    var now = held.splice(0);
+    now.forEach(function (release) { release(); });
+    return now.length;
+  };
+})();
+"""
+
+
+def devtools(driver: Any, command: str, params: dict[str, Any] | None = None) -> Any:
+    """Run a Chrome DevTools command, on a local driver and on a remote Selenium (CI)."""
+    params = params or {}
+    if hasattr(driver, "execute_cdp_cmd"):
+        return driver.execute_cdp_cmd(command, params)
+    driver.command_executor._commands["executeCdpCommand"] = (
+        "POST",
+        "/session/$sessionId/goog/cdp/execute",
+    )
+    return driver.execute("executeCdpCommand", {"cmd": command, "params": params})["value"]
+
+
+def browser_log(driver: Any) -> list[dict[str, Any]]:
+    """The browser console entries since the last call; a remote driver lacks `get_log`."""
+    if hasattr(driver, "get_log"):
+        return driver.get_log("browser")
+    driver.command_executor._commands["getLog"] = ("POST", "/session/$sessionId/se/log")
+    return driver.execute("getLog", {"type": "browser"})["value"]
 
 
 class ApiClient:
@@ -79,6 +132,8 @@ class YtpBrowser:
 
     def __init__(self) -> None:
         self._sl: Any = None
+        self._rules: list[dict[str, Any]] = []
+        self._stage_id: str | None = None
 
     @property
     def sl(self) -> Any:
@@ -104,6 +159,7 @@ class YtpBrowser:
         browser console is on, so `Browser Console Errors` can report script errors and failed
         loads.
         """
+        self._rules, self._stage_id = [], None  # a new browser has nothing staged
         options = Options()
         for argument in (
             "--headless=new",
@@ -170,7 +226,7 @@ class YtpBrowser:
         loads), without the lines that contain a comma-separated part of `ignore`."""
         skip = [part.strip() for part in ignore.split(",") if part.strip()]
         lines = []
-        for entry in self.sl.driver.get_log("browser"):
+        for entry in browser_log(self.sl.driver):
             if entry.get("level") != "SEVERE":
                 continue
             message = entry.get("message", "")
@@ -188,6 +244,112 @@ class YtpBrowser:
             "return {x: r.x, y: r.y, width: r.width, height: r.height};",
             element,
         )
+
+    @keyword("Texts Of Visible Elements")
+    def texts_of_visible_elements(self, locator: str) -> list[str]:
+        """The text of every element that `locator` finds and that is displayed, in page order."""
+        texts = []
+        for element in self.sl.find_elements(locator):
+            if element.is_displayed():
+                texts.append(element.text.strip())
+        return texts
+
+    @keyword("Set Field Value")
+    def set_field_value(self, locator: str, value: str) -> None:
+        """Set an input's value at once and tell the page (`input` and `change` events), like a
+        person who has typed it. For fields that keys do not reach well, such as a time field."""
+        element = self.sl.find_element(locator)
+        self.sl.driver.execute_script(
+            "var field = arguments[0];"
+            "var setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;"
+            "setter.call(field, arguments[1]);"
+            "field.dispatchEvent(new Event('input', {bubbles: true}));"
+            "field.dispatchEvent(new Event('change', {bubbles: true}));",
+            element,
+            value,
+        )
+
+    @keyword("Element Is In Viewport")
+    def element_is_in_viewport(self, locator: str) -> bool:
+        """Whether any part of the element is inside the visible window."""
+        element = self.sl.find_element(locator)
+        return bool(
+            self.sl.driver.execute_script(
+                "var r = arguments[0].getBoundingClientRect();"
+                "return r.bottom > 0 && r.right > 0 && r.top < window.innerHeight"
+                " && r.left < window.innerWidth;",
+                element,
+            )
+        )
+
+    # ------------------------------------------------------------------ arranging the browser
+
+    @keyword("Block Requests")
+    def block_requests(self, *url_patterns: str) -> None:
+        """Make the browser refuse to load these addresses (`*` is a wildcard), like a script that
+        did not arrive. It holds for every page of this browser until `Unblock Requests`."""
+        driver = self.sl.driver
+        devtools(driver, "Network.enable")
+        devtools(driver, "Network.setBlockedURLs", {"urls": list(url_patterns)})
+
+    @keyword("Unblock Requests")
+    def unblock_requests(self) -> None:
+        devtools(self.sl.driver, "Network.setBlockedURLs", {"urls": []})
+
+    @keyword("Stage Answer")
+    def stage_answer(
+        self, url_part: str, status: int, body: Any, method: str = "", hold: bool = False
+    ) -> None:
+        """From the next page load on, answer the app's own requests whose address contains
+        `url_part` (and, if given, that use `method`) with this status and body (a JSON text or
+        a structure) instead of asking the server. With `hold` the answer is not given until
+        `Release Held Answers`: a slow server. The page sees an ordinary `fetch` answer."""
+        text = body if isinstance(body, str) else json.dumps(body)
+        self._rules.append(
+            {
+                "match": url_part,
+                "status": int(status),
+                "body": text,
+                "method": method.upper(),
+                "hold": bool(hold),
+            }
+        )
+        self._install_stage()
+
+    @keyword("Forget Staged Answers")
+    def forget_staged_answers(self) -> None:
+        """Back to the real server for every page loaded from now on."""
+        self._rules = []
+        if self._stage_id is not None:
+            devtools(
+                self.sl.driver,
+                "Page.removeScriptToEvaluateOnNewDocument",
+                {"identifier": self._stage_id},
+            )
+            self._stage_id = None
+
+    @keyword("Held Answers Count")
+    def held_answers_count(self) -> int:
+        """How many staged answers the page is waiting for (held ones it has asked for)."""
+        script = "return window.__ytpHeld ? window.__ytpHeld() : 0"
+        return int(self.sl.driver.execute_script(script))
+
+    @keyword("Release Held Answers")
+    def release_held_answers(self) -> int:
+        """Give the page every held answer now; returns how many there were."""
+        return int(
+            self.sl.driver.execute_script("return window.__ytpRelease ? window.__ytpRelease() : 0")
+        )
+
+    def _install_stage(self) -> None:
+        driver = self.sl.driver
+        if self._stage_id is not None:
+            devtools(
+                driver, "Page.removeScriptToEvaluateOnNewDocument", {"identifier": self._stage_id}
+            )
+        source = STAGE_SCRIPT.replace("%RULES%", json.dumps(self._rules))
+        added = devtools(driver, "Page.addScriptToEvaluateOnNewDocument", {"source": source})
+        self._stage_id = added["identifier"]
 
     # ------------------------------------------------------------------ another device
 
