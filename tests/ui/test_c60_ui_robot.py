@@ -235,6 +235,24 @@ class StubFeedFetcher:
         return Fetched(str(url), "application/rss+xml", RSS, len(RSS))
 
 
+MAIN_APP: dict = {}  # the app of the main Robot run, for the check after it (#127)
+
+
+def use_watchdog(app, stand_in) -> None:
+    """Every part of the app that asks the VPN watchdog gets the stand-in, not only the status page.
+
+    The alert monitor and the priority manager hold the client that the lifespan made, which never
+    answers here. After four silent polls (about a minute) the monitor raised a
+    "watchdog_silent" alert: the alert strip then popped into the top of every page of the running
+    browser at a moment nobody chose, shifted the layout under a click and made a Robot case fail
+    now and then (#127)."""
+    app.state.watchdog_status = stand_in
+    for name in ("monitor", "priority"):
+        part = getattr(app.state, name, None)
+        if part is not None:
+            part.watchdog = stand_in
+
+
 def start_server(app):
     """The app in a thread. `YTP_UI_BIND` and `YTP_UI_HOST` are for a browser in another
     container (CI): listen on all addresses, and name the address that browser can reach."""
@@ -283,7 +301,7 @@ def base_url(tmp_path_factory: pytest.TempPathFactory):
     app.state.search = search_service(app)
     # The fake Mediathek episodes are queued but never fetched (#101).
     app.state.direct_worker.run_one = lambda: False
-    app.state.watchdog_status = OkWatchdog()
+    use_watchdog(app, OkWatchdog())
     app.state.internet = OkInternet()
     app.state.podcast_feeds = PodcastFeedClient(StubFeedFetcher())
     if app.state.podcast_worker is not None:
@@ -291,6 +309,7 @@ def base_url(tmp_path_factory: pytest.TempPathFactory):
     if app.state.podcast_poller is not None:
         app.state.podcast_poller.feeds = app.state.podcast_feeds
 
+    MAIN_APP["app"] = app
     db = app.state.db
     accounts.create_with_hash(db, "alice", fast_hash(), "user")
     admin = accounts.find(db, ADMIN)[0]
@@ -396,7 +415,7 @@ def down_base_url(tmp_path_factory: pytest.TempPathFactory):
     )
     app = create_app(settings)
     server, thread, url = start_server(app)
-    app.state.watchdog_status = DownWatchdog()
+    use_watchdog(app, DownWatchdog())
     app.state.internet = OfflineInternet()
     try:
         yield url
@@ -465,6 +484,22 @@ def run_robot(base_url, suites, output_dir, junit):
 @pytest.mark.timeout(1200)
 def test_the_robot_ui_suite(base_url):
     run_robot(base_url, SUITES, REPORTS, REPORTS.parent / "junit-ui.xml")
+
+
+def test_the_alert_monitor_asks_the_stand_in_watchdog_and_raises_no_alert_of_its_own(base_url):
+    """#127: a monitor that still asks the real (silent) watchdog client raises a
+    "watchdog_silent" alert about a minute into the run; the alert strip then appears on the open
+    page at a random moment and a click lands beside its target. The stand-in must reach the
+    monitor from the start."""
+    from ytp.monitor import SILENT_POLLS
+
+    app = MAIN_APP["app"]
+    assert app.state.monitor.watchdog is app.state.watchdog_status
+    assert app.state.priority.watchdog is app.state.watchdog_status
+    for _ in range(SILENT_POLLS + 1):
+        app.state.monitor.check_vpn()
+    kinds = [row["kind"] for row in app.state.db.query("SELECT kind FROM alerts")]
+    assert "watchdog_silent" not in kinds, kinds
 
 
 @pytest.mark.timeout(600)

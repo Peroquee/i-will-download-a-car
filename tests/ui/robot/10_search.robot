@@ -22,7 +22,9 @@ Open The Search Options
 
 Search For Bunny
     Input Text    id:search-query    bunny
-    Press Keys    id:search-query    ENTER
+    # Sent to the field itself: `Press Keys` clicks it first and sends the key to the page, so a
+    # layout shift between the click and the key (an alert strip appearing, #127) loses the Enter.
+    Press Key    id:search-query    \\13
     Wait Until Keyword Succeeds    20s    0.5s    Search Shows Three Hits
 
 Search Shows Three Hits
@@ -211,7 +213,7 @@ Mediathek Episodes Without Numbers Are Numbered Before They Are Sent
     Open The Search Options
     Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='archive']
     Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='slow']
-    Press Keys    id:search-query    ENTER
+    Press Key    id:search-query    \\13
     Wait Until Keyword Succeeds    20s    0.5s    Search Shows Three Mediathek Hits
     Click Button    id:search-select-all
     Select From List By Value    id:search-bulk-target    series
@@ -265,7 +267,7 @@ Load All Gets Every Hit Of A Source And Select All Takes Them
     Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='slow']
     Click Button    id:search-options-toggle
     Element Text Should Be    id:search-options-summary    2 sources
-    Press Keys    id:search-query    ENTER
+    Press Key    id:search-query    \\13
     Wait Until Keyword Succeeds    20s    0.5s    Group Should Hold Hits    many    50
     Element Text Should Be    id:search-group-many-count    50 of 120
     ${more}=    Bounding Box    id:search-group-many-more
@@ -342,7 +344,7 @@ Load More Sits Inside Its Own Source Group And The Counter Follows
     Open The Search Options
     Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='archive']
     Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='slow']
-    Press Keys    id:search-query    ENTER
+    Press Key    id:search-query    \\13
     Wait Until Keyword Succeeds    20s    0.5s    Group Should Hold Hits    many    50
     Element Should Be Visible
     ...    xpath=//section[@id='search-group-many']//div[contains(@class,'search-group-foot')]//button[@id='search-group-many-more']
