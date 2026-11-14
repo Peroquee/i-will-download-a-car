@@ -59,7 +59,9 @@ Sign In As Admin
 
 Ensure Signed In As Admin
     Wait Until Element Is Not Visible    id:js-warning
-    ${signed_in}=    Run Keyword And Return Status    Element Should Be Visible    id:form
+    # The account chip is visible on every signed-in view; #form only on the input view, so it
+    # cannot tell whether a page left on /settings or /dashboard is signed in.
+    ${signed_in}=    Run Keyword And Return Status    Element Should Be Visible    id:account-open
     IF    not ${signed_in}
         Sign In As Admin
     ELSE
