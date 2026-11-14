@@ -176,7 +176,8 @@
       bulkValues = {};
       bulkOverrides = {};
       hitRuntime = {};
-      clearBulkResult();
+      /* A running batch keeps its summary: a new search must not wipe it. */
+      if (!bulkRunning) clearBulkResult();
     }
 
     /* The label of each shared field comes from the same table the per-hit editor uses. */
@@ -232,7 +233,7 @@
         input.addEventListener("input", function () {
           values[key] = input.value;
           bulkOverrides = {};
-          clearBulkResult();
+          if (!bulkRunning) clearBulkResult();
         });
         input.addEventListener("keydown", function (event) {
           if (event.key === "Enter") {
@@ -250,7 +251,10 @@
     function updateBulk() {
       var hits = resultHits();
       var count = selectedCount();
-      $("search-bulk").hidden = hits.length === 0;
+      /* The result line sits outside the options so a running batch's summary survives a new
+         search (the reviewer's owner decision, #100). */
+      $("search-bulk").hidden = !hits.length && !bulkRunning && !bulkPrompting
+        && !lastBulkStatus;
       $("search-selection-count").textContent = t("search.selected_count", { n: count });
       if (!hits.length || count === 0) {
         $("search-bulk-options").hidden = true;
@@ -294,7 +298,8 @@
 
     function onSelectionChange() {
       bulkOverrides = {};
-      clearBulkResult();
+      /* The running batch's status/summary belongs to it, not to the new selection. */
+      if (!bulkRunning) clearBulkResult();
       updateBulk();
     }
 
@@ -684,51 +689,74 @@
       }
     }
 
+    function copyValues(values) {
+      var copy = {};
+      Object.keys(values).forEach(function (key) { copy[key] = values[key]; });
+      return copy;
+    }
+
     function runBatch(hits, target) {
+      /* The batch is independent of the page: snapshot the hits, their target and their
+         metadata now, so a new search or a re-render cannot change what it sends (#100 review). */
+      var steps = hits.map(function (hit) {
+        return {
+          hit: hit,
+          values: copyValues(valuesForHit(hit, target)),
+          runtime: hitRuntime[hitKey(hit)] || null,
+        };
+      });
       bulkRunning = true;
       setBulkControlsDisabled(true);
       setBulkStatus("search.bulk_working", null, "");
       var counts = { queued: 0, duplicate: 0, failed: 0, reason: "" };
       var index = 0;
 
+      /* Only the row that is still on the page shows the result; the counts never depend on it. */
+      function currentRuntime(step) {
+        return step.runtime && hitRuntime[hitKey(step.hit)] === step.runtime ? step.runtime : null;
+      }
+
       function next() {
-        if (index >= hits.length) {
+        if (index >= steps.length) {
           finish();
           return;
         }
-        var hit = hits[index];
+        var step = steps[index];
         index += 1;
-        var runtime = hitRuntime[hitKey(hit)];
-        var payload = L.searchPayload(hit, target, valuesForHit(hit, target));
+        var payload = L.searchPayload(step.hit, target, step.values);
         ctx.post("/api/search/download", payload).then(function (reply) {
-          if (runtime) {
-            if (reply.status === 200 || reply.status === 201) {
-              var id = reply.data && reply.data.id != null ? reply.data.id : "?";
-              if (reply.data && reply.data.duplicate === true) {
-                counts.duplicate += 1;
+          var runtime = currentRuntime(step);
+          if (reply.status === 200 || reply.status === 201) {
+            var id = reply.data && reply.data.id != null ? reply.data.id : "?";
+            if (reply.data && reply.data.duplicate === true) {
+              counts.duplicate += 1;
+              if (runtime) {
                 var stored = reply.data.target ? t(targetOptionKey(reply.data.target)) : "?";
                 var state = reply.data.status ? t("status." + reply.data.status) : "?";
                 runtime.resultNode.textContent = t("search.duplicate", {
                   id: id, target: stored, status: state
                 });
-              } else {
-                counts.queued += 1;
-                runtime.resultNode.textContent = t("search.queued", { id: id });
+                runtime.resultNode.className = "result search-hit-result ok";
               }
-              runtime.resultNode.className = "result search-hit-result ok";
             } else {
-              counts.failed += 1;
-              var reason = errorText(reply, "search.download_failed");
-              if (!counts.reason) counts.reason = reason;
-              runtime.resultNode.textContent = reason;
-              runtime.resultNode.className = "result search-hit-result bad";
+              counts.queued += 1;
+              if (runtime) {
+                runtime.resultNode.textContent = t("search.queued", { id: id });
+                runtime.resultNode.className = "result search-hit-result ok";
+              }
             }
           } else {
             counts.failed += 1;
-            if (!counts.reason) counts.reason = errorText(reply, "search.download_failed");
+            var reason = errorText(reply, "search.download_failed");
+            if (!counts.reason) counts.reason = reason;
+            if (runtime) {
+              runtime.resultNode.textContent = reason;
+              runtime.resultNode.className = "result search-hit-result bad";
+            }
           }
           next();
         }).catch(function () {
+          var runtime = currentRuntime(step);
           counts.failed += 1;
           var reason = t("search.download_failed") + " " + t("result.network");
           if (!counts.reason) counts.reason = reason;
@@ -859,7 +887,7 @@
       captureBulkValues();
       bulkTarget = $("search-bulk-target").value;
       bulkOverrides = {};
-      clearBulkResult();
+      if (!bulkRunning) clearBulkResult();
       updateBulk();
     });
     $("search-bulk-download").addEventListener("click", startBulk);
