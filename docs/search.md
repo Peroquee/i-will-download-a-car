@@ -7,8 +7,9 @@ direct-download worker through the VPN proxy. The result lands in the normal Jel
 
 ## The rules
 
-* **Legal sources only.** No adapter for a piracy site or indexer, no Torznab/Jackett/Prowlarr
-  bridge, no "scrape any address with selectors". Blender's open movies and Linux ISOs were
+* **Legal sources only: no piracy, no indexers.** There is no adapter for a piracy site or
+  indexer (The Pirate Bay, 1337x, ...), no Torznab, Jackett or Prowlarr bridge, and no generic
+  "scrape any address with selectors" adapter. Blender's open movies and Linux ISOs were
   considered and dropped (no API; no matching library).
 * **A source is a reviewed code change, never a field in the UI.** Every source is a module under
   `app/ytp/search/adapters/` with a `SourceSpec` (its paperwork, see below) and an entry in
@@ -21,14 +22,38 @@ direct-download worker through the VPN proxy. The result lands in the normal Jel
   `SafeFetcher` ([podcasts.md](podcasts.md#how-feeds-and-files-are-fetched-and-why-that-is-safe)): public addresses only, through
   the VPN proxy, with size and time limits.
 * **The query is never logged.** The log line of a search holds the sources asked, the query's
-  length and a `query_tag` (8 hex characters of an HMAC under a random per-process key, so a
-  repeat is visible within one run but nothing can be reversed from a log), nothing else.
+  length, a `query_tag` (8 hex characters of an HMAC under a random per-process key, so a repeat
+  is visible within one run but nothing can be reversed from a log), the number of hits, the
+  failed sources and the duration — never the query itself. See [Privacy](#privacy).
 * **No new service, no headless browser:** it fits in the app's 1.8 GB.
+
+## Using the page
+
+The page is the fourth view of the app (`GET /search`, the *Suche*/*Search* item in the
+navigation) and needs the same login as everything else.
+
+1. Tick the sources to ask. Every source that is on by default is pre-ticked; YouTube is off
+   until an admin enables it. A source an admin switched off stays visible but disabled, with
+   "Von der Verwaltung ausgeschaltet" next to it.
+2. Enter a query of 2 to 120 printable characters and submit. The page asks all ticked sources
+   at once and shows their hits in one list; a source that is slow, down or refuses us becomes a
+   warning above the list, and the other sources' hits are still shown.
+3. Each hit shows its title, source, size (or duration), licence (or "Lizenz unbekannt") and,
+   when the source has a page on one of its allowed hosts, a link to it that opens in a new tab.
+4. Choose the target that fits the result (movies, series, audiobooks or music for a torrent; also
+   video for a direct file; video or music for YouTube), click *Herunterladen* and check the
+   prefilled metadata fields (title/year, author/title, artist/album, season/episode or channel).
+   Confirming queues a job and shows its number; if the same result is already queued, the page
+   shows that job instead of queueing a second one.
+5. The rest runs like every other download: a torrent goes to qBittorrent behind the killswitch, a
+   YouTube video to yt-dlp, a direct file to the DirectWorker. The job list shows progress and a
+   failure shows its reason. The result is filed into the normal Jellyfin library.
 
 ## Settings
 
 `SEARCH_SOURCES` and `SEARCH_DIRECT_MAX_GB`, see [configuration.md](configuration.md#search-searchmdsearchmd).
-An admin's on/off switch per source is kept in the database (`app_state`, key
+An admin can switch a source on or off with `PATCH /api/settings/search`
+(`{"source": "...", "enabled": true}`); the choice is kept in the database (`app_state`, key
 `search.<name>.enabled`) and wins over `.env`.
 
 ## The sources
@@ -86,6 +111,38 @@ code) as it is.
 3. Hits of the same (source, query) are cached for 10 minutes (at most 200 entries, keyed by a
    hash). One search per account runs at a time; a second one answers `429`.
 
+## Privacy
+
+The search term is never logged and never stored. The log line of a search holds the sources
+asked, the query's **length**, an 8-hex-character `query_tag`, the number of hits, the failed
+sources and the duration — never the query itself. The tag is an HMAC-SHA256 of the query under a
+random key made when the service starts and never written anywhere: within one run the same
+query has the same tag, so repeats are visible, but the tag cannot be turned back into a query.
+The in-memory answer cache is keyed by a SHA-256 of (source, casefolded query, limit) and is not
+persisted. The browser sends the query only in the POST body to this app, never in a URL, and the
+page loads no third-party script. The query does go to the source APIs that are asked; that is
+what searching them means.
+
+The browser never sends a download address. It sends `{source, item_id}`; the server resolves the
+address through the adapter and checks it against the source's `allowed_hosts` before anything is
+fetched. A direct job stores that resolved address, but the DirectWorker checks it again with the
+current registry before the fetch — a stored address is not trusted for being stored.
+
+## Limits
+
+* The query is 2 to 120 printable characters (control characters and newlines are refused).
+  Each source gets at most 25 hits. Every source has 15 seconds per search (plus one second of
+  grace); a source that misses it becomes a warning, the other sources' hits are returned.
+* Every source is asked at the rate in its `SourceSpec` (currently one request per second, burst
+  one); the same bucket is taken for a download's `resolve()`, so a page cannot bypass it.
+* Answers are cached for 10 minutes, at most 200 (source, query) pairs.
+* One search per account runs at a time; a second one answers `429`. At most two download
+  resolves run at a time for one account; a third answers `429`.
+* A direct download is at most **`SEARCH_DIRECT_MAX_GB` = 90 GB** by default (1 to 2000 GB, set
+  in `.env`), has 4 hours and needs at least 1 GiB free on the media volume. Only `video/*`,
+  `audio/*` and `application/octet-stream` answers are accepted; an HLS/DASH playlist is refused.
+* Torrents and YouTube downloads keep their existing limits ([youtube.md](youtube.md)).
+
 ## How to add a source
 
 1. Read the rules above and the checklist below. If the source has no API, or downloading from
@@ -98,11 +155,27 @@ code) as it is.
    `allowed_hosts`. All HTTP goes through the `SafeFetcher` the adapter is given.
 3. Register it in `ytp.search.REGISTRY`.
 4. Record real answers **once** with a small script under `scripts/dev/` into
-   `tests/fixtures/search/<name>/`, including a hostile one (a title with markup, an address on a
-   host that is not allowed). CI never uses the network.
+   `tests/fixtures/search/<name>/`, including a hostile one (see below). CI never uses the
+   network.
 5. Write the tests: the fixtures, the rate limit, the hostile fixture, an `item_id` that is
    refused, a `DownloadPlan` on a wrong host that is refused.
 6. Add the row to the table above and open the merge request with the checklist filled in.
+
+### Recording fixtures
+
+The unit tests never touch the network: every adapter reads recorded JSON from
+`tests/fixtures/search/<name>/`, one folder per `SourceSpec.name` (see
+[tests/fixtures/search/README.md](../tests/fixtures/search/README.md)). A source's answers are
+recorded once, by hand, with a development script under `scripts/dev/` — for example
+`record_search_fixtures.py` (Internet Archive), `record_search_librivox.py`,
+`record_search_mediathekview.py`, `record_search_youtube.py` and
+`record_search_wikimedia_commons.py`. Run the script from the repository root with the app's
+virtualenv and with the network allowed. Each script's docstring says what it writes and where —
+typically `search.json`, one or more `resolve_*.json` answers for the id lookup and a
+hand-written `hostile.json`. Re-running a recorder is a deliberate, reviewed act: the changed JSON
+shows up in the diff and is committed with the adapter. The hostile fixture is hand-written on
+purpose — markup in a title, an address on a host that is not allowed, missing or wrongly typed
+fields, oversized and non-UTF-8 values — and every such answer must be skipped or refused.
 
 ## Reviewer checklist
 

@@ -94,7 +94,7 @@ docs/podcasts.md       podcasts: RSS feeds, episodes, the library, the SSRF-safe
 docs/dashboard.md      the dashboard, the alert strip, where alerts come from
 docs/autodeploy.md     automatic updates: pull-based timer, checks, rollback, pause
 docs/accounts.md       accounts, roles, who sees what, login security
-docs/search.md         the search page: the fixed list of legal sources, how a source is added, the reviewer checklist
+docs/search.md         the search page: using it, the legal sources and their legal basis, adding a source, fixtures, privacy and limits
 ```
 
 ## Quick start
