@@ -385,11 +385,12 @@ def fetch_remote(cfg: Config, env: Env) -> str:
 
 
 def pipeline_status(cfg: Config, env: Env, sha: str) -> str:
-    """`success`, `wait` (not finished or not there yet), or the red status (`failed`, ...)."""
+    """`success`, `wait` (not finished or not there yet), or the red status (`failed`, ...) of the
+    branch's own pipeline for this commit."""
     token = read_token(cfg)
     url = (
         f"{cfg.api_base}/api/v4/projects/{quote(cfg.project, safe='')}/pipelines"
-        f"?sha={sha}&ref={quote(cfg.branch, safe='')}&order_by=id&sort=desc&per_page=10"
+        f"?sha={sha}&ref={quote(cfg.branch, safe='')}&source=push&order_by=id&sort=desc&per_page=10"
     )
     status, body = env.http(url, {"PRIVATE-TOKEN": token, "Accept": "application/json"}, 20.0)
     if status == 401 or status == 403:
@@ -400,7 +401,15 @@ def pipeline_status(cfg: Config, env: Env, sha: str) -> str:
         items = json.loads(body)
     except ValueError:
         raise DeployError("GitLab sent a pipeline list that is not JSON") from None
-    mine = [p for p in items if isinstance(p, dict) and p.get("sha") == sha]
+    # Only the pipeline that GitLab makes for the commit itself (a push to the branch). The nightly
+    # network run (#106) and a hand-started run are pipelines of the same commit too, with one job
+    # and another meaning: the newest of them must neither turn a red commit green nor a green one
+    # red. (The query asks for `source=push`; the answer is checked as well.)
+    mine = [
+        p
+        for p in items
+        if isinstance(p, dict) and p.get("sha") == sha and p.get("source") == "push"
+    ]
     if not mine:
         return "wait"
     newest = str(mine[0].get("status", ""))
