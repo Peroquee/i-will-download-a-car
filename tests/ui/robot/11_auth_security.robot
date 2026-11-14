@@ -8,10 +8,6 @@ Suite Setup       Open The App
 Suite Teardown    Close All Browsers
 Test Setup        Fresh Visitor
 
-*** Variables ***
-${USER_PASSWORD}     a long password for the helper accounts
-${SESSION_COOKIE}    ytp_session
-
 *** Keywords ***
 Fresh Visitor
     [Documentation]    No cookies, the sign-in page open: a person who just arrived.
@@ -19,25 +15,6 @@ Fresh Visitor
     Go To    ${BASE_URL}/
     Wait Until Element Is Visible    id:login-form
     Wait Until Element Is Not Visible    id:js-warning
-
-Admin Device
-    [Documentation]    A device (plain HTTP client) that is signed in as the admin.
-    ${device}=    New Device    ${BASE_URL}
-    ${status}=    Device Signs In    ${device}    ${ADMIN_USER}    ${ADMIN_PASSWORD}
-    Should Be Equal As Integers    ${status}    200    msg=The admin could not sign in over the API.
-    RETURN    ${device}
-
-Make A Helper Account
-    [Documentation]    An account for a case that must not disturb the shared ones (a password change).
-    [Arguments]    ${name}
-    ${admin}=    Admin Device
-    ${status}=    Device Status    ${admin}    POST    /api/accounts
-    ...    ${{ {"username": "${name}", "password": "${USER_PASSWORD}", "role": "user"} }}
-    Should Be Equal As Integers    ${status}    201    msg=The helper account ${name} was not created.
-
-The Session Cookie Of The Browser
-    ${cookie}=    Cookie Details    ${SESSION_COOKIE}
-    RETURN    ${cookie}
 
 *** Test Cases ***
 A Visitor Sees Only The Sign In Form And Nothing Is Asked Of The App
@@ -147,14 +124,14 @@ A User Changes The Own Password And The Other Devices Are Signed Out
     ...    old password no longer works and the new one does.
     [Tags]    c43    security
     Make A Helper Account    pwuser
-    Sign In As    pwuser    ${USER_PASSWORD}
+    Sign In As    pwuser    ${HELPER_PASSWORD}
     ${elsewhere}=    New Device    ${BASE_URL}
-    ${status}=    Device Signs In    ${elsewhere}    pwuser    ${USER_PASSWORD}
+    ${status}=    Device Signs In    ${elsewhere}    pwuser    ${HELPER_PASSWORD}
     Should Be Equal As Integers    ${status}    200
-    ${new}=    Set Variable    ${USER_PASSWORD} 2
+    ${new}=    Set Variable    ${HELPER_PASSWORD} 2
     Click Element    id:account-open
     Wait Until Element Is Visible    id:account-form
-    Input Password    id:account-current    ${USER_PASSWORD}
+    Input Password    id:account-current    ${HELPER_PASSWORD}
     Input Password    id:account-new    ${new}
     Input Password    id:account-repeat    ${new}
     Click Button    id:account-change
@@ -168,7 +145,7 @@ A User Changes The Own Password And The Other Devices Are Signed Out
     Should Be Equal As Integers    ${me_elsewhere}    401    msg=Another device stayed signed in.
     Log Out
     Input Text    id:login-user    pwuser
-    Input Password    id:login-password    ${USER_PASSWORD}
+    Input Password    id:login-password    ${HELPER_PASSWORD}
     Click Button    id:login-submit
     Wait Until Keyword Succeeds    10s    0.2s    Element Text Should Be    id:login-error    Wrong name or password.
     Input Text    id:login-user    pwuser
@@ -183,7 +160,7 @@ A User Sees Other Tabs Than The Admin And None Of The Admins Jobs
     ...    admin-only API answers are refused.
     [Tags]    c43    security
     Make A Helper Account    viewer
-    Sign In As    viewer    ${USER_PASSWORD}
+    Sign In As    viewer    ${HELPER_PASSWORD}
     Element Text Should Be    id:account-open    V
     Element Should Not Be Visible    id:alert-strip
     Wait Until Keyword Succeeds    15s    0.5s    Element Text Should Be    id:jobs-mini-text    nothing running right now
