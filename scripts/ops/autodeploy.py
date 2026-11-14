@@ -21,7 +21,8 @@ in a log. It can read the repository and pipelines and change nothing.
 
 **The deploy** is the update path of `./update.sh`: a full backup first (`backup.py create`), a
 verified online snapshot of the database, `git merge --ff-only`, the new defaults of
-`.env.example` into `.env`, `docker compose up -d --build`, wait until every service is healthy,
+`.env.example` into `.env`, `docker compose up -d --build` and a recreate of the proxy (its
+Caddyfile is a bind mount that `up` does not notice), wait until every service is healthy,
 then the host checks (their result is reported, but only an unhealthy stack triggers a rollback).
 
 **Rolling back** when the stack does not become healthy (decision of issue #42):
@@ -469,6 +470,19 @@ def compose_up(cfg: Config, env: Env) -> None:
     if not result.ok:
         tail = (result.stderr or result.stdout).strip().splitlines()[-1:] or ["?"]
         raise DeployError(f"docker compose up failed: {tail[0][:200]}")
+    # Caddy runs with `admin off` and proxy/ is a bind mount: `up --build` does not notice a
+    # changed Caddyfile (compose only compares the service definition), so the proxy is recreated
+    # every time, like `./install.sh --update` does (#105). It is stateless; this costs about two
+    # seconds. A rollback goes through here too, so it loads the old Caddyfile again.
+    proxy = env.shell.run(
+        ["docker", "compose", "up", "-d", "--force-recreate", "proxy"], cwd=cfg.root, timeout=900
+    )
+    if not proxy.ok:
+        # Not fatal: a proxy that is down makes the stack unhealthy, which the wait that follows
+        # catches (and rolls back); one that still runs keeps serving, only with its old rules. A
+        # failure here must not halt the app.
+        tail = (proxy.stderr or proxy.stdout).strip().splitlines()[-1:] or ["?"]
+        env.say(f"the proxy could not be recreated (old Caddyfile?): {tail[0][:200]}")
 
 
 def apply_env_defaults(cfg: Config, env: Env) -> list[str]:
