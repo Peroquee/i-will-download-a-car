@@ -221,7 +221,7 @@ def scripts_start_and_urls_are_versioned(ctx):
 @check
 def navigation_reads_in_order(ctx):
     expect(ctx.page.locator("#topnav > *:visible")).to_have_text(
-        ["Input", "Search", "Dashboard", "Subscriptions", "Accounts", "How to"]
+        ["Input", "Search", "Dashboard", "Subscriptions", "Settings", "How to"]
     )
     expect(ctx.page.locator("#nav-input")).to_have_attribute("aria-current", "page")
 
