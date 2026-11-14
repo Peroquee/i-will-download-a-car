@@ -7,10 +7,11 @@ direct-download worker through the VPN proxy. The result lands in the normal Jel
 
 ## The rules
 
-* **Legal sources only: no piracy, no indexers.** There is no adapter for a piracy site or
-  indexer (The Pirate Bay, 1337x, ...), no Torznab, Jackett or Prowlarr bridge, and no generic
-  "scrape any address with selectors" adapter. Blender's open movies and Linux ISOs were
-  considered and dropped (no API; no matching library).
+* **Only legal downloads.** Every source is used only for content that may legally be
+  downloaded. The one exception to "open, legal sources" is the `piratebay` adapter, added for
+  testing the app's limits (see [The Pirate Bay](#the-pirate-bay-testing-only)): it is off by
+  default and carries an explicit warning. There is still no Torznab, Jackett or Prowlarr bridge
+  and no generic "scrape any address with selectors" adapter.
 * **A source is a reviewed code change, never a field in the UI.** Every source is a module under
   `app/ytp/search/adapters/` with a `SourceSpec` (its paperwork, see below) and an entry in
   `ytp.search.REGISTRY`. The page can only switch the built-in sources on and off (admins).
@@ -81,7 +82,8 @@ An admin can switch a source on or off with `PATCH /api/settings/search`
 ## The sources
 
 The registry holds #92 Internet Archive, #93 MediathekView, #94 YouTube (off by default),
-#98 LibriVox and #99 Wikimedia Commons. This table lists every merged adapter.
+#98 LibriVox, #99 Wikimedia Commons and The Pirate Bay (testing only, off by default). This
+table lists every merged adapter.
 
 | Name | What | Legal basis | Download kind |
 |---|---|---|---|
@@ -90,6 +92,7 @@ The registry holds #92 Internet Archive, #93 MediathekView, #94 YouTube (off by 
 | `youtube` | Public video search through yt-dlp's `ytsearchN:`, at most 100 hits (off by default) | Standard YouTube licence ("YouTube (Standard)"); public search results only | `youtube` |
 | `librivox` | LibriVox: public-domain audiobooks read by volunteers, through its JSON API | LibriVox releases every recording into the public domain; each hit shows "Public Domain (LibriVox)" | torrent, direct |
 | `wikimedia_commons` | Wikimedia Commons: freely licensed video and audio files through the MediaWiki API | Free licences, taken per file from `extmetadata.LicenseShortName` and returned in `licence` (empty when the file states none) | `direct` |
+| `piratebay` | The Pirate Bay, through the JSON API its own front end uses (`apibay.org`); **testing only, off by default** | **None stated.** Every hit has an empty `licence`. Only content that may legally be downloaded (free software, public domain, Creative Commons) may be fetched — see the warning below | `torrent` (magnet) |
 
 LibriVox's API has a documented `id` lookup, so `resolve()` asks for the single record again
 instead of keeping search hits in memory; the Archive BitTorrent built from the record's
@@ -108,6 +111,43 @@ Wikimedia Commons is asked through its MediaWiki API only, with one request per 
 a download is prepared (the description pages on `commons.wikimedia.org` are not download
 addresses). Every hit carries the licence from the file's `extmetadata.LicenseShortName` with tags
 and entities stripped, or an empty one.
+
+### The Pirate Bay (testing only)
+
+> **⚠️ WARNING: only download content from The Pirate Bay that you are legally allowed to
+> download** — Linux and other free-software images, public-domain films and recordings,
+> Creative-Commons works. The site states no licence for anything, so the app cannot check it,
+> and the page shows no licence for any source (#102): the only warning on the page is the
+> source's label "The Pirate Bay (nur legale Inhalte!)". Check every hit by hand before
+> *Herunterladen*.
+> BitTorrent always uploads while it downloads, so fetching a copyrighted work means
+> distributing it. In Germany that regularly leads to expensive cease-and-desist letters
+> (Abmahnungen), even when the VPN killswitch fails for only a moment.
+
+The adapter (`app/ytp/search/adapters/piratebay.py`) exists to test where the search pipeline's
+limits are. It is **off by default**; switch it on with `SEARCH_SOURCES=...,piratebay` or the
+admin switch (`PATCH /api/settings/search`).
+
+* **Search:** `GET https://apibay.org/q.php?q=<query>&cat=` answers with up to 100 torrents at
+  once (no paging); the adapter cuts the requested page out of that answer (`max_hits` = 100) and
+  keeps a query's parsed answer in memory for ten minutes, so paging asks the API only once. An
+  empty search answers with one placeholder (`id "0"`, "No results returned") that is dropped.
+* **Resolve:** `GET https://apibay.org/t.php?id=<id>`; the magnet link is built in the adapter
+  from the validated 40-hex `info_hash`, the sanitised name and a fixed tracker list, then checked
+  again by `check_plan()` (`infohash_from_magnet`). From there it runs like any magnet job.
+* **Library:** the API's category suggests the target (1xx music/audiobooks, 201/207/211 movies,
+  205/208/212 series; an `SxxEyy` in the name means series). Year, season, episode and
+  artist/author are prefilled from the name where it allows; the user checks them before the
+  download.
+* **Fairness:** one request per second, burst one, the ten-minute cache, an honest User-Agent.
+* **What does not go through the VPN:** the torrent itself always does (qBittorrent lives in
+  gluetun's network). The search request goes through `PODCAST_PROXY` like every source's; with
+  that value empty it goes out directly, which is accepted for this source. The host name
+  `apibay.org` is looked up by the app's own resolver, outside the VPN, and the link to a hit's
+  page opens `thepiratebay.org` in the user's own browser.
+* **Fixtures:** `tests/fixtures/search/piratebay/` holds answers in apibay's shape with freely
+  licensed sample titles only; `scripts/dev/record_search_piratebay.py` replaces them with
+  recorded answers.
 
 ## The page
 
@@ -203,8 +243,8 @@ The unit tests never touch the network: every adapter reads recorded JSON from
 [tests/fixtures/search/README.md](../tests/fixtures/search/README.md)). A source's answers are
 recorded once, by hand, with a development script under `scripts/dev/` — for example
 `record_search_fixtures.py` (Internet Archive), `record_search_librivox.py`,
-`record_search_mediathekview.py`, `record_search_youtube.py` and
-`record_search_wikimedia_commons.py`. Run the script from the repository root with the app's
+`record_search_mediathekview.py`, `record_search_youtube.py`,
+`record_search_wikimedia_commons.py` and `record_search_piratebay.py`. Run the script from the repository root with the app's
 virtualenv and with the network allowed. Each script's docstring says what it writes and where —
 typically `search.json`, one or more `resolve_*.json` answers for the id lookup and a
 hand-written `hostile.json`. Re-running a recorder is a deliberate, reviewed act: the changed JSON

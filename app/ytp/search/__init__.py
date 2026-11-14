@@ -18,6 +18,7 @@ from typing import Any
 from .adapters import internet_archive as _internet_archive
 from .adapters import librivox as _librivox
 from .adapters import mediathekview as _mediathekview
+from .adapters import piratebay as _piratebay
 from .adapters import wikimedia_commons as _wikimedia_commons
 from .adapters import youtube as _youtube
 from .base import SourceAdapter, SourceSpec
@@ -38,7 +39,8 @@ class RegisteredSource:
 
 
 # In registration order, which is also the order on the page. #92 Internet Archive, #93
-# MediathekView, #94 YouTube (off by default), #98 LibriVox, #99 Wikimedia Commons.
+# MediathekView, #94 YouTube (off by default), #98 LibriVox, #99 Wikimedia Commons,
+# The Pirate Bay (off by default; for testing, legal content only).
 REGISTRY: tuple[RegisteredSource, ...] = (
     RegisteredSource(spec=_internet_archive.SPEC, factory=_internet_archive.InternetArchiveAdapter),
     RegisteredSource(spec=_mediathekview.SPEC, factory=_mediathekview.build),
@@ -47,6 +49,8 @@ REGISTRY: tuple[RegisteredSource, ...] = (
     RegisteredSource(
         spec=_wikimedia_commons.SPEC, factory=_wikimedia_commons.WikimediaCommonsAdapter
     ),
+    # Testing only, off by default. ONLY legal content may be downloaded through it.
+    RegisteredSource(spec=_piratebay.SPEC, factory=_piratebay.build),
 )
 
 

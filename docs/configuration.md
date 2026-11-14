@@ -114,7 +114,7 @@ ExpressVPN has no port forwarding: do not add `VPN_PORT_FORWARDING`.
 
 | Variable | Default | Required | Meaning |
 |---|---|---|---|
-| `SEARCH_SOURCES` | empty | no | The search sources switched on at start, comma-separated names from the fixed list in `ytp.search.REGISTRY` (see [search.md](search.md#the-sources)). A name the app does not know stops it at start with a clear message; there is no way to add a source here. **Empty = every source that is on by default**; YouTube is off by default (#86). An admin's switch in the app (`PATCH /api/settings/search`) wins over this value and survives a restart. |
+| `SEARCH_SOURCES` | empty | no | The search sources switched on at start, comma-separated names from the fixed list in `ytp.search.REGISTRY` (see [search.md](search.md#the-sources)). A name the app does not know stops it at start with a clear message; there is no way to add a source here. **Empty = every source that is on by default**; YouTube and `piratebay` (testing only; **only legal content!**) are off by default (#86). An admin's switch in the app (`PATCH /api/settings/search`) wins over this value and survives a restart. |
 | `SEARCH_DIRECT_MAX_GB` | `90` | no | The biggest file a direct download from a search result may be, in GB (1 to 2000). 90 fits a whole Mediathek season. Torrents and YouTube downloads have their own limits. |
 
 ## Image tags (pinned; [operations.md](operations.md))
