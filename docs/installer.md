@@ -73,7 +73,10 @@ password from `.env`.
   An installation made by hand before the installer existed gets the same menu.
 * **Update** (`./update.sh`): backup first (`scripts/ops/backup.py`; no backup, no update), then
   `git pull --ff-only` as the folder's owner, new template settings added to `.env`, the VPN file
-  rendered again, `docker compose up -d --build`, the wait for healthy, `check-host.sh`.
+  rendered again, `docker compose up -d --build`, `docker compose up -d --force-recreate proxy`
+  (the Caddyfile is bind-mounted and Caddy runs with `admin off`, so only a new container loads a
+  changed file), the wait for healthy, `verify_proxy.py --app-only` (no Basic-auth challenge on the
+  app port; the qBittorrent login is not needed), then `check-host.sh`.
   An installation from before the accounts (#44) is asked once for an administrator password right
   after the settings are added (the web login's name is kept, `PROXY_USER`); the password is hashed
   with scrypt by `set_admin.py`. `check-host.sh --only login` and the page itself flag an

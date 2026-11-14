@@ -49,33 +49,89 @@ The Row Of A Hit
     ...    xpath=//li[contains(@class,'search-hit')][contains(.,'${title}')]
     RETURN    ${row}
 
+The Result Names A Job Of Type
+    [Documentation]    The hit's result line says "job #N" (new, or already present): that job exists and has the type.
+    [Arguments]    ${row}    ${type}
+    ${text}=    Get Text    ${row}//p[contains(@class,'search-hit-result')]
+    ${id}=    Evaluate    int(__import__('re').search(r'job #(\\d+)', $text).group(1))
+    ${jobs}=    Jobs Of The Browser Session
+    ${found}=    Evaluate    [j for j in $jobs if j['id'] == ${id}]
+    Should Not Be Empty    ${found}    msg=Job #${id} named in "${text}" is not in the job list.
+    Should Be Equal    ${found}[0][type]    ${type}    msg=Job #${id} is not a ${type} job.
+
+Jobs Mini Says Something
+    ${text}=    Get Text    id:jobs-mini-text
+    Should Not Be Empty    ${text}    msg=The downloads line of the input page is empty.
+
+Checked Sources
+    [Documentation]    How many source checkboxes are ticked (the page's own selector, panel open or not).
+    ${n}=    Execute Javascript    return document.querySelectorAll('#search-sources input:checked').length
+    RETURN    ${n}
+
+Source Boxes
+    ${n}=    Get Element Count    css:#search-sources input[type=checkbox]
+    RETURN    ${n}
+
+Arrow Transform
+    ${value}=    Execute Javascript
+    ...    return getComputedStyle(document.querySelector('.search-options-arrow'), '::before').transform
+    RETURN    ${value}
+
+Arrow Should Differ From
+    [Arguments]    ${old}
+    ${now}=    Arrow Transform
+    Should Not Be Equal    ${now}    ${old}
+
 *** Test Cases ***
+# #96, #104: the five sources are offered in a closed panel that says how many are on; a hostile title
+# stays text, a disallowed host gets no link, a source that times out is a warning next to the hits.
 The Search Shows Three Hits And Warns About The Failing Source
+    [Tags]    c43
+    ${boxes}=    Source Boxes
+    Should Be Equal As Integers    ${boxes}    5
+    Element Attribute Value Should Be    id:search-options-toggle    aria-expanded    false
+    Element Should Not Be Visible    id:search-options-panel
+    Element Text Should Be    id:search-options-summary    4 sources
+    Open The Search Options
+    ${disabled}=    Get Element Count    css:#search-sources input:disabled
+    Should Be Equal As Integers    ${disabled}    1
+    ${checked}=    Checked Sources
+    Should Be Equal As Integers    ${checked}    4
     Search For Bunny
+    Element Should Be Focused    id:search-status
     Element Should Contain    id:search-status    hits
     Element Should Contain    id:search-results    <img src=x onerror=alert(1)>
     Element Should Not Contain    id:search-results    Licence
     Element Text Should Be    id:search-group-archive-count    3
+    Element Should Be Visible    id:search-group-slow-warning
     Element Should Contain    id:search-group-slow-warning    Slow
     ${images}=    Get Element Count    xpath=//*[@id='search-results']//img
     Should Be Equal As Integers    ${images}    0
 
 A Hit On A Disallowed Host Has No Link
+    [Tags]    c43
     Search For Bunny
     ${row}=    The Row Of A Hit    Blender Open Movie
     ${links}=    Get Element Count    ${row}//a[contains(@class,'search-hit-link')]
     Should Be Equal As Integers    ${links}    0
     ${allowed}=    The Row Of A Hit    Big Buck Bunny
-    Element Should Be Visible    ${allowed}//a[contains(@class,'search-hit-link')]
+    ${link}=    Set Variable    ${allowed}//a[contains(@class,'search-hit-link')]
+    Element Should Be Visible    ${link}
+    ${count}=    Get Element Count    ${link}
+    Should Be Equal As Integers    ${count}    1
+    Element Attribute Value Should Be    ${link}    rel    noopener noreferrer
+    Element Attribute Value Should Be    ${link}    href    https://archive.example/item/magnet1
 
 # The selected hits go together through the existing download route. The search's magnet uses its
 # own infohash, distinct from the magnet form's job and the seeded magnets, so the bulk test starts
 # from a clean state; the single-hit magnet test below then correctly sees that job as a duplicate.
 The Selected Hits Are Downloaded Together
+    [Tags]    c43
     Search For Bunny
     Click Button    id:search-select-all
     Wait Until Keyword Succeeds    5s    0.5s
-    ...    Element Should Contain    id:search-selection-count    3 selected
+    ...    Element Text Should Be    id:search-selection-count    3 selected
+    Element Text Should Be    id:search-bulk-download    Download selected (3)
     Select From List By Value    id:search-bulk-target    music
     Wait Until Element Is Visible    id:search-bulk-field-album
     Input Text    id:search-bulk-field-album    Shared Album
@@ -113,6 +169,7 @@ The UI Asks For Missing Details Per Hit
 # as they are is refused with a message that names the hit; the numbering fills each hit's own
 # fields (oldest episode first) and the jobs carry S01E01-S01E03 (#101).
 Mediathek Episodes Without Numbers Are Numbered Before They Are Sent
+    [Tags]    c43
     Input Text    id:search-query    mediathek
     Open The Search Options
     Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='archive']
@@ -128,9 +185,15 @@ Mediathek Episodes Without Numbers Are Numbered Before They Are Sent
     Element Should Contain    id:search-bulk-result    Der Anfang
     Click Button    xpath=//button[contains(@class,'search-cancel')]
     Wait Until Keyword Succeeds    5s    0.5s    Element Should Be Enabled    id:search-bulk-download
+    Element Should Be Enabled    id:search-bulk-number-apply
     Click Button    id:search-bulk-number-apply
     Wait Until Keyword Succeeds    5s    0.5s
-    ...    Element Should Contain    id:search-bulk-result    Numbered 3 episodes
+    ...    Element Should Contain    id:search-bulk-result    Numbered 3 episodes (1 to 3)
+    FOR    ${title}    IN    Der Anfang    Die Mitte    Das Finale
+        ${row}=    The Row Of A Hit    ${title}
+        Element Should Be Visible    ${row}//div[contains(@class,'search-hit-editor')]
+        Element Text Should Be    ${row}//div[contains(@class,'search-hit-editor')]//label[3]    Episode (number)
+    END
     Episode Field Of A Hit Should Be    Der Anfang    1
     Episode Field Of A Hit Should Be    Die Mitte    2
     Episode Field Of A Hit Should Be    Das Finale    3
@@ -147,20 +210,32 @@ Mediathek Episodes Without Numbers Are Numbered Before They Are Sent
     ...    Element Should Contain    id:dash-active-list    Die Serie S01E01
     Element Should Contain    id:dash-active-list    Die Serie S01E02
     Element Should Contain    id:dash-active-list    Die Serie S01E03
+    ${jobs}=    Jobs Of The Browser Session
+    ${labels}=    Evaluate    sorted(j['label'] for j in $jobs if j['type'] == 'direct')
+    ${expected}=    Create List    Direct - Die Serie S01E01    Direct - Die Serie S01E02    Direct - Die Serie S01E03
+    Should Be Equal    ${labels}    ${expected}    msg=The direct jobs of the three episodes carry the wrong labels.
 
 # A source with 120 hits: the first page has 50, "Load all" fetches the rest (the server paces the
 # pages by the source's rate limit), and "Select all" takes every loaded hit (#102).
 Load All Gets Every Hit Of A Source And Select All Takes Them
+    [Tags]    c43
     Input Text    id:search-query    viele
     Open The Search Options
+    Element Should Not Be Visible    id:search-options-summary
     Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='archive']
     Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='slow']
+    Click Button    id:search-options-toggle
+    Element Text Should Be    id:search-options-summary    2 sources
     Press Keys    id:search-query    ENTER
     Wait Until Keyword Succeeds    20s    0.5s    Group Should Hold Hits    many    50
     Element Text Should Be    id:search-group-many-count    50 of 120
+    ${more}=    Bounding Box    id:search-group-many-more
+    ${last}=    Bounding Box    xpath=//*[@id='search-group-many-hits']/li[last()]
+    Should Be True    ${more}[y] > ${last}[y]    msg=Load more does not sit below the hits.
     Click Button    id:search-group-many-more
     Wait Until Keyword Succeeds    20s    0.5s    Group Should Hold Hits    many    100
     Element Text Should Be    id:search-group-many-count    100 of 120
+    Element Attribute Value Should Be    css:#search-group-many .search-group-progress    value    100
     Click Button    id:search-group-many-all
     Wait Until Keyword Succeeds    30s    0.5s    Group Should Hold Hits    many    120
     Element Text Should Be    id:search-group-many-count    120 of 120
@@ -173,6 +248,7 @@ Load All Gets Every Hit Of A Source And Select All Takes Them
 
 # The sources and the other options sit in a collapsible panel, closed at first (#104).
 The Options Panel Opens And Closes
+    [Tags]    c43
     Element Attribute Value Should Be    id:search-options-toggle    aria-expanded    false
     Element Should Not Be Visible    id:search-options-panel
     Element Should Be Visible    id:search-options-summary
@@ -183,6 +259,28 @@ The Options Panel Opens And Closes
     Click Button    id:search-options-toggle
     Element Attribute Value Should Be    id:search-options-toggle    aria-expanded    false
     Wait Until Element Is Not Visible    id:search-options-panel
+
+# The panel works with Enter and Space, and on a computer the sources sit side by side (#104).
+The Options Panel Works With The Keyboard And Lays The Sources Out In A Row
+    [Tags]    c43
+    Element Attribute Value Should Be    id:search-options-toggle    aria-expanded    false
+    Set Focus To Element    id:search-options-toggle
+    Press Keys    None    ENTER
+    Wait Until Keyword Succeeds    5s    0.2s    Element Attribute Value Should Be    id:search-options-toggle    aria-expanded    true
+    Wait Until Element Is Visible    id:search-options-panel
+    ${first}=    Bounding Box    xpath=(//div[@id='search-sources']//label)[1]
+    ${second}=    Bounding Box    xpath=(//div[@id='search-sources']//label)[2]
+    ${third}=    Bounding Box    xpath=(//div[@id='search-sources']//label)[3]
+    Should Be True    abs(${first}[y] - ${second}[y]) < 2    msg=The sources are one per line.
+    Should Be True    abs(${second}[y] - ${third}[y]) < 2    msg=The sources are one per line.
+    Should Be True    ${first}[x] < ${second}[x] < ${third}[x]
+    Press Keys    None    SPACE
+    Wait Until Keyword Succeeds    5s    0.2s    Element Attribute Value Should Be    id:search-options-toggle    aria-expanded    false
+    Wait Until Element Is Not Visible    id:search-options-panel
+    ${closed}=    Arrow Transform
+    Click Button    id:search-options-toggle
+    # The arrow turns with a short transition: wait for the end value, not the first frame.
+    Wait Until Keyword Succeeds    5s    0.1s    Arrow Should Differ From    ${closed}
 
 # A hit is one compact line: the target list and the fields appear only after "Download" (#104).
 The Target List Appears Only After Download Is Clicked
@@ -219,6 +317,7 @@ Load More Sits Inside Its Own Source Group And The Counter Follows
     Wait Until Keyword Succeeds    20s    0.5s    Element Text Should Be    id:search-group-many-count    100 of 120
 
 A Torrent Hit Can Be Downloaded
+    [Tags]    c43
     Search For Bunny
     ${row}=    The Row Of A Hit    Big Buck Bunny
     Click Button    ${row}//button[contains(@class,'search-download')]
@@ -229,8 +328,10 @@ A Torrent Hit Can Be Downloaded
     # A new job says "queued (job #N)"; a hit that already is a job says "Already present:
     # job #N, ...". Both prove the download reached the queue.
     ...    Element Should Contain    ${row}//p[contains(@class,'search-hit-result')]    job #
+    The Result Names A Job Of Type    ${row}    magnet
 
 A YouTube Hit Can Be Downloaded
+    [Tags]    c43
     Search For Bunny
     ${row}=    The Row Of A Hit    Blender Open Movie
     Click Button    ${row}//button[contains(@class,'search-download')]
@@ -241,9 +342,33 @@ A YouTube Hit Can Be Downloaded
     # A new job says "queued (job #N)"; a hit that already is a job says "Already present:
     # job #N, ...". Both prove the download reached the queue.
     ...    Element Should Contain    ${row}//p[contains(@class,'search-hit-result')]    job #
+    The Result Names A Job Of Type    ${row}    youtube
+    Go To    ${BASE_URL}/
+    Wait Until Element Is Visible    id:form
+    Wait Until Keyword Succeeds    15s    0.5s    Jobs Mini Says Something
 
 The Disabled Source Is Greyed Out With A Reason
     Open The Search Options
     ${disabled}=    Get Element Count    xpath=//div[@id='search-sources']//input[@type='checkbox' and @disabled]
     Should Be Equal As Integers    ${disabled}    1
     Element Should Contain    id:search-sources    Switched off by an admin
+
+# Searching and downloading need no admin (only the source switches do) (#96).
+A User Without Admin Rights Can Search And Download
+    [Tags]    c43
+    [Teardown]    Log Out And Sign In As Admin
+    Make A Helper Account    searcher
+    Log Out
+    Sign In As    searcher    ${HELPER_PASSWORD}
+    Go To    ${BASE_URL}/search
+    Wait Until Element Is Visible    id:search
+    Element Should Be Visible    id:nav-settings
+    Wait Until Keyword Succeeds    10s    0.5s    Element Should Contain    id:search-options-summary    sources
+    Search For Bunny
+    ${row}=    The Row Of A Hit    Big Buck Bunny
+    Click Button    ${row}//button[contains(@class,'search-download')]
+    Wait Until Element Is Visible    ${row}//div[contains(@class,'search-hit-editor')]
+    Click Button    ${row}//button[contains(@class,'search-confirm')]
+    Wait Until Keyword Succeeds    20s    0.5s
+    ...    Element Should Contain    ${row}//p[contains(@class,'search-hit-result')]    job #
+    The Result Names A Job Of Type    ${row}    magnet

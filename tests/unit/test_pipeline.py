@@ -162,3 +162,40 @@ def test_the_integration_job_does_not_need_the_apps_dependencies():
     # It runs on an Alpine image with a newer Python, where pydantic-core has no wheel.
     text = script_text({"script": resolved(JOBS["test:integration"]).get("before_script")})
     assert "requirements-app.txt" not in text
+
+
+# --- the UI job: a pinned browser, no Docker rights (#106) -------------------------------------
+
+
+def test_the_ui_job_runs_its_browser_as_a_service_pinned_by_digest():
+    """The browser is a Selenium container the runner starts next to the job: no docker.sock, no
+    dind. The image is named by tag AND digest so a pipeline never runs an unannounced Chrome."""
+    job = resolved(JOBS["test:ui"])
+    image = CI["variables"]["SELENIUM_IMAGE"]
+    assert image.startswith("selenium/standalone-chrome:")
+    tag, digest = image.split(":", 1)[1].split("@")
+    assert tag not in ("latest", "")
+    assert len(digest) == len("sha256:") + 64
+    assert digest.startswith("sha256:")
+    services = job["services"]
+    assert [service["name"] for service in services] == ["$SELENIUM_IMAGE"]
+    assert services[0]["alias"] == "selenium"
+    assert job["variables"]["YTP_UI_SELENIUM_URL"] == "http://selenium:4444"
+
+
+def test_the_ui_job_lets_the_browser_reach_the_app_in_the_job_container():
+    job = resolved(JOBS["test:ui"])
+    assert job["variables"]["YTP_UI_BIND"] == "0.0.0.0"
+    assert "YTP_UI_HOST" in script_text(job)
+    assert "hostname -i" in script_text(job)
+
+
+def test_the_ui_job_installs_no_browser_and_asks_for_no_docker_rights():
+    job = resolved(JOBS["test:ui"])
+    text = str(job)
+    assert "apt-get" not in text
+    assert "chromium" not in text
+    assert "docker.sock" not in text
+    assert "privileged" not in text
+    assert "dind" not in text
+    assert "tags" not in job, "the UI job runs on the shared runner like the others"

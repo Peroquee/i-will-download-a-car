@@ -1,30 +1,29 @@
 *** Settings ***
 Library    SeleniumLibrary    timeout=15s    run_on_failure=Capture Page Screenshot
+Library    ${CURDIR}/../../lib/ytpbrowser.py
 
 *** Variables ***
 ${BASE_URL}          http://127.0.0.1:8000
 ${BROWSER}           chrome
 ${CHROME_BINARY}     ${EMPTY}
 ${CHROMEDRIVER}      ${EMPTY}
+# The CI job runs a pinned Chrome as a Selenium service and sets this; empty = Chrome on this machine.
+${SELENIUM_URL}      ${EMPTY}
 ${ADMIN_USER}        boss
 ${ADMIN_PASSWORD}    a long test password
+${HELPER_PASSWORD}   a long password for the helper accounts
+${SESSION_COOKIE}    ytp_session
 
 *** Keywords ***
 Open The App
-    ${options}=    Catenate    SEPARATOR=;
-    ...    add_argument("--headless=new")
-    ...    add_argument("--no-sandbox")
-    ...    add_argument("--disable-dev-shm-usage")
-    ...    add_argument("--disable-gpu")
-    ...    add_argument("--lang=en-US")
-    ...    add_argument("--window-size=1280,900")
-    IF    $CHROME_BINARY
-        ${options}=    Catenate    SEPARATOR=;    ${options}    binary_location="${CHROME_BINARY}"
-    END
-    Open Browser    ${BASE_URL}    ${BROWSER}    options=${options}    executable_path=${CHROMEDRIVER}
+    [Documentation]    Start Chrome (local, or the Selenium service of the CI job) and open the app.
+    # The Selenium service may still be starting when the first suite begins: try again for a while.
+    Wait Until Keyword Succeeds    8x    5s    Open Chrome
+    ...    chrome_binary=${CHROME_BINARY}    chromedriver=${CHROMEDRIVER}    selenium_url=${SELENIUM_URL}
     Set Selenium Timeout    15s
     Set Screenshot Directory    ${OUTPUT DIR}
     Register Keyword To Run On Failure    Capture Page Screenshot
+    Go To    ${BASE_URL}
 
 Open The App And Sign In As Admin
     Open The App
@@ -152,3 +151,40 @@ Alert Buttons Decrease
     [Arguments]    ${before}
     ${now}=    Get Element Count    xpath=//li[contains(@class,'alert-item')]//button[normalize-space(.)='Mark as read']
     Should Be True    ${now} < ${before}
+
+Admin Device
+    [Documentation]    A device (plain HTTP client) that is signed in as the admin.
+    ${device}=    New Device    ${BASE_URL}
+    ${status}=    Device Signs In    ${device}    ${ADMIN_USER}    ${ADMIN_PASSWORD}
+    Should Be Equal As Integers    ${status}    200    msg=The admin could not sign in over the API.
+    RETURN    ${device}
+
+Make A Helper Account
+    [Documentation]    An account for a case that must not disturb the shared ones (a password change).
+    [Arguments]    ${name}
+    ${admin}=    Admin Device
+    ${status}=    Device Status    ${admin}    POST    /api/accounts
+    ...    ${{ {"username": "${name}", "password": "${HELPER_PASSWORD}", "role": "user"} }}
+    Should Be Equal As Integers    ${status}    201    msg=The helper account ${name} was not created.
+
+The Session Cookie Of The Browser
+    ${cookie}=    Cookie Details    ${SESSION_COOKIE}
+    RETURN    ${cookie}
+
+The Browser As A Device
+    [Documentation]    A device (plain HTTP client) that holds a copy of the browser's session cookie.
+    ${cookie}=    The Session Cookie Of The Browser
+    ${device}=    New Device    ${BASE_URL}
+    Device Takes This Cookie    ${device}    ${SESSION_COOKIE}    ${cookie}[value]
+    RETURN    ${device}
+
+Jobs Of The Browser Session
+    [Documentation]    The jobs the signed-in browser's account sees (`GET /api/jobs`).
+    ${device}=    The Browser As A Device
+    ${status}    ${body}=    Device Asks    ${device}    GET    /api/jobs
+    Should Be Equal As Integers    ${status}    200
+    RETURN    ${body}[jobs]
+
+Log Out And Sign In As Admin
+    Log Out
+    Sign In As Admin

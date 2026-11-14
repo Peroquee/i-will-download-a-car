@@ -10,7 +10,12 @@ In this order, and it stops at the first failure with the old version still runn
 4. the VPN file is rendered again (server addresses rotate);
 4b. an installation from before the accounts (#44) gets its first admin: the password is asked once
    (the web login's name is kept) and written as a scrypt hash (`scripts/app/set_admin.py`);
-5. `docker compose up -d --build` and the wait until every service is healthy;
+5. `docker compose up -d --build`, then `docker compose up -d --force-recreate proxy` so a
+   changed `proxy/Caddyfile` is loaded (Caddy runs with `admin off` and the file is bind-mounted,
+   so `up --build` alone leaves the old container running), and the wait until every service is
+   healthy;
+5b. `verify_proxy.py --app-only` proves the app port passes the app through and sends no Basic
+   authentication challenge; it needs no qBittorrent login;
 6. qBittorrent's categories and the Web UI settings of the proxy are applied again through its
    API (a qBittorrent.conf from before the proxy lacks them; this needs no stop of qBittorrent);
 7. the host checks.
@@ -116,7 +121,19 @@ def run_update(ctx: Context, state, conv) -> int:
             runner.run([ctx.script("vpn", "render_ovpn.py")])
         if not runner.run(["docker", "compose", "up", "-d", "--build"], stream=True).ok:
             raise StepError("step.start.hint")
+        # The Caddyfile is bind-mounted and Caddy runs with its admin API off: `up --build` does
+        # not recreate the proxy, so a changed file would never be loaded. The proxy is
+        # stateless; always recreating it costs about two seconds (issue #105).
+        if not runner.run(
+            ["docker", "compose", "up", "-d", "--force-recreate", "proxy"], stream=True
+        ).ok:
+            raise StepError("step.start.hint")
         wait_healthy(ctx)
+        verify = [ctx.script("proxy", "verify_proxy.py"), "--env-file", ".env", "--app-only"]
+        if ctx.answers.lan_address and ctx.answers.lan_address != "0.0.0.0":
+            verify += ["--host", ctx.answers.lan_address]
+        if not runner.run(verify, stream=True).ok:
+            raise StepError("step.checks.hint")
         if ctx.answers.qbit_password:
             # categories and the Web UI settings of the proxy, through its API (idempotent)
             step_qbit(ctx)
