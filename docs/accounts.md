@@ -160,7 +160,8 @@ changes both with `PATCH /api/accounts/{id}`, and a user with the right sets its
 * **Account button** (top right, shows the name): opens *Settings > Account*, with the own default
   resolution (when the account may choose), *Change password* (current, new, repeated; other
   devices are signed out) and *Sign out*.
-* **Settings** (`/settings`, the nav entry "Einstellungen" / "Settings"): the page has five tabs.
+* **Settings** (`/settings`, the "Einstellungen" / "Settings" group in the sidebar): five sub-pages
+  in the same expandable navigation tree as the dashboard (#107).
   - **Konto / Account** (every signed-in account): the account settings above.
   - **Benutzer / Users** (admins): the previous accounts page — create an account, make admin /
     user, disable, set a password, delete (two clicks), with the last-admin rule explained.
@@ -193,7 +194,7 @@ changes both with `PATCH /api/accounts/{id}`, and a user with the right sets its
 | The page's scripts (sign-in, set-up message, role-dependent requests, account menu, settings page) in a fake DOM | `tests/unit/test_page_scripts.py` |
 | The installer's admin step and the update path | `tests/unit/test_installer_flow.py` |
 | `check-host.sh --only login` | `tests/unit/test_check_host.py` |
-| A real browser: visitor sees only the form, wrong password, brake, cookie flags, logout kills a copied cookie, admin vs user tabs, creating a user, password change, cross-site POST | `tests/system/test_c43_browser.py` (gated, run on the VM) |
+| A real browser: visitor sees only the form, wrong password, brake, cookie flags, logout kills a copied cookie, admin vs user sub-pages, creating a user, password change, cross-site POST | `tests/system/test_c43_browser.py` (gated, run on the VM) |
 
 Tests that are not about the login run as a built-in test admin (`auth.TEST_ACCOUNT`, set only by
 `tests/conftest.py`; a test checks that nothing in `app/` sets it). Tests of the real login carry

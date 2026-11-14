@@ -18,9 +18,10 @@ unread. It polls every 5 seconds with the VPN bar (not while the tab is hidden).
 
 ## The dashboard
 
-`/dashboard` has four tabs (#62): **Overview**, **Jobs**, **VPN** and **Alerts**. The address
-selects one (`/dashboard#jobs`, `#vpn`, `#alerts`, `#alert-12`); the VPN indicator links straight
-to the VPN tab, and an alert link opens the Alerts tab.
+`/dashboard` has four sub-pages in its expandable sidebar group (#62, #107): **Overview**,
+**Jobs**, **VPN** and **Alerts**. The address selects one (`/dashboard#jobs`, `#vpn`, `#alerts`,
+`#alert-12`); the group expands automatically, the VPN indicator links straight to the VPN
+sub-page, and an alert link opens the Alerts sub-page.
 
 ### Overview
 
@@ -39,7 +40,7 @@ to the VPN tab, and an alert link opens the Alerts tab.
     A watchdog that answers "down" is healthy (the VPN card shows the down state), and an
     unreachable watchdog is visibly different from an offline internet line.
 - **Alerts** summary (admin only): one little dot per severity with the unread count
-  (error/warning/notice) and the unread total; it links to the Alerts tab.
+  (error/warning/notice) and the unread total; it links to the Alerts sub-page.
 - **Jobs** summary: the job expected to finish first (label and remaining time), the number of
   active jobs, the longest remaining time and the sum of the current speeds; it links to Jobs.
 - The status rail has a fixed shape: a normal page load only changes its colours, never its

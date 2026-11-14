@@ -828,7 +828,7 @@
         node.hidden = node.dataset.dashView !== tab;
       });
       document.querySelectorAll("[data-dash-tab]").forEach(function (node) {
-        setCurrent(node, node.dataset.dashTab === tab);
+        setCurrent(node, view === "dashboard" && node.dataset.dashTab === tab);
       });
       return tab;
     }
@@ -847,18 +847,43 @@
         node.hidden = node.dataset.settingsView !== tab;
       });
       document.querySelectorAll("[data-settings-tab]").forEach(function (node) {
-        setCurrent(node, node.dataset.settingsTab === tab);
+        setCurrent(node, view === "settings" && node.dataset.settingsTab === tab);
       });
       return tab;
     }
 
-    /* The tab of the page you are on. */
+    /* The sidebar groups (#107): Dashboard and Settings expand into their sub-pages. The group
+       of the current page is expanded automatically; a chevron toggles only its group. */
+    function setGroupCurrent(node, on) {
+      if (!node) return;
+      if (on) node.classList.add("nav-group-current");
+      else node.classList.remove("nav-group-current");
+    }
+
+    function setGroupOpen(name, open) {
+      var toggle = document.getElementById(
+        name === "dashboard" ? "nav-dashboard-toggle" : "nav-settings-toggle"
+      );
+      var sub = document.getElementById(
+        name === "dashboard" ? "nav-dashboard-sub" : "nav-settings-sub"
+      );
+      if (toggle) toggle.setAttribute("aria-expanded", open ? "true" : "false");
+      if (sub) sub.hidden = !open;
+    }
+
+    function applyNavGroups() {
+      if (view === "dashboard") setGroupOpen("dashboard", true);
+      else if (view === "settings") setGroupOpen("settings", true);
+    }
+
+    /* The tab of the page you are on. The group label is highlighted; the current sub-entry
+       carries aria-current through applyDashTab/applySettingsTab. */
     function renderNav() {
       setCurrent($("nav-input"), view === "input");
       setCurrent($("nav-search"), view === "search");
-      setCurrent($("nav-dashboard"), view === "dashboard");
+      setGroupCurrent(document.getElementById("nav-dashboard"), view === "dashboard");
       setCurrent($("nav-subs"), view === "subscriptions");
-      setCurrent($("nav-settings"), view === "settings");
+      setGroupCurrent(document.getElementById("nav-settings"), view === "settings");
     }
 
     function applyView() {
@@ -866,6 +891,7 @@
         node.hidden = node.dataset.view !== view;
       });
       renderNav();
+      applyNavGroups();
       if (view === "settings") applySettingsTab();
     }
 
@@ -885,6 +911,54 @@
       $("dash-dismiss-all").addEventListener("click", dismissAll);
       $("dash-show-dismissed").addEventListener("click", toggleDismissed);
       $("dash-limit").addEventListener("click", toggleLimit);
+      [
+        ["nav-dashboard-toggle", "dashboard"],
+        ["nav-settings-toggle", "settings"],
+      ].forEach(function (pair) {
+        var button = document.getElementById(pair[0]);
+        if (!button) return;
+        button.addEventListener("click", function () {
+          var open = button.getAttribute("aria-expanded") !== "true";
+          setGroupOpen(pair[1], open);
+        });
+      });
+      [
+        ["nav-dashboard", "dashboard"],
+        ["nav-settings", "settings"],
+      ].forEach(function (pair) {
+        var label = document.getElementById(pair[0]);
+        if (!label) return;
+        label.addEventListener("click", function () { setGroupOpen(pair[1], true); });
+      });
+      var menu = document.getElementById("menu-open");
+      var navPanel = document.getElementById("topnav");
+      function closeMenu() {
+        if (!menu || !navPanel) return;
+        menu.setAttribute("aria-expanded", "false");
+        navPanel.classList.remove("open");
+        if (document.body && document.body.classList) document.body.classList.remove("nav-open");
+      }
+      if (menu && navPanel && typeof navPanel.querySelectorAll === "function") {
+        menu.addEventListener("click", function () {
+          var open = menu.getAttribute("aria-expanded") !== "true";
+          menu.setAttribute("aria-expanded", open ? "true" : "false");
+          navPanel.classList.toggle("open", open);
+          if (document.body && document.body.classList) {
+            document.body.classList.toggle("nav-open", open);
+          }
+        });
+        navPanel.querySelectorAll("a").forEach(function (link) {
+          link.addEventListener("click", closeMenu);
+        });
+        var howto = $("howto-open");
+        if (howto) howto.addEventListener("click", closeMenu);
+        document.addEventListener("keydown", function (event) {
+          if (event.key === "Escape") closeMenu();
+        });
+        root.addEventListener("resize", function () {
+          if (root.innerWidth >= 800) closeMenu();
+        });
+      }
       root.addEventListener("hashchange", function () {
         focused = null;
         /* Input and subscriptions are one address with two hashes: switch without a reload. */
@@ -895,6 +969,7 @@
           if (root.scrollTo) root.scrollTo(0, 0);
         }
         renderNav();
+        applyNavGroups();
         applyDashTab();
         applySettingsTab();
         renderAlertLog();

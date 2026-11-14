@@ -362,8 +362,8 @@ def test_separator_lines_only_sit_between_sections():
     assert "border-top: 1px solid var(--line)" in between
     trailing = re.search(r"\.job:last-child \{[^}]*\}", CSS).group(0)
     assert "border-bottom: 0" in trailing
-    tabs = re.search(r"\.dash-tabs \{[^}]*\}", CSS).group(0)
-    assert "border" not in tabs, "the status rail below already brings its own border"
+    sub = re.search(r"\.nav-sub \{[^}]*\}", CSS).group(0)
+    assert "border" not in sub, "the grouped sub-navigation brings no separator"
     summaries = re.search(
         r"\.dash-status \+ \.dash-summary,\s*\.dash-summary\[hidden\] \+ \.dash-summary,\s*"
         r'body:not\(\[data-role="admin"\]\) \.dash-status \+ \.dash-summary \+ \.dash-summary '
@@ -1662,6 +1662,37 @@ def test_the_navigation_has_a_settings_entry_for_every_signed_in_account():
     assert "data-admin-only" not in tag.group(0), "Konto is for every account"
 
 
+def test_the_sidebar_groups_the_sub_pages_and_has_a_phone_menu():
+    assert 'id="dash-tabs"' not in HTML, "the in-page tab row is gone"
+    assert 'id="settings-tabs"' not in HTML
+    for name in ("dashboard", "settings"):
+        assert f'data-nav-group="{name}"' in HTML
+        toggle = re.search(rf'<button[^>]*id="nav-{name}-toggle"[^>]*>', HTML).group(0)
+        assert 'class="nav-toggle"' in toggle
+        assert f'aria-controls="nav-{name}-sub"' in toggle
+        assert 'aria-expanded="false"' in toggle
+        assert f'id="nav-{name}-sub" class="nav-sub"' in HTML
+    menu = re.search(r'<button[^>]*id="menu-open"[^>]*>', HTML).group(0)
+    assert 'aria-controls="topnav"' in menu
+    assert 'aria-expanded="false"' in menu
+    assert "data-auth-only" in menu
+    for item in (
+        "dash-tab-overview",
+        "dash-tab-jobs",
+        "dash-tab-vpn",
+        "dash-tab-alerts",
+        "settings-tab-account",
+        "settings-tab-users",
+        "settings-tab-subscriptions",
+        "settings-tab-sources",
+        "settings-tab-experimental",
+    ):
+        assert f'id="{item}"' in HTML
+    assert '.nav-sub-item[aria-current="page"]' in CSS
+    assert ".topnav.open" in CSS, "phones show the same tree as a panel"
+    assert "prefers-reduced-motion" in CSS
+
+
 def test_the_settings_section_has_five_tabs_and_account_is_for_everyone():
     for tab in ("account", "users", "subscriptions", "sources", "experimental"):
         assert f'data-settings-tab="{tab}"' in HTML
@@ -2315,7 +2346,8 @@ def test_the_dashboard_view_shows_progress_history_and_the_alert_log():
     assert "no sources for 7 days" in log[0]["text"]
     assert "What you can do:" in log[0]["text"]
     assert "English fallback detail" in log[1]["text"], "an unknown kind shows the server's text"
-    assert out["nodes"]["nav-dashboard"]["attrs"].get("aria-current") == "page"
+    assert "nav-group-current" in out["nodes"]["nav-dashboard"]["cls"]
+    assert "aria-current" not in out["nodes"]["nav-dashboard"]["attrs"]
     assert "aria-current" not in out["nodes"]["nav-input"]["attrs"]
     assert out["nodes"]["dash-alerts-ack"]["hidden"] is False
     assert out["nodes"]["dash-tab-alerts"]["attrs"].get("aria-current") == "page"

@@ -235,10 +235,47 @@ def scripts_start_and_urls_are_versioned(ctx):
 
 @check
 def navigation_reads_in_order(ctx):
-    expect(ctx.page.locator("#topnav > *:visible")).to_have_text(
-        ["Input", "Search", "Dashboard", "Subscriptions", "Settings", "How to"]
-    )
+    expect(
+        ctx.page.locator(
+            "#topnav > a:visible, #topnav > .nav-group > .nav-group-head > a:visible, "
+            "#topnav > button:visible"
+        )
+    ).to_have_text(["Input", "Search", "Dashboard", "Subscriptions", "Settings", "How to"])
     expect(ctx.page.locator("#nav-input")).to_have_attribute("aria-current", "page")
+
+
+@check
+def the_navigation_groups_expand_and_collapse(ctx):
+    page = ctx.page
+    page.goto(BASE + "/")
+    expect(page.locator("#nav-dashboard-sub")).to_be_hidden()
+    expect(page.locator("#nav-dashboard-toggle")).to_have_attribute("aria-expanded", "false")
+    page.click("#nav-dashboard-toggle")
+    expect(page.locator("#nav-dashboard-sub")).to_be_visible()
+    expect(page.locator("#nav-dashboard-toggle")).to_have_attribute("aria-expanded", "true")
+    page.click("#nav-dashboard-toggle")
+    expect(page.locator("#nav-dashboard-sub")).to_be_hidden()
+    expect(page.locator("#nav-dashboard-toggle")).to_have_attribute("aria-expanded", "false")
+    page.click("#nav-dashboard")
+    expect(page).to_have_url(re.compile(r"/dashboard$"))
+    expect(page.locator("#nav-dashboard-sub")).to_be_visible()
+    expect(page.locator("#nav-dashboard-toggle")).to_have_attribute("aria-expanded", "true")
+    expect(page.locator("#dash-tab-overview")).to_have_attribute("aria-current", "page")
+
+
+@check
+def a_deep_link_expands_its_navigation_group_and_the_tab_rows_are_gone(ctx):
+    page = ctx.page
+    page.goto(BASE + "/dashboard#jobs")
+    expect(page.locator("#nav-dashboard-sub")).to_be_visible()
+    expect(page.locator("#nav-dashboard-toggle")).to_have_attribute("aria-expanded", "true")
+    expect(page.locator("#dash-tab-jobs")).to_have_attribute("aria-current", "page")
+    page.goto(BASE + "/settings#experimental")
+    expect(page.locator("#nav-settings-sub")).to_be_visible()
+    expect(page.locator("#nav-settings-toggle")).to_have_attribute("aria-expanded", "true")
+    expect(page.locator("#settings-tab-experimental")).to_have_attribute("aria-current", "page")
+    expect(page.locator("#dash-tabs")).to_have_count(0)
+    expect(page.locator("#settings-tabs")).to_have_count(0)
 
 
 @check
@@ -261,7 +298,8 @@ def the_dashboard_tab_opens_the_dashboard(ctx):
     page.click("#nav-dashboard")
     expect(page).to_have_url(re.compile(r"/dashboard$"))
     expect(page.locator("#dashboard")).to_be_visible()
-    expect(page.locator("#nav-dashboard")).to_have_attribute("aria-current", "page")
+    expect(page.locator("#nav-dashboard")).to_have_class(re.compile("nav-group-current"))
+    expect(page.locator("#nav-dashboard-toggle")).to_have_attribute("aria-expanded", "true")
     expect(page.locator("#dash-tab-overview")).to_have_attribute("aria-current", "page")
     expect(page.locator("#status-internet-state")).not_to_be_empty(timeout=15000)
     page.click("#dash-tab-jobs")
@@ -560,12 +598,21 @@ def on_a_phone_the_navigation_is_touchable_and_the_page_does_not_scroll_sideways
     phone = signed_in(ctx, **options)
     watch(phone, "phone", ctx.problems)
     phone.goto(BASE + "/")
-    for item in phone.locator("#topnav > *").all():
+    expect(phone.locator("#topnav")).to_be_hidden()
+    menu = phone.locator("#menu-open")
+    expect(menu).to_be_visible()
+    assert menu.bounding_box()["height"] >= 44, "the menu button is too small to touch"
+    menu.tap()
+    expect(phone.locator("#topnav")).to_be_visible()
+    expect(menu).to_have_attribute("aria-expanded", "true")
+    for item in phone.locator("#topnav a:visible, #topnav button:visible").all():
         box = item.bounding_box()
         assert box, "an item of the navigation has no box"
         assert box["height"] >= 44, f"too small to touch: {box}"
     phone.locator("#nav-dashboard").tap()
     expect(phone).to_have_url(re.compile(r"/dashboard$"))
+    expect(phone.locator("#topnav")).to_be_hidden()
+    expect(menu).to_have_attribute("aria-expanded", "false")
     for path in ("/", "/#subscriptions", "/search", "/dashboard", "/settings", "/accounts"):
         phone.goto(BASE + path)
         phone.wait_for_load_state()
@@ -638,7 +685,9 @@ def the_admin_makes_an_account_on_the_settings_page(ctx):
     page.click("#nav-settings")
     expect(page).to_have_url(re.compile(r"/settings$"))
     expect(page.locator("#settings")).to_be_visible()
-    expect(page.locator("#nav-settings")).to_have_attribute("aria-current", "page")
+    expect(page.locator("#nav-settings")).to_have_class(re.compile("nav-group-current"))
+    expect(page.locator("#nav-settings-toggle")).to_have_attribute("aria-expanded", "true")
+    expect(page.locator("#settings-tab-account")).to_have_attribute("aria-current", "page")
     page.click("#settings-tab-users")
     expect(page.locator("#settings-users")).to_be_visible()
     expect(page.locator("#accounts-list li")).to_have_count(1, timeout=15000)
@@ -654,9 +703,12 @@ def the_admin_makes_an_account_on_the_settings_page(ctx):
 @check
 def a_user_sees_other_tabs_than_the_admin_and_none_of_the_admins_jobs(ctx):
     page = signed_in(ctx, USER, USER_PASSWORD)
-    expect(page.locator("#topnav > *:visible")).to_have_text(
-        ["Input", "Search", "Dashboard", "Subscriptions", "Settings", "How to"]
-    )
+    expect(
+        page.locator(
+            "#topnav > a:visible, #topnav > .nav-group > .nav-group-head > a:visible, "
+            "#topnav > button:visible"
+        )
+    ).to_have_text(["Input", "Search", "Dashboard", "Subscriptions", "Settings", "How to"])
     expect(page.locator("#nav-settings")).to_be_visible()
     expect(page.locator("#settings-tab-users")).to_be_hidden()
     expect(page.locator("#account-open")).to_have_text(USER[0].upper())
@@ -1180,11 +1232,10 @@ def separator_lines_only_sit_between_sections(ctx):
         assert border_width(page, "#dash-active-empty", "bottom") == 0
         assert border_width(page, "#dash-jobs-view > section:last-of-type", "top") > 0
 
-        # Overview: no line under the tab bar and none before the Alerts section; the rail keeps
-        # its own card border, and the summaries after it keep their separating lines.
+        # Overview: no line before the Alerts section; the rail keeps its own card border, and
+        # the summaries after it keep their separating lines.
         page.goto(BASE + "/dashboard#overview")
         expect(page.locator("#dash-status")).to_be_visible(timeout=15000)
-        assert border_width(page, "#dash-tabs", "bottom") == 0
         assert border_width(page, "#dash-status", "top") > 0
         assert border_width(page, "#dash-alert-summary", "top") == 0
         assert border_width(page, "#dash-jobs-summary", "top") > 0
