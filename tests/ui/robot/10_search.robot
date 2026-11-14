@@ -53,7 +53,9 @@ A Torrent Hit Can Be Downloaded
     Textfield Value Should Be    ${row}//input[@type='text'][1]    Big Buck Bunny
     Click Button    ${row}//button[contains(@class,'search-confirm')]
     Wait Until Keyword Succeeds    20s    0.5s
-    ...    Element Should Contain    ${row}//p[contains(@class,'search-hit-result')]    queued (job #
+    # A new job says "queued (job #N)"; a hit that already is a job says "Already present:
+    # job #N, ...". Both prove the download reached the queue.
+    ...    Element Should Contain    ${row}//p[contains(@class,'search-hit-result')]    job #
 
 A YouTube Hit Can Be Downloaded
     Search For Bunny
@@ -63,7 +65,9 @@ A YouTube Hit Can Be Downloaded
     Textfield Value Should Be    ${row}//input[@type='text'][1]    Blender
     Click Button    ${row}//button[contains(@class,'search-confirm')]
     Wait Until Keyword Succeeds    20s    0.5s
-    ...    Element Should Contain    ${row}//p[contains(@class,'search-hit-result')]    queued (job #
+    # A new job says "queued (job #N)"; a hit that already is a job says "Already present:
+    # job #N, ...". Both prove the download reached the queue.
+    ...    Element Should Contain    ${row}//p[contains(@class,'search-hit-result')]    job #
 
 The Disabled Source Is Greyed Out With A Reason
     ${disabled}=    Get Element Count    xpath=//div[@id='search-sources']//input[@type='checkbox' and @disabled]

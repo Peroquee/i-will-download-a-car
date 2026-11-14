@@ -713,7 +713,7 @@ def start_download(page, title: str):
     row.locator("button.search-download").click()
     expect(row.locator(".search-hit-editor")).to_be_visible()
     row.locator("button.search-confirm").click()
-    expect(row.locator(".search-hit-result")).to_contain_text("queued (job #", timeout=20000)
+    expect(row.locator(".search-hit-result")).to_contain_text("job #", timeout=20000)
     return row
 
 
@@ -728,7 +728,7 @@ def downloading_a_youtube_hit_shows_the_job_and_a_torrent_hit_makes_a_magnet(ctx
     expect(youtube.locator(".search-hit-editor")).to_be_visible()
     assert youtube.locator(".search-hit-editor input").first.input_value() == "Blender"
     youtube.locator("button.search-confirm").click()
-    expect(youtube.locator(".search-hit-result")).to_contain_text("queued (job #", timeout=20000)
+    expect(youtube.locator(".search-hit-result")).to_contain_text("job #", timeout=20000)
     start_download(page, "Big Buck Bunny")
     jobs = page.request.get(BASE + "/api/jobs").json()["jobs"]
     assert any(job["type"] == "magnet" for job in jobs), jobs
