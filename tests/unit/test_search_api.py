@@ -78,14 +78,25 @@ def test_the_real_app_starts_with_its_registered_sources(client):
     sources = client.get("/api/search/sources").json()["sources"]
     assert [source["name"] for source in sources] == list(search.names())
     by_name = {source["name"]: source for source in sources}
-    assert {"internet_archive", "mediathekview"} <= set(by_name)
+    assert {"internet_archive", "mediathekview", "youtube"} <= set(by_name)
     assert by_name["internet_archive"]["homepage"] == "https://archive.org"
     assert by_name["internet_archive"]["allowed_hosts"] == ["archive.org"]
     assert by_name["internet_archive"]["kinds"] == ["torrent", "direct"]
     assert by_name["mediathekview"]["enabled"] is True
     assert by_name["mediathekview"]["kinds"] == ["direct"]
+    youtube = by_name["youtube"]
+    assert youtube["enabled"] is False
+    assert youtube["kinds"] == ["youtube"]
 
-    # A registry with nothing in it lists no source and refuses a search (503).
+    # With every registered source switched off there is nothing to ask.
+    service = client.app.state.search
+    for name in service.names:
+        service.set_enabled(name, False)
+    answer = client.post("/api/search", json={"query": "anything"})
+    assert answer.status_code == 503
+    assert "switched on" in answer.json()["detail"]
+
+    # A fake registry with nothing in it lists no source and refuses a search too.
     install(client)
     assert client.get("/api/search/sources").json() == {"sources": []}
     answer = client.post("/api/search", json={"query": "anything"})
