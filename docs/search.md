@@ -42,7 +42,7 @@ navigation) and needs the same login as everything else.
 2. Enter a query of 2 to 120 printable characters and submit. The page asks all ticked sources
    at once and shows their hits in one list; a source that is slow, down or refuses us becomes a
    warning in its own group, and the other sources' hits are still shown.
-3. The hits are grouped by source; every source is a card: a header with the source's name, a
+3. The hits are grouped by source; every source is a section separated by a line: a header with the source's name, a
    counter ("50 von 1.234" when the source says how many hits the query has, "50 · weitere
    verfügbar" when only more is known, else just "50", plus a thin progress bar when the total is
    known) and *Alle dieser Quelle auswählen*, then its warning (if it failed), the hits in the
@@ -54,7 +54,7 @@ navigation) and needs the same login as everything else.
    about 30 % taller than its checkbox; on a phone or any touch screen the checkbox and the button
    are real 44 px targets and the small line goes under the title. The page shows no licence: the
    app is private and every user knows the downloads are private copies (#102).
-   **More hits (#102):** a source's first page has 50 hits. Its card ends with *Weitere Treffer laden*
+   **More hits (#102):** a source's first page has 50 hits. Its section ends with *Weitere Treffer laden*
    (the next 50), *Alle laden* (page after page, with progress and a *Abbrechen* button; the server
    paces the pages by the source's rate limit). At most 500 hits
    per source and search are loaded (YouTube and The Pirate Bay: 100; the first because that is

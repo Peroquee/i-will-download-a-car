@@ -67,9 +67,11 @@ at job time) and rewriting those cases. What the Playwright checks needed beyond
 and is covered by plain keywords: a cookie's HttpOnly/SameSite (`Cookie Details`), what the page asked the
 app for (browser resource timing), the browser console (`Browser Console Errors`), geometry and computed
 style (`Execute Javascript`), and "another device" for sessions and cross-site requests (a plain HTTP client
-with its own cookie jar, not a second browser). They live in `tests/ui/lib/ytpbrowser.py`. Two things
-Playwright did with routes (hold an answer back, stage an error) become a script injected before the page
-loads (`Page.addScriptToEvaluateOnNewDocument`) in the batch that needs them.
+with its own cookie jar, not a second browser). They live in `tests/ui/lib/ytpbrowser.py`. What
+Playwright did with routes becomes browser DevTools commands, which work on a local Chrome and on the remote
+Selenium of the CI job: a script that must not load is `Block Requests` (`Network.setBlockedURLs`); an
+answer that is staged or held back is `Stage Answer` (a `fetch` wrapper injected with
+`Page.addScriptToEvaluateOnNewDocument`; `Release Held Answers` lets a held one through).
 
 **Mapping of the old checks.** `tests/system/browser/ui_checks.py` is removed in the last step; each check
 needs a Robot case that proves itself with a **mutation control** (break the feature in the app, the case
@@ -83,39 +85,41 @@ must fail) before its old check is deleted. "Moved" means the Robot case exists 
 | 4 | the admin signs in, cookie HttpOnly and SameSite=Strict | `11_auth_security`: The Admin Signs In And The Cookie Is HttpOnly And SameSite Strict (moved) | `httponly=False`; `samesite="lax"` |
 | 5 | logout ends the session, a copied cookie is dead | `11_auth_security`: Logout Ends The Session On The Server So A Copied Cookie Is Dead (moved) | logout does not end the server session |
 | 6 | scripts start and URLs are versioned | `11_auth_security`: Scripts Start And Their Addresses Are Versioned (moved) | the `?v=` is left out of the script addresses |
-| 7 | the navigation reads in order | planned (navigation/dashboard batch) | |
-| 8 | a YouTube link becomes a job | planned (navigation/dashboard batch) | |
-| 9 | the dashboard tab opens the dashboard | planned (navigation/dashboard batch) | |
-| 10 | the VPN bar opens the VPN part from the dashboard | planned (navigation/dashboard batch) | |
-| 11 | the VPN bar works from the input page too | planned (navigation/dashboard batch) | |
-| 12 | subscriptions scrolls, the guide opens and closes | planned (navigation/dashboard batch) | |
-| 13 | the subscription settings window saves resolution and check interval | planned (settings batch) | |
-| 14 | the admin saves the server defaults | planned (settings batch) | |
-| 15 | the subscription settings window saves the check mode | planned (settings batch) | |
-| 16 | the admin sets the smart check numbers | planned (settings batch) | |
-| 17 | late resolution choices keep the admin panel's typed values | planned (settings batch, needs a held answer) | |
-| 18 | late resolution choices keep the settings window's typed values | planned (settings batch, needs a held answer) | |
-| 19 | on a phone the navigation is touchable and the page does not scroll sideways | planned (layout batch) | |
-| 20 | without its scripts the form warns and ends on the reload page | planned (navigation/dashboard batch, needs a blocked script) | |
-| 21 | a new server version makes the open page offer a reload | planned (navigation/dashboard batch, needs a staged answer) | |
-| 22 | a failed YouTube lookup says why, channel and title can be typed | planned (navigation/dashboard batch, needs a staged answer) | |
-| 23 | the admin makes an account on the settings page | planned (settings batch; `07_accounts` covers part of it) | |
-| 24 | a user sees other tabs than the admin and none of the admin's jobs | `11_auth_security`: A User Sees Other Tabs Than The Admin And None Of The Admins Jobs (moved) | a plain user may list the accounts (`GET /api/accounts` is not admin-only) |
-| 25 | the navigation shows Search and sets `aria-current` | planned (search batch) | |
-| 26 | a search shows the hits escaped, the failing source warned | `10_search`: The Search Shows Three Hits And Warns About The Failing Source; A Hit On A Disallowed Host Has No Link (moved) | the link loses `noreferrer`; the status line can no longer take the focus |
-| 27 | selected hits are downloaded together with a summary | `10_search`: The Selected Hits Are Downloaded Together (moved) | the text of the "Download selected (n)" button changes |
-| 28 | unnumbered Mediathek episodes are numbered in date order | `10_search`: Mediathek Episodes Without Numbers Are Numbered Before They Are Sent (moved) | the episode label reads "Episode"; the direct job label loses its `E01` part |
-| 29 | a source with 120 hits loads all of them | `10_search`: Load All Gets Every Hit Of A Source And Select All Takes Them (moved) | the load row moves above the hits; the progress bar value is always 0 |
-| 30 | the options panel works with the keyboard, sources in a row | `10_search`: The Options Panel Works With The Keyboard And Lays The Sources Out In A Row (moved) | the sources are a grid, one per line; the arrow does not turn |
-| 31 | a hit row is one line, at most 1.3x its checkbox | planned (layout batch) | |
-| 32 | on a phone a hit row keeps 44 px targets, no sideways scroll | planned (layout batch) | |
-| 33 | downloading a YouTube hit shows the job, a torrent hit makes a magnet | `10_search`: A YouTube Hit Can Be Downloaded; A Torrent Hit Can Be Downloaded (moved; the job named in the result line must exist with the right type) | the "queued" text names job #99999 |
-| 34 | an account without admin rights can search and download | `10_search`: A User Without Admin Rights Can Search And Download (moved) | `POST /api/search` is admin-only |
-| 35 | a user changes the own password, the other devices are signed out | `11_auth_security`: A User Changes The Own Password And The Other Devices Are Signed Out (moved) | a password change keeps the other sessions |
-| 36 | a page on another site cannot act with the admin's cookie | `11_auth_security`: A Page On Another Site Cannot Act With The Admins Cookie (moved) | the cross-site (Origin) check is switched off |
-| 37 | the storage bar draws its segments (CSP) | planned (layout batch) | |
-| 38 | separator lines only sit between sections | planned (layout batch) | |
-| 39 | no script errors, failed requests or bad static answers | `Browser Console Errors` in the cases of the new suites; the aggregate check goes in the last batch | |
+| 7 | the navigation reads in order | `03_navigation`: The Navigation Reads In Order (moved) | the Input entry loses `aria-current`; the Search label reads "Subscriptions" |
+| 8 | the navigation groups expand and collapse (#107) | `03_navigation`: The Navigation Groups Expand And Collapse (moved) | the toggle only ever opens the group |
+| 9 | a deep link expands its navigation group, the tab rows are gone (#107) | `03_navigation`: A Deep Link Expands Its Group (moved) | the Settings group is not opened by a deep link |
+| 10 | a YouTube link becomes a job | `04_youtube_and_podcast`: A YouTube Link Becomes A Job (moved; the new job must exist for the account and be the one the result names) | the result line names no job |
+| 11 | the dashboard tab opens the dashboard | `06_dashboard`: The Dashboard Entry Opens The Overview And The Jobs Tab Lists Downloads (moved) | the Dashboard group is not marked current; `#jobs` shows the overview |
+| 12 | the VPN bar opens the VPN part from the dashboard | `08_vpn`: The Vpn Bar Opens The Vpn Part From The Dashboard (moved) | the VPN bar links to `#jobs` |
+| 13 | the VPN bar works from the input page too | `08_vpn`: The Vpn Bar Works From The Input Page Too (moved) | the VPN bar links to `/settings#vpn` |
+| 14 | subscriptions scrolls, the guide opens and closes | `03_navigation`: The Subscriptions Page Is For Managing And The How To Guide Closes With Escape (moved) | the guide ignores Esc; the Subscriptions entry is not marked current |
+| 15 | the subscription settings window saves resolution and check interval | `13_settings`: The Subscription Settings Window Saves Resolution And Check Interval (moved; also reads the saved values back from the API) | Esc does not close the window; the page is not locked behind it; the row no longer says "paused". (The focus going back to the button is the browser's own job for a modal dialog: breaking the app's line for it changes nothing, so it has no mutation.) |
+| 16 | the admin saves the server defaults | `13_settings`: The Admin Saves The Server Defaults On The Settings Page (moved) | `PATCH /api/settings/defaults` answers but does not store |
+| 17 | the subscription settings window saves the check mode | `13_settings`: The Subscription Settings Window Saves The Check Mode (moved) | the summary text "smart, still learning" changes |
+| 18 | the admin sets the smart check numbers | `13_settings`: The Admin Sets The Smart Check Numbers (moved) | the limit of `smart_before_minutes` is 600 instead of 60 |
+| 19 | late resolution choices keep the admin panel's typed values | `13_settings`: Late Resolution Choices Keep The Admin Panels Typed Values (moved; the answer is held with `Stage Answer ... hold=True`) | the late answer re-renders the smart numbers |
+| 20 | late resolution choices keep the settings window's typed values | `13_settings`: Late Resolution Choices Keep The Settings Windows Typed Values (moved) | the late answer refills the open window |
+| 21 | on a phone the navigation is touchable and the page does not scroll sideways | planned (layout batch) | |
+| 22 | without its scripts the form warns and ends on the reload page | `12_page_resilience`: Without Its Scripts The Form Warns And Ends On The Reload Page (moved; `Block Requests` on `app.js`) | `/reload-needed` has no route; its page does not say "reload" |
+| 23 | a new server version makes the open page offer a reload | `12_page_resilience`: A New Server Version Makes The Open Page Offer A Reload; The Banner Stays Away While The Version Is The Same (moved; the answer is staged) | the banner is never shown; the banner is shown whatever the version |
+| 24 | a failed YouTube lookup says why, channel and title can be typed | `04_youtube_and_podcast`: A Failed YouTube Lookup Says Why And Channel And Title Can Be Typed (moved; the 502 is staged) | the bot-check explanation is gone; the hint "You can enter channel and title yourself" is empty |
+| 25 | the admin makes an account on the settings page | `07_accounts`: The Admin Makes An Account On The Settings Page (moved) | the text "Account created" changes; the Settings group is not marked current |
+| 26 | a user sees other tabs than the admin and none of the admin's jobs | `11_auth_security`: A User Sees Other Tabs Than The Admin And None Of The Admins Jobs (moved) | a plain user may list the accounts (`GET /api/accounts` is not admin-only) |
+| 27 | the navigation shows Search and sets `aria-current` | `03_navigation`: The Navigation Shows Search And The Page Sets Aria Current (moved) | the Search entry is not marked current |
+| 28 | a search shows the hits escaped, the failing source warned | `10_search`: The Search Shows Three Hits And Warns About The Failing Source; A Hit On A Disallowed Host Has No Link (moved) | the link loses `noreferrer`; the status line can no longer take the focus |
+| 29 | selected hits are downloaded together with a summary | `10_search`: The Selected Hits Are Downloaded Together (moved) | the text of the "Download selected (n)" button changes |
+| 30 | unnumbered Mediathek episodes are numbered in date order | `10_search`: Mediathek Episodes Without Numbers Are Numbered Before They Are Sent (moved) | the episode label reads "Episode"; the direct job label loses its `E01` part |
+| 31 | a source with 120 hits loads all of them | `10_search`: Load All Gets Every Hit Of A Source And Select All Takes Them (moved) | the load row moves above the hits; the progress bar value is always 0 |
+| 32 | the options panel works with the keyboard, sources in a row | `10_search`: The Options Panel Works With The Keyboard And Lays The Sources Out In A Row (moved) | the sources are a grid, one per line; the arrow does not turn |
+| 33 | a hit row is one line, at most 1.3x its checkbox | planned (layout batch) | |
+| 34 | on a phone a hit row keeps 44 px targets, no sideways scroll | planned (layout batch) | |
+| 35 | downloading a YouTube hit shows the job, a torrent hit makes a magnet | `10_search`: A YouTube Hit Can Be Downloaded; A Torrent Hit Can Be Downloaded (moved; the job named in the result line must exist with the right type) | the "queued" text names job #99999 |
+| 36 | an account without admin rights can search and download | `10_search`: A User Without Admin Rights Can Search And Download (moved) | `POST /api/search` is admin-only |
+| 37 | a user changes the own password, the other devices are signed out | `11_auth_security`: A User Changes The Own Password And The Other Devices Are Signed Out (moved) | a password change keeps the other sessions |
+| 38 | a page on another site cannot act with the admin's cookie | `11_auth_security`: A Page On Another Site Cannot Act With The Admins Cookie (moved) | the cross-site (Origin) check is switched off |
+| 39 | the storage bar draws its segments (CSP) | planned (layout batch) | |
+| 40 | separator lines only sit between sections | planned (layout batch) | |
+| 41 | no script errors, failed requests or bad static answers | `Browser Console Errors` in the cases of the new suites; the aggregate check goes in the last batch | |
 
 ## Rules
 

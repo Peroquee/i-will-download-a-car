@@ -143,6 +143,17 @@ The Torrent Hit Shows Its Seeders And Zero Is A Warning
     ${none}=    Get Element Count    ${video}//span[contains(@class,'search-seeders')]
     Should Be Equal As Integers    ${none}    0
 
+The Search Frames Are Plain Separator Lines
+    [Tags]    c43
+    Search For Bunny
+    ${group}=    Execute JavaScript
+    ...    return (() => { const s = getComputedStyle(document.querySelector('.search-group')); return [s.borderTopWidth, s.borderLeftWidth, s.borderRightWidth, s.borderRadius, s.boxShadow].join('|'); })()
+    Should Be Equal    ${group}    1px|0px|0px|0px|none
+    Click Button    id:search-select-all
+    ${bulk}=    Execute JavaScript
+    ...    return (() => { const s = getComputedStyle(document.querySelector('.search-bulk')); return [s.borderTopWidth, s.borderLeftWidth, s.borderRightWidth, s.borderRadius, s.boxShadow].join('|'); })()
+    Should Be Equal    ${bulk}    1px|0px|0px|0px|none
+
 # The selected hits go together through the existing download route. The search's magnet uses its
 # own infohash, distinct from the magnet form's job and the seeded magnets, so the bulk test starts
 # from a clean state; the single-hit magnet test below then correctly sees that job as a duplicate.

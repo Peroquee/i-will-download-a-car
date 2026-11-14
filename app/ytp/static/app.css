@@ -696,10 +696,9 @@ body:not([data-auth="in"]) .page-head { display: none; }
 .search-source-disabled, .search-source-disabled .search-source-label { opacity: 0.6; }
 .search-status:focus { outline: none; box-shadow: 0 0 0 3px var(--gold-soft); border-radius: 4px; }
 .search-results { margin: 14px 0 0; display: grid; gap: 16px; }
-.search-group { display: grid; min-width: 0; border: 1px solid var(--line); border-radius: 12px;
-  background: rgba(233, 228, 216, 0.025); }
+.search-group { display: grid; min-width: 0; border-top: 1px solid var(--line); }
 .search-group-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px;
-  padding: 8px 14px; border-bottom: 1px solid var(--line); }
+  padding: 8px 0; }
 .search-group-title { margin: 0; font-size: 17px; font-weight: 600; flex: 1 1 10em; min-width: 0;
   overflow-wrap: anywhere; }
 .search-group-counter { display: flex; align-items: center; gap: 8px; font-size: 13px;
@@ -708,12 +707,12 @@ body:not([data-auth="in"]) .page-head { display: none; }
 .search-group-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .search-group-status:empty, .search-group-warning:empty { display: none; }
 .search-group-status { margin: 0; font-size: 13px; }
-.search-group-warning { margin: 8px 14px 0; padding: 10px 14px; border-left: 3px solid var(--warn);
+.search-group-warning { margin: 8px 0 0; padding: 10px 14px; border-left: 3px solid var(--warn);
   background: rgba(232, 145, 58, 0.12); color: var(--ink); font-size: 14px;
   overflow-wrap: anywhere; }
-.search-group-hits { list-style: none; margin: 0; padding: 0 14px; display: grid; gap: 0; }
+.search-group-hits { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
 .search-group-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px;
-  padding: 8px 14px; border-top: 1px solid var(--line); }
+  padding: 8px 0; border-top: 1px solid var(--line); }
 .search-hit { border-bottom: 1px solid var(--line); display: grid; min-width: 0; }
 .search-hit:last-child { border-bottom: 0; }
 .search-hit-row { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 28px; }
@@ -747,8 +746,8 @@ body:not([data-auth="in"]) .page-head { display: none; }
 .search-editor-actions { justify-content: flex-start; }
 .search-hit-result { margin: 0 0 8px 34px; font-size: 13px; }
 .search-hit-result:empty { display: none; }
-.search-bulk { margin: 10px 0 0; padding: 10px 12px; border: 1px solid var(--line);
-  border-radius: 6px; display: grid; gap: 8px; }
+.search-bulk { margin: 10px 0 0; padding: 10px 0; border-top: 1px solid var(--line);
+  display: grid; gap: 8px; }
 .search-bulk[hidden], .search-bulk-options[hidden] { display: none; }
 .search-bulk-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
 .search-selection-count { margin: 0; font-size: 14px; color: var(--muted); }
@@ -765,9 +764,6 @@ body:not([data-auth="in"]) .page-head { display: none; }
 /* A phone, or any touch screen: the row is a real 44 px row; the meta and the link go under the
    title and the Download button is a real 44 px button. */
 @media (max-width: 640px), (pointer: coarse) {
-  .search-group-head, .search-group-foot { padding-left: 10px; padding-right: 10px; }
-  .search-group-hits { padding: 0 10px; }
-  .search-group-warning { margin: 8px 10px 0; }
   .search-hit-row { min-height: 52px; gap: 6px; padding: 4px 0; }
   .search-hit-select { width: 44px; height: 44px; }
   .search-hit-select::before { content: none; }
