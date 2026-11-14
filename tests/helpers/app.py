@@ -7,7 +7,8 @@ twenty test modules. A new required setting (or a renamed media folder) now need
 `downloads/incomplete`). Any keyword overrides an environment value, e.g.
 `make_client(tmp_path, QBIT_URL=fake.url)`. It is not started: use it as a context manager
 (`with make_client(...) as client:`) or take `started_client(...)` when a test needs one that is
-already entered.
+already entered. A test that needs only the settings takes `make_settings(tmp_path, **overrides)`
+(the same folders and `ENV`, one place to change for a new setting, #126).
 """
 
 from __future__ import annotations
@@ -29,17 +30,27 @@ ENV = {
 }
 
 
-def make_client(tmp_path: Path, **env: str) -> TestClient:
-    """The app, not started: use it as a context manager (`with make_client(...)`) or through
-    `running` / `started_client`."""
+def make_settings(tmp_path: Path, **overrides: str) -> Settings:
+    """The app's settings for a test, with its media folders created under `tmp_path`.
+
+    This is the one place that knows the test `ENV` and the folder layout (#126): new settings and
+    renamed media folders are changed here. Any keyword overrides an environment value, e.g.
+    `make_settings(tmp_path, QBIT_URL=fake.url)`.
+    """
     data = tmp_path / "data"
     for name in ENV.values():
         (data / name).mkdir(parents=True, exist_ok=True)
     (data / "downloads" / "incomplete").mkdir(parents=True, exist_ok=True)
     config = tmp_path / "config"
     config.mkdir(exist_ok=True)
-    values = {**ENV, "DATA_ROOT": str(data), "CONFIG_DIR": str(config), **env}
-    return TestClient(create_app(Settings.from_env(values)))
+    values = {**ENV, "DATA_ROOT": str(data), "CONFIG_DIR": str(config), **overrides}
+    return Settings.from_env(values)
+
+
+def make_client(tmp_path: Path, **env: str) -> TestClient:
+    """The app, not started: use it as a context manager (`with make_client(...)`) or through
+    `running` / `started_client`."""
+    return TestClient(create_app(make_settings(tmp_path, **env)))
 
 
 def started_client(tmp_path: Path, **env: str) -> TestClient:

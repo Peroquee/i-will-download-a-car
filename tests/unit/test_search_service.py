@@ -9,13 +9,12 @@ import hashlib
 import json
 import logging
 import threading
-from pathlib import Path
 
 import pytest
 
-from tests.helpers.app import ENV
+from tests.helpers.app import make_settings
 from tests.helpers.fake_search import FakeAdapter, context, fake_registry, result, spec_for
-from ytp.config import ConfigError, Settings
+from ytp.config import ConfigError
 from ytp.db import Database
 from ytp.logging_setup import JsonFormatter
 from ytp.search.base import (
@@ -38,12 +37,6 @@ from ytp.search.service import (
 QUERY = "big buck bunny"
 
 
-def settings(tmp_path: Path, **env: str) -> Settings:
-    config = tmp_path / "config"
-    config.mkdir(exist_ok=True)
-    return Settings.from_env({**ENV, "DATA_ROOT": str(tmp_path), "CONFIG_DIR": str(config), **env})
-
-
 @pytest.fixture
 def database(tmp_path):
     db = Database.open(tmp_path / "app.db")
@@ -54,7 +47,7 @@ def database(tmp_path):
 def service(tmp_path, database, *adapters: FakeAdapter, timeout: float = 5.0, **kwargs):
     return SearchService(
         fake_registry(*adapters),
-        settings(tmp_path),
+        make_settings(tmp_path),
         lambda: database,
         context(),
         source_timeout=timeout,
@@ -217,7 +210,7 @@ def test_search_sources_in_env_names_exactly_the_sources_that_are_on(
     off = FakeAdapter(spec_for("off", enabled_by_default=False))
     # The .env value is validated against the real registry, which is empty; the fakes stand in.
     monkeypatch.setattr("ytp.config.search_source_names", lambda: ("on", "off"))
-    conf = settings(tmp_path, SEARCH_SOURCES=" off, off ,")
+    conf = make_settings(tmp_path, SEARCH_SOURCES=" off, off ,")
     assert conf.search_sources == ("off",)
     assert conf.summary()["search_sources"] == ["off"]
     svc = SearchService(fake_registry(on, off), conf, lambda: database, context())
@@ -226,11 +219,13 @@ def test_search_sources_in_env_names_exactly_the_sources_that_are_on(
 
 def test_an_unknown_name_in_search_sources_stops_the_app_at_start(tmp_path):
     with pytest.raises(ConfigError, match="SEARCH_SOURCES names 'no_such_source'"):
-        settings(tmp_path, SEARCH_SOURCES="no_such_source")
+        make_settings(tmp_path, SEARCH_SOURCES="no_such_source")
     with pytest.raises(ConfigError, match="SEARCH_DIRECT_MAX_GB"):
-        settings(tmp_path, SEARCH_DIRECT_MAX_GB="0")
-    assert settings(tmp_path).search_direct_max_gb == 90
-    assert settings(tmp_path, SEARCH_DIRECT_MAX_GB="8").search_direct_max_bytes == 8_000_000_000
+        make_settings(tmp_path, SEARCH_DIRECT_MAX_GB="0")
+    assert make_settings(tmp_path).search_direct_max_gb == 90
+    assert (
+        make_settings(tmp_path, SEARCH_DIRECT_MAX_GB="8").search_direct_max_bytes == 8_000_000_000
+    )
 
 
 def test_an_admins_switch_is_stored_in_app_state_and_wins_over_the_env(tmp_path, database):
@@ -262,12 +257,14 @@ def test_with_every_source_off_a_search_is_a_503_and_nobody_is_asked(tmp_path, d
         run(svc.search(QUERY, account_id=1))
     assert only.calls == 0
     with pytest.raises(NoSourceEnabled):
-        run(SearchService((), settings(tmp_path), lambda: database, context()).search(QUERY, 1))
+        run(
+            SearchService((), make_settings(tmp_path), lambda: database, context()).search(QUERY, 1)
+        )
 
 
 def test_without_a_database_the_env_decides_and_a_switch_cannot_be_stored(tmp_path):
     on = FakeAdapter(spec_for("on"))
-    svc = SearchService(fake_registry(on), settings(tmp_path), lambda: None, context())
+    svc = SearchService(fake_registry(on), make_settings(tmp_path), lambda: None, context())
     assert svc.enabled("on")
     with pytest.raises(StateUnavailable):
         svc.set_enabled("on", False)

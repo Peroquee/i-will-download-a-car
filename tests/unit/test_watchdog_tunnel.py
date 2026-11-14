@@ -19,8 +19,14 @@ from itertools import pairwise
 import pytest
 
 from tests.helpers.fake_gluetun import API_KEY, FakeGluetun
-from tests.helpers.fake_qbittorrent import PASSWORD, USER, FakeQbittorrent
-from tests.unit.test_watchdog import A, B, C, Clock, free_port, pauses
+from tests.helpers.fake_qbittorrent import (
+    PASSWORD,
+    USER,
+    WATCHDOG_TORRENTS,
+    FakeQbittorrent,
+    running_qbit,
+)
+from tests.unit.test_watchdog import Clock, free_port, pauses
 from ytp import watchdog as wd
 from ytp.clients.gluetun import (
     GluetunAuthError,
@@ -68,14 +74,8 @@ def gluetun() -> Iterator[FakeGluetun]:
 
 @pytest.fixture
 def qbit_server() -> Iterator[FakeQbittorrent]:
-    server = FakeQbittorrent().start()
-    server.torrents = [
-        {"hash": A, "name": "a", "state": "downloading", "progress": 0.5},
-        {"hash": B, "name": "b", "state": "stoppedDL", "progress": 0.5},
-        {"hash": C, "name": "c", "state": "uploading", "progress": 1.0},
-    ]
-    yield server
-    server.stop()
+    with running_qbit(WATCHDOG_TORRENTS) as server:
+        yield server
 
 
 def make(gluetun, qbit_server, *, probe=None, grace=180.0, restart_after=0.0, **config):

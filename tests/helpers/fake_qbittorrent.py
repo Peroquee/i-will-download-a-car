@@ -11,11 +11,34 @@ import email.policy
 import http.server
 import json
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from urllib.parse import parse_qs, urlsplit
 
 USER = "tester"
 PASSWORD = "a long test password"  # a test value, not a secret
+
+# The three torrents the two watchdog tests share (#126): one downloading, one paused by the
+# user, one uploading. The names stay short so the assertions stay readable.
+A, B, C = "a" * 40, "b" * 40, "c" * 40
+WATCHDOG_TORRENTS = [
+    {"hash": A, "name": "a", "state": "downloading", "progress": 0.5},
+    {"hash": B, "name": "b", "state": "stoppedDL", "progress": 0.5},  # paused by the user
+    {"hash": C, "name": "c", "state": "uploading", "progress": 1.0},
+]
+
+
+@contextmanager
+def running_qbit(torrents: list[dict] | None = None) -> Iterator[FakeQbittorrent]:
+    """A started fake qBittorrent answering `torrents`; stopped on exit (#126)."""
+    server = FakeQbittorrent().start()
+    if torrents is not None:
+        server.torrents = torrents
+    try:
+        yield server
+    finally:
+        server.stop()
 
 
 @dataclass
