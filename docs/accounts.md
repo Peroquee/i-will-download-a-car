@@ -175,9 +175,9 @@ changes both with `PATCH /api/accounts/{id}`, and a user with the right sets its
   - **Suche & Quellen / Search & sources** (admins): the on/off switches of the stable search
     sources (Internet Archive, MediathekView, LibriVox, Wikimedia Commons) and the YouTube cookies.
   - **Experimentell / Experimental** (admins): the smart mode for check times (#80) and the
-    switches for YouTube and Pirate Bay in the search results. Clearly labelled as experimental:
-    the smart mode is still learning; Pirate Bay is off by default and only for content that may
-    legally be downloaded.
+    switches for the sources that are off by default (currently YouTube and Pirate Bay). Clearly
+    labelled as experimental: the smart mode is still learning; Pirate Bay is off by default and
+    only for content that may legally be downloaded.
 * **Subscriptions** show how many others follow the same channel (admins see the names, and a
   *Remove for everyone* button). Subscribing to a channel somebody follows says so.
 

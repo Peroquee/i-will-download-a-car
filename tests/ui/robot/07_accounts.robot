@@ -89,13 +89,13 @@ The Smart Mode Toggle Persists
 
 The Experimental Source Switch Persists
     Click Element    id:settings-tab-experimental
-    Wait Until Element Is Visible    id:settings-source-youtube
-    ${before}=    Run Keyword And Return Status    Checkbox Should Be Selected    id:settings-source-youtube
-    Click Element    id:settings-source-youtube
+    Wait Until Element Is Visible    id:settings-source-off
+    ${before}=    Run Keyword And Return Status    Checkbox Should Be Selected    id:settings-source-off
+    Click Element    id:settings-source-off
     Wait Until Keyword Succeeds    10s    0.5s    Element Should Contain    id:settings-experimental-status    The source was switched.
     Reload Page
-    Wait Until Element Is Visible    id:settings-source-youtube
-    ${after}=    Run Keyword And Return Status    Checkbox Should Be Selected    id:settings-source-youtube
+    Wait Until Element Is Visible    id:settings-source-off
+    ${after}=    Run Keyword And Return Status    Checkbox Should Be Selected    id:settings-source-off
     Should Not Be Equal    ${before}    ${after}
-    Click Element    id:settings-source-youtube
+    Click Element    id:settings-source-off
     Wait Until Keyword Succeeds    10s    0.5s    Element Should Contain    id:settings-experimental-status    The source was switched.

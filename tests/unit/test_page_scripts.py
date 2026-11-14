@@ -1855,6 +1855,60 @@ def test_a_user_on_the_old_accounts_link_gets_settings_without_admin_data():
 
 
 @needs_node
+def test_the_settings_page_switches_the_stable_and_experimental_sources():
+    sources = {
+        "sources": [
+            {
+                "name": "archive", "label": "Archive", "enabled": True,
+                "enabled_by_default": True, "kinds": ["torrent"],
+                "allowed_hosts": ["archive.example"], "default_target": "movies",
+            },
+            {
+                "name": "youtube", "label": "YouTube", "enabled": False,
+                "enabled_by_default": False, "kinds": ["torrent"],
+                "allowed_hosts": ["youtube.example"], "default_target": "movies",
+            },
+            {
+                "name": "piratebay", "label": "The Pirate Bay", "enabled": False,
+                "enabled_by_default": False, "kinds": ["torrent"],
+                "allowed_hosts": ["piratebay.example"], "default_target": "movies",
+            },
+        ]
+    }  # fmt: skip
+    after = {
+        "sources": [
+            sources["sources"][0],
+            {**sources["sources"][1], "enabled": True},
+            sources["sources"][2],
+        ]
+    }
+    out = page(
+        "/settings",
+        "#experimental",
+        answers={"/api/search/sources": sources, "PATCH /api/settings/search": after},
+        steps=[
+            {"check": "#settings-source-youtube", "value": True},
+            {"fire": "#settings-source-youtube", "type": "change"},
+            {"tick": 1},
+            {"read": "#settings-sources-list"},
+            {"read": "#settings-experimental-sources"},
+            {"read": "#settings-experimental-status"},
+        ],
+    )
+    assert out["errors"] == [], out["errors"]
+    stable = out["reads"]["#settings-sources-list"]["text"].replace(" ", "")
+    experimental = out["reads"]["#settings-experimental-sources"]["text"].replace(" ", "")
+    assert "ArchiveOn" in stable, "on-by-default sources are under Search & sources"
+    assert "YouTubeOn" in experimental, "off-by-default sources are under Experimental"
+    assert "PirateBayOff" in experimental
+    assert out["reads"]["#settings-experimental-status"]["text"] == "The source was switched."
+    assert sent_body(out, "PATCH", "/api/settings/search") == {
+        "source": "youtube",
+        "enabled": True,
+    }
+
+
+@needs_node
 def test_creating_an_account_posts_it_and_reloads_the_list():
     out = page(
         "/accounts",

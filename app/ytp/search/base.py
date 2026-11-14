@@ -116,6 +116,7 @@ class SourceSpec:
             "label": self.label,
             "homepage": self.homepage,
             "enabled": enabled,
+            "enabled_by_default": self.enabled_by_default,
             "kinds": list(self.kinds),
             "allowed_hosts": list(self.allowed_hosts),
             "default_target": self.default_target,

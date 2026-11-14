@@ -505,12 +505,15 @@
 
     /* ---------------------------------------------------------------- the search source switches (admin, #103) */
 
-    /* The two sources that are off by default live under Experimentell; every other source is
-       under Suche & Quellen. Both use the one PATCH /api/settings/search switch. */
-    var EXPERIMENTAL_SOURCES = ["youtube", "piratebay"];
+    /* Sources that are off by default live under Experimentell; the ones that are on by
+       default are under Suche & Quellen. Both use the one PATCH /api/settings/search switch. */
     var sourceSwitches = null;    // GET /api/search/sources
     var sourceSwitchFailed = false;
     var sourceSwitchBusy = {};    // name -> true while its PATCH runs
+
+    function isExperimentalSource(source) {
+      return source.enabled_by_default === false;
+    }
 
     function sourceContainer(experimental) {
       return $(experimental ? "settings-experimental-sources" : "settings-sources-list");
@@ -540,7 +543,7 @@
     }
 
     function sourceResult(source, text, ok) {
-      var node = sourceStatus(EXPERIMENTAL_SOURCES.indexOf(source.name) >= 0);
+      var node = sourceStatus(isExperimentalSource(source));
       if (!node) return;
       node.textContent = text;
       node.className = "result " + (ok ? "ok" : "bad");
@@ -550,7 +553,7 @@
       var stable = [];
       var experimental = [];
       (sourceSwitches || []).forEach(function (source) {
-        (EXPERIMENTAL_SOURCES.indexOf(source.name) >= 0 ? experimental : stable).push(source);
+        (isExperimentalSource(source) ? experimental : stable).push(source);
       });
       [[false, stable], [true, experimental]].forEach(function (pair) {
         var box = sourceContainer(pair[0]);

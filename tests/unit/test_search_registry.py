@@ -135,6 +135,7 @@ def test_the_public_view_holds_no_internals():
         "label": "Test",
         "homepage": "https://example.org/",
         "enabled": True,
+        "enabled_by_default": True,
         "kinds": ["direct"],
         "allowed_hosts": ["example.org"],
         "default_target": "movies",

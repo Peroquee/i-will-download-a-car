@@ -77,7 +77,8 @@ navigation) and needs the same login as everything else.
 
 `SEARCH_SOURCES` and `SEARCH_DIRECT_MAX_GB`, see [configuration.md](configuration.md#search-searchmdsearchmd).
 An admin can switch a source on or off on the settings page (*Settings > Search & sources* for the
-stable sources, *Settings > Experimental* for YouTube and Pirate Bay) or with
+sources that are on by default, *Settings > Experimental* for the ones that are off by default,
+currently YouTube and Pirate Bay) or with
 `PATCH /api/settings/search` (`{"source": "...", "enabled": true}`); the choice is kept in the
 database (`app_state`, key `search.<name>.enabled`) and wins over `.env`.
 
