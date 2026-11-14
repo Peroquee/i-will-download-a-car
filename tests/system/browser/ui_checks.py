@@ -13,8 +13,11 @@ the server defaults; since #80 it switches the check mode there and saves the sm
 Since #95/#96 it also checks the search page: a search shows the hits with a hostile title as
 text, a failing source warns next to the others' hits, a hit on a disallowed host has no link,
 and downloading a YouTube or a torrent hit makes a job. Since #100 it ticks all hits, downloads
-them together through the shared target, and checks the summary next to the one failure. Each
-check prints its name; the run goes on after a failure and exits 1 at the end.
+them together through the shared target, and checks the summary next to the one failure. Since
+#104 the sources sit in a collapsed options panel, a hit is one compact line (at most 1.3 times as
+tall as its checkbox; the target list and the fields open only after "Download"), and every source
+is a card with a counter and its "load more" buttons at the end. Each check prints its name; the run
+goes on after a failure and exits 1 at the end.
 
 The admin (YTP_ADMIN / YTP_ADMIN_PASSWORD) exists when the app starts; the user "alice" is made
 by the accounts page in a check below.
@@ -77,13 +80,25 @@ def watch(page, label: str, problems: list[str]) -> None:
     )
 
 
+# What runs past the right edge of the screen. An element inside a scroll container (the phone's
+# top navigation is `overflow-x: auto`) or a clipping one that itself fits on the screen is not
+# listed: it cannot make the page scroll sideways, the user reaches it by scrolling that container.
+# `scrollWidth` is the real answer to "does the page scroll sideways"; the list names culprits.
 OVERFLOW_PROBE = """
 () => {
   const width = window.innerWidth;
   const wide = [];
+  const clipped = (el) => {
+    for (let up = el.parentElement; up && up !== document.documentElement; up = up.parentElement) {
+      const x = getComputedStyle(up).overflowX;
+      const fits = up.getBoundingClientRect().right <= width + 1;
+      if (['auto', 'scroll', 'hidden', 'clip'].includes(x) && fits) return true;
+    }
+    return false;
+  };
   for (const el of document.querySelectorAll('body *')) {
     const box = el.getBoundingClientRect();
-    if (box.width > 0 && box.right > width + 1) {
+    if (box.width > 0 && box.right > width + 1 && !clipped(el)) {
       const cls = typeof el.className === 'string' ? el.className.replace(/ /g, '.') : '';
       const name = el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (cls ? '.' + cls : '');
       wide.push(name + ' right=' + Math.round(box.right) + ' width=' + Math.round(box.width));
@@ -672,6 +687,15 @@ def the_navigation_shows_search_and_the_page_sets_aria_current(ctx):
 SEARCH_QUERY = "bunny"
 
 
+def open_search_options(page):
+    """Open the collapsed "Search options" panel (the source checkboxes are inside it, #104)."""
+    toggle = page.locator("#search-options-toggle")
+    if toggle.get_attribute("aria-expanded") != "true":
+        toggle.click()
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    expect(page.locator("#search-options-panel")).to_be_visible()
+
+
 def run_search(page):
     """Type the query, press Enter and wait for the three fake hits and the slow source."""
     expect(page.locator("#search-sources input[type=checkbox]")).to_have_count(5, timeout=20000)
@@ -687,6 +711,11 @@ def a_search_shows_the_hits_escaped_with_the_failing_source_warned(ctx):
     page = ctx.page
     page.goto(BASE + "/search")
     expect(page.locator("#search-sources input[type=checkbox]")).to_have_count(5, timeout=20000)
+    # The sources are in a panel that is closed at first; the summary says how many are on (#104).
+    expect(page.locator("#search-options-toggle")).to_have_attribute("aria-expanded", "false")
+    expect(page.locator("#search-options-panel")).to_be_hidden()
+    expect(page.locator("#search-options-summary")).to_have_text("4 sources")
+    open_search_options(page)
     # The disabled source is greyed out and the other four are offered.
     assert page.locator("#search-sources input:disabled").count() == 1
     assert page.locator("#search-sources input:checked").count() == 4
@@ -694,7 +723,7 @@ def a_search_shows_the_hits_escaped_with_the_failing_source_warned(ctx):
     expect(page.locator("#search-results")).to_contain_text("<img src=x onerror=alert(1)>")
     expect(page.locator("#search-results img")).to_have_count(0)
     expect(page.locator("#search-results")).not_to_contain_text("Licence")
-    expect(page.locator("#search-group-archive")).to_contain_text("3 hits")
+    expect(page.locator("#search-group-archive-count")).to_have_text("3")
     expect(page.locator("#search-group-slow-warning")).to_be_visible()
     expect(page.locator("#search-group-slow-warning")).to_contain_text("Slow")
     # The hit on evil.example has no link; the one on archive.example has a safe one.
@@ -749,6 +778,7 @@ def unnumbered_mediathek_episodes_are_numbered_in_date_order_and_shown_before_se
     page = ctx.page
     page.goto(BASE + "/search")
     expect(page.locator("#search-sources input[type=checkbox]")).to_have_count(5, timeout=20000)
+    open_search_options(page)
     page.uncheck("#search-sources input[value=archive]")
     page.uncheck("#search-sources input[value=slow]")
     page.fill("#search-query", "mediathek")
@@ -793,21 +823,143 @@ def a_source_with_120_hits_loads_all_of_them_into_its_group_and_select_all_takes
     page = ctx.page
     page.goto(BASE + "/search")
     expect(page.locator("#search-sources input[type=checkbox]")).to_have_count(5, timeout=20000)
+    open_search_options(page)
+    expect(page.locator("#search-options-summary")).to_be_hidden()
     page.uncheck("#search-sources input[value=archive]")
     page.uncheck("#search-sources input[value=slow]")
+    page.click("#search-options-toggle")
+    expect(page.locator("#search-options-summary")).to_have_text("2 sources")
     page.fill("#search-query", "viele")
     page.press("#search-query", "Enter")
     hits = page.locator("#search-group-many-hits li")
     expect(hits).to_have_count(50, timeout=20000)
-    expect(page.locator("#search-group-many")).to_contain_text("50 hits")
+    expect(page.locator("#search-group-many-count")).to_have_text("50 of 120")
+    # The load buttons are at the end of the source's card, below its hits (#104).
+    more = page.locator("#search-group-many .search-group-foot #search-group-many-more")
+    expect(more).to_be_visible()
+    assert more.bounding_box()["y"] > hits.last.bounding_box()["y"], "load more sits below the hits"
+    assert page.locator(".search-group-head #search-group-many-more").count() == 0
     page.click("#search-group-many-more")
     expect(hits).to_have_count(100, timeout=20000)
+    expect(page.locator("#search-group-many-count")).to_have_text("100 of 120")
+    progress = page.locator("#search-group-many .search-group-progress")
+    expect(progress).to_have_attribute("value", "100")
     page.click("#search-group-many-all")
     expect(hits).to_have_count(120, timeout=30000)
+    expect(page.locator("#search-group-many-count")).to_have_text("120 of 120")
     expect(page.locator("#search-group-many-status")).to_contain_text("All 120 hits loaded")
     expect(page.locator("#search-group-many-all")).to_be_hidden()
     page.click("#search-select-all")
     expect(page.locator("#search-selection-count")).to_have_text("120 selected")
+
+
+@check
+def the_options_panel_works_with_the_keyboard_and_lays_the_sources_out_in_a_row(ctx):
+    """#104: the panel opens and closes with Enter and Space, `aria-expanded` follows, and on a
+    computer the source checkboxes sit side by side (a wrapping row, not one per line)."""
+    page = ctx.page
+    page.goto(BASE + "/search")
+    toggle = page.locator("#search-options-toggle")
+    expect(page.locator("#search-sources input[type=checkbox]")).to_have_count(5, timeout=20000)
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    toggle.focus()
+    page.keyboard.press("Enter")
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    expect(page.locator("#search-options-panel")).to_be_visible()
+    labels = page.locator("#search-sources label")
+    first, second, third = (labels.nth(i).bounding_box() for i in range(3))
+    assert abs(first["y"] - second["y"]) < 2, f"the sources are one per line: {first} {second}"
+    assert abs(second["y"] - third["y"]) < 2, f"the sources are one per line: {second} {third}"
+    assert first["x"] < second["x"] < third["x"]
+    page.keyboard.press("Space")
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    expect(page.locator("#search-options-panel")).to_be_hidden()
+    arrow = (
+        "() => getComputedStyle(document.querySelector('.search-options-arrow'), '::before')"
+        ".transform"
+    )
+    closed = page.evaluate(arrow)
+    toggle.click()
+    # The arrow turns with a short transition (unless the person asked for less motion), so the
+    # first frame after the click still shows the old value: poll from here until it differs, for
+    # up to 5 seconds. (page.wait_for_function would fall back to evaluating a string in the page,
+    # which the app's CSP forbids.)
+    turned = False
+    for _ in range(50):
+        if page.evaluate(arrow) != closed:
+            turned = True
+            break
+        page.wait_for_timeout(100)
+    assert turned, "the arrow turns when the panel is open"
+
+
+@check
+def a_hit_row_is_one_line_at_most_a_third_taller_than_its_checkbox(ctx):
+    """#104: on a computer the row is at most 1.3 times as tall as its checkbox; the title is one
+    line, Download stays visible, and the target list and the fields appear only after a click."""
+    page = ctx.page
+    page.goto(BASE + "/search")
+    run_search(page)
+    rows = page.locator("#search-results li.search-hit")
+    assert rows.count() == 3
+    for index in range(rows.count()):
+        row = rows.nth(index)
+        row_height = row.bounding_box()["height"]
+        box_height = row.locator("input.search-select").bounding_box()["height"]
+        title = row.locator(".search-hit-title").bounding_box()["height"]
+        assert row_height <= box_height * 1.3, (
+            f"row {index}: {row_height}px, checkbox {box_height}px"
+        )
+        assert title < 24, f"row {index}: the title wraps ({title}px)"
+        expect(row.locator("button.search-download")).to_be_visible()
+        expect(row.locator("select.search-target")).to_have_count(0)
+        expect(row.locator(".search-hit-editor")).to_be_hidden()
+    row = page.locator("#search-results li", has_text="Big Buck Bunny")
+    row.locator("button.search-download").click()
+    expect(row.locator("select.search-target")).to_be_visible()
+    expect(row.locator(".search-hit-editor input").first).to_be_visible()
+    expect(row.locator("button.search-download")).to_have_attribute("aria-expanded", "true")
+    row.locator("button.search-cancel").click()
+    expect(row.locator("select.search-target")).to_be_hidden()
+    expect(row.locator("button.search-download")).to_have_attribute("aria-expanded", "false")
+    closed = row.bounding_box()["height"]
+    assert closed <= row.locator("input.search-select").bounding_box()["height"] * 1.3, closed
+    # A source is a card with a divider (#104).
+    card = page.locator("#search-group-archive")
+    border = card.evaluate("e => getComputedStyle(e).borderTopWidth")
+    assert border == "1px", border
+
+
+@check
+def on_a_phone_a_hit_row_keeps_44px_targets_and_does_not_scroll_sideways(ctx):
+    """#104: the compact row is for a computer; on a phone the checkbox and Download are real
+    44 px targets, the meta goes under the title and nothing runs past the screen."""
+    page = signed_in(ctx, viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+    try:
+        page.goto(BASE + "/search")
+        run_search(page)
+        rows = page.locator("#search-results li.search-hit")
+        assert rows.count() == 3
+        for index in range(rows.count()):
+            row = rows.nth(index)
+            select = row.locator(".search-hit-select").bounding_box()
+            button = row.locator("button.search-download").bounding_box()
+            assert select["width"] >= 44, f"checkbox target {select}"
+            assert select["height"] >= 44, f"checkbox target {select}"
+            assert button["height"] >= 44, f"Download is {button['height']}px high"
+            assert button["x"] + button["width"] <= 390, f"Download runs past the screen: {button}"
+            assert row.bounding_box()["height"] <= 44 * 1.3 + 4, row.bounding_box()
+        probe = page.evaluate(OVERFLOW_PROBE)
+        assert probe["scrollWidth"] <= probe["inner"] + 1, probe
+        assert not probe["wide"], probe["wide"]
+        row = page.locator("#search-results li", has_text="Big Buck Bunny")
+        row.locator("button.search-download").click()
+        expect(row.locator("select.search-target")).to_be_visible()
+        assert row.locator("select.search-target").bounding_box()["height"] >= 44
+        probe = page.evaluate(OVERFLOW_PROBE)
+        assert probe["scrollWidth"] <= probe["inner"] + 1, probe
+    finally:
+        page.context.close()
 
 
 @check

@@ -688,3 +688,36 @@ def test_a_page_without_a_total_is_judged_by_its_size():
 def test_an_answer_of_another_shape_has_no_more_and_no_hits():
     results = adapter_for(FixtureFetcher(body=b"[]")).search("x", 50, deadline())
     assert (results, results.more) == ([], False)
+
+
+# --- the total of the whole query (#104) -------------------------------------------------------
+
+
+def test_the_total_is_the_numfound_of_the_answer():
+    results = adapter_for(FixtureFetcher(FIXTURES / "search_page2.json")).search(
+        "Big Buck Bunny", 50, deadline(), offset=50
+    )
+    assert results.total == 203
+    last = adapter_for(FixtureFetcher(FIXTURES / "search_last_page.json")).search(
+        "Big Buck Bunny", 50, deadline(), offset=200
+    )
+    assert last.total == 203
+
+
+@pytest.mark.parametrize("found", [None, -1, True, "203", 2.5, [203]])
+def test_a_missing_or_unusable_numfound_is_no_total(found):
+    answer = json.loads((FIXTURES / "search_page2.json").read_text(encoding="utf-8"))
+    if found is None:
+        del answer["response"]["numFound"]
+    else:
+        answer["response"]["numFound"] = found
+    results = adapter_for(FixtureFetcher(body=json.dumps(answer).encode())).search(
+        "Big Buck Bunny", 50, deadline(), offset=50
+    )
+    assert results.total is None
+
+
+def test_an_empty_page_asks_for_no_count_and_has_no_total():
+    results = adapter_for(FixtureFetcher(body=b"[]")).search("x", 50, deadline())
+    assert results.total is None
+    assert adapter_for(FixtureFetcher(body=b"{}")).search("x", 0, deadline()).total is None

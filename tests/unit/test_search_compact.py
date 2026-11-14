@@ -1,0 +1,624 @@
+"""The compact search page (#104): the helpers of logic.js and the page's behaviour in the node DOM.
+
+The row height, the layout and the touch targets are CSS: the static tests are in test_web_ui.py and
+the browser measurement is in the c43 checks (`tests/system/browser/ui_checks.py`).
+"""
+
+# ruff: noqa: E501
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+
+import pytest
+
+from tests.helpers.node import needs_node
+from tests.unit.test_page_scripts import (
+    grouped_page,
+    hit,
+    page,
+    page_answer,
+    release,
+    search_posts,
+    sent_bodies,
+    sources_of,
+)
+from tests.unit.test_web_ui import run_node
+
+pytestmark = pytest.mark.unit
+
+
+# --- the helpers --------------------------------------------------------------------------------
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("value", "lang", "expected"),
+    [
+        (0, "en", "0"), (7, "en", "7"), (999, "en", "999"), (1000, "en", "1,000"),
+        (1234, "en", "1,234"), (1234, "de", "1.234"), (1234567, "de", "1.234.567"),
+        (12.9, "en", "12"), (-3, "en", "0"), (None, "en", "0"), ("12", "en", "0"),
+    ],
+)  # fmt: skip
+def test_a_count_groups_the_thousands_the_way_the_language_writes_them(value, lang, expected):
+    assert run_node(f"L.searchCount({json.dumps(value)}, {json.dumps(lang)})") == expected
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("seconds", "lang", "expected"),
+    [
+        (0, "en", None), (-5, "en", None), (None, "en", None), ("1763100000", "en", None),
+        (1763100000, "de", "14.11.2025"), (1763100000, "en", "14/11/2025"),
+        (1767225599, "de", "31.12.2025"), (1767225600, "de", "01.01.2026"),
+    ],
+)  # fmt: skip
+def test_a_date_is_the_utc_day_in_the_languages_order(seconds, lang, expected):
+    assert run_node(f"L.searchDate({json.dumps(seconds)}, {json.dumps(lang)})") == expected
+    if expected:
+        assert datetime.fromtimestamp(seconds, UTC).strftime("%d.%m.%Y") == expected.replace(
+            "/", "."
+        )
+
+
+@needs_node
+def test_the_meta_line_holds_size_duration_and_date_and_only_what_the_source_gave():
+    full = {"size_bytes": 1572864, "duration_s": 5405, "published": 1763100000}
+    assert run_node(f"L.searchMeta({json.dumps(full)}, 'en')") == "1.5 MB · 1:30:05 · 14/11/2025"
+    assert run_node(f"L.searchMeta({json.dumps(full)}, 'de')") == "1,5 MB · 1:30:05 · 14.11.2025"
+    assert run_node("L.searchMeta({duration_s: 90}, 'en')") == "1:30"
+    assert run_node("L.searchMeta({published: 1763100000}, 'en')") == "14/11/2025"
+    assert run_node("L.searchMeta({}, 'en')") == ""
+    assert run_node("L.searchMeta({size_bytes: -1, duration_s: -1, published: 0}, 'en')") == ""
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("loaded", "total", "more", "lang", "expected"),
+    [
+        (50, 1234, True, "en", "50 of 1,234"),
+        (50, 1234, True, "de", "50 von 1.234"),
+        (1234, 1234, False, "de", "1.234 von 1.234"),
+        (50, None, True, "en", "50 · more available"),
+        (50, None, True, "de", "50 · weitere verfügbar"),
+        (50, None, False, "en", "50"),
+        (50, None, False, "de", "50"),
+        (50, 0, False, "en", "50 of 50"),
+        (60, 55, True, "en", "60 of 60"),
+    ],
+)  # fmt: skip
+def test_the_counter_says_n_of_total_or_n_with_more_or_just_n(loaded, total, more, lang, expected):
+    table = {
+        "en": {
+            "search.group_counter": "{n} of {total}",
+            "search.group_counter_more": "{n} · more available",
+        },
+        "de": {
+            "search.group_counter": "{n} von {total}",
+            "search.group_counter_more": "{n} · weitere verfügbar",
+        },
+    }[lang]
+    script = (
+        f"(function(){{var T={json.dumps(table)};"
+        "function t(k,v){return T[k].replace(/\\{(\\w+)\\}/g,function(m,n){return v[n];});}"
+        f"return L.searchCounter({loaded}, {json.dumps(total)}, {json.dumps(more)}, {json.dumps(lang)}, t);}})()"
+    )
+    assert run_node(script) == expected
+
+
+@needs_node
+def test_the_options_summary_counts_the_ticked_sources():
+    script = (
+        "(function(){function t(k,v){return k+(v?':'+v.n:'');}"
+        "return [0,1,2,5].map(function(n){return L.searchOptionsSummary(n,t);});})()"
+    )
+    assert run_node(script) == [
+        "search.options_summary_none", "search.options_summary_one:1",
+        "search.options_summary:2", "search.options_summary:5",
+    ]  # fmt: skip
+
+
+# --- the options panel --------------------------------------------------------------------------
+
+PANEL = [
+    {"read": "#search-options-toggle"},
+    {"read": "#search-options-panel"},
+    {"read": "#search-options-summary"},
+    {"read": "#search-options"},
+]
+
+
+def panel_read(out, key):
+    return out["reads"][key]
+
+
+@needs_node
+def test_the_options_panel_is_closed_at_first_and_says_how_many_sources_are_on():
+    out = page(
+        "/search",
+        answers={"/api/search/sources": sources_of("alpha", "beta", "gamma")},
+        steps=PANEL,
+    )
+    assert out["errors"] == [], out["errors"]
+    toggle = out["reads"]["#search-options-toggle"]
+    assert toggle["attrs"]["aria-expanded"] == "false"
+    assert toggle["attrs"]["aria-controls"] == "search-options-panel"
+    assert out["reads"]["#search-options-panel"]["hidden"] is True
+    assert out["reads"]["#search-options-summary"]["text"] == "3 sources"
+    assert "open" not in out["reads"]["#search-options"]["cls"].split()
+
+
+@needs_node
+def test_the_toggle_opens_and_closes_the_panel_and_keeps_aria_expanded_in_step():
+    out = page(
+        "/search",
+        answers={"/api/search/sources": sources_of("alpha", "beta")},
+        steps=[
+            {"click": "#search-options-toggle"},
+            *PANEL,
+        ],
+    )
+    toggle = out["reads"]["#search-options-toggle"]
+    assert toggle["attrs"]["aria-expanded"] == "true"
+    assert out["reads"]["#search-options-panel"]["hidden"] is False
+    assert "open" in out["reads"]["#search-options"]["cls"].split()
+    again = page(
+        "/search",
+        answers={"/api/search/sources": sources_of("alpha", "beta")},
+        steps=[{"click": "#search-options-toggle"}, {"click": "#search-options-toggle"}, *PANEL],
+    )
+    assert again["reads"]["#search-options-toggle"]["attrs"]["aria-expanded"] == "false"
+    assert again["reads"]["#search-options-panel"]["hidden"] is True
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("language", "two", "one", "none"),
+    [
+        ("en-GB", "2 sources", "1 source", "No source"),
+        ("de-DE", "2 Quellen", "1 Quelle", "Keine Quelle"),
+    ],
+)
+def test_the_summary_follows_the_ticks_and_the_language(language, two, one, none):
+    answers = {"/api/search/sources": sources_of("alpha", "beta")}
+    sums = []
+    for steps in (
+        [],
+        [{"check": "#search-sources input", "nth": 1, "value": False},
+         {"fire": "#search-sources input", "nth": 1, "type": "change"}],
+        [
+            {"check": "#search-sources input", "nth": 1, "value": False},
+            {"fire": "#search-sources input", "nth": 1, "type": "change"},
+            {"check": "#search-sources input", "nth": 0, "value": False},
+            {"fire": "#search-sources input", "nth": 0, "type": "change"},
+        ],
+    ):  # fmt: skip
+        out = page(
+            "/search",
+            language=language,
+            answers=answers,
+            steps=[*steps, {"read": "#search-options-summary"}],
+        )
+        assert out["errors"] == [], out["errors"]
+        sums.append(out["reads"]["#search-options-summary"]["text"])
+    assert sums == [two, one, none]
+
+
+@needs_node
+def test_a_search_with_the_panel_closed_still_asks_the_ticked_sources():
+    out = grouped_page(
+        [],
+        page_answer("alpha", 1, 2, more=False),
+        "alpha", "beta",
+    )  # fmt: skip
+    assert out["errors"] == [], out["errors"]
+    assert search_posts(out)[0]["sources"] == ["alpha", "beta"]
+
+
+@needs_node
+def test_a_source_list_that_fails_is_said_outside_the_closed_panel():
+    out = page(
+        "/search",
+        answers={"/api/search/sources": {"__status": 500, "body": {}}},
+        steps=[{"read": "#search-sources-error"}, {"read": "#search-options-panel"}],
+    )
+    assert out["reads"]["#search-sources-error"]["text"] == "The sources could not be loaded."
+    assert out["reads"]["#search-options-panel"]["hidden"] is True
+
+
+# --- the compact hit row ------------------------------------------------------------------------
+
+TWO = {
+    "results": [hit("alpha", 1), hit("alpha", 2)],
+    "warnings": [],
+    "sources": ["alpha"],
+    "more": {"alpha": False},
+    "capped": {"alpha": False},
+    "total": {"alpha": None},
+}
+QUEUED = {"POST /api/search/download": {"id": 7, "status": "queued", "duplicate": False}}
+
+
+def alpha(steps, first=TWO, **answers):
+    out = grouped_page(steps, first, "alpha", **answers)
+    assert out["errors"] == [], out["errors"]
+    return out
+
+
+@needs_node
+def test_a_row_has_no_target_list_and_no_fields_until_download_is_clicked():
+    out = alpha(
+        [
+            {"count": "#search-results .search-target"},
+            {"count": ".search-hit-editor input"},
+            {"read": "#search-editor-1"},
+            {"read": "#search-download-1"},
+        ]
+    )
+    assert out["counts"]["#search-results .search-target"] == 0, (
+        "no <select> for any hit before a click"
+    )
+    assert out["counts"][".search-hit-editor input"] == 0
+    assert out["reads"]["#search-editor-1"]["hidden"] is True
+    button = out["reads"]["#search-download-1"]
+    assert button["attrs"]["aria-expanded"] == "false"
+    assert button["attrs"]["aria-controls"] == "search-editor-1"
+    assert button["text"] == "Download"
+
+
+@needs_node
+def test_download_opens_the_target_and_the_fields_under_that_row_only():
+    out = alpha(
+        [
+            {"click": "#search-download-1"},
+            {"count": "#search-results .search-target"},
+            {"count": "#search-editor-1 input"},
+            {"count": "#search-editor-2 input"},
+            {"read": "#search-editor-1"},
+            {"read": "#search-editor-2"},
+            {"read": "#search-download-1"},
+            {"read": "#search-target-1"},
+        ]
+    )
+    assert out["counts"]["#search-results .search-target"] == 1
+    assert out["counts"]["#search-editor-1 input"] == 2, "movies: title and year"
+    assert out["counts"]["#search-editor-2 input"] == 0
+    assert out["reads"]["#search-editor-1"]["hidden"] is False
+    assert out["reads"]["#search-editor-2"]["hidden"] is True
+    assert out["reads"]["#search-download-1"]["attrs"]["aria-expanded"] == "true"
+    assert out["reads"]["#search-target-1"]["value"] == "movies", "the source's suggestion"
+    assert out["reads"]["#search-editor-1"]["attrs"]["data-mode"] == "hit"
+
+
+@needs_node
+def test_a_second_click_on_download_and_cancel_both_close_the_editor_and_give_the_focus_back():
+    again = alpha(
+        [
+            {"click": "#search-download-1"},
+            {"click": "#search-download-1"},
+            {"read": "#search-editor-1"},
+            {"read": "#search-download-1"},
+        ]
+    )
+    assert again["reads"]["#search-editor-1"]["hidden"] is True
+    assert again["reads"]["#search-download-1"]["attrs"]["aria-expanded"] == "false"
+    cancelled = alpha(
+        [
+            {"click": "#search-download-1"},
+            {"click": ".search-cancel"},
+            {"read": "#search-editor-1"},
+            {"read": "#search-download-1"},
+        ]
+    )
+    assert cancelled["reads"]["#search-editor-1"]["hidden"] is True
+    assert cancelled["reads"]["#search-download-1"]["attrs"]["aria-expanded"] == "false"
+    assert cancelled["reads"]["#search-download-1"]["active"] == "search-download-1"
+
+
+@needs_node
+def test_a_new_target_rebuilds_the_fields_keeps_the_choice_and_the_focus_on_the_list():
+    out = alpha(
+        [
+            {"click": "#search-download-1"},
+            {"set": "#search-target-1", "value": "series"},
+            {"fire": "#search-target-1", "type": "change"},
+            {"count": "#search-editor-1 input"},
+            {"read": "#search-target-1"},
+            {"read": "#search-editor-1"},
+        ]
+    )
+    assert out["counts"]["#search-editor-1 input"] == 3, "a direct series: show, season, episode"
+    assert out["reads"]["#search-target-1"]["value"] == "series"
+    assert out["reads"]["#search-target-1"]["active"] == "search-target-1"
+    assert "Episode (number)" in out["reads"]["#search-editor-1"]["text"]
+
+
+@needs_node
+def test_the_chosen_target_and_the_fields_are_what_is_sent_and_a_success_closes_the_editor():
+    out = alpha(
+        [
+            {"click": "#search-download-1"},
+            {"set": "#search-target-1", "value": "series"},
+            {"fire": "#search-target-1", "type": "change"},
+            {"set": "#search-field-1-season", "value": "2"},
+            {"set": "#search-field-1-episode", "value": "5"},
+            {"click": ".search-confirm"},
+            {"read": "#search-editor-1"},
+            {"read": "#search-download-1"},
+            {"read": "#search-group-alpha-hits"},
+        ],
+        **QUEUED,
+    )
+    (body,) = sent_bodies(out, "POST", "/api/search/download")
+    assert (body["source"], body["item_id"], body["target"]) == ("alpha", "alpha0001", "series")
+    assert body["metadata"]["season"] == 2
+    assert body["metadata"]["episode"] == 5
+    assert out["reads"]["#search-editor-1"]["hidden"] is True, "the row is compact again"
+    assert out["reads"]["#search-download-1"]["attrs"]["aria-expanded"] == "false"
+    assert out["reads"]["#search-download-1"]["active"] == "search-download-1"
+    assert "queued (job #7)" in out["reads"]["#search-group-alpha-hits"]["text"]
+
+
+@needs_node
+def test_a_refused_download_keeps_the_editor_open_with_the_reason():
+    out = alpha(
+        [
+            {"click": "#search-download-1"},
+            {"click": ".search-confirm"},
+            {"read": "#search-editor-1"},
+            {"read": "#search-group-alpha-hits"},
+        ],
+        **{
+            "POST /api/search/download": {
+                "__status": 422,
+                "body": {"detail": "Not for this target"},
+            }
+        },
+    )
+    assert out["reads"]["#search-editor-1"]["hidden"] is False
+    assert "Not for this target" in out["reads"]["#search-group-alpha-hits"]["text"]
+
+
+@needs_node
+def test_the_batch_flow_keeps_its_own_target_and_does_not_need_a_row_editor():
+    out = alpha(
+        [
+            {"click": "#search-select-all"},
+            {"read": "#search-selection-count"},
+            {"read": "#search-bulk-target"},
+            {"count": "#search-results .search-target"},
+        ]
+    )
+    assert out["reads"]["#search-selection-count"]["text"] == "2 selected"
+    assert out["reads"]["#search-bulk-target"]["value"] == "movies"
+    assert out["counts"]["#search-results .search-target"] == 0, (
+        "the per-row list is not built for a batch"
+    )
+
+
+@needs_node
+def test_a_row_shows_size_duration_and_date_small_and_the_whole_title_as_a_tooltip():
+    long_title = "A very long title " * 8
+    first = {
+        **TWO,
+        "results": [
+            hit(
+                "alpha",
+                1,
+                title=long_title,
+                size_bytes=1572864,
+                duration_s=5405,
+                published=1763100000,
+            ),
+            hit("alpha", 2),
+        ],
+    }
+    out = alpha([{"read": "#search-hit-title-1"}, {"read": "#search-group-alpha-hits"}], first)
+    assert out["reads"]["#search-hit-title-1"]["attrs"]["title"] == long_title
+    assert out["reads"]["#search-hit-title-1"]["text"] == long_title, (
+        "cut by CSS, not by the script"
+    )
+    assert "1.5 MB · 1:30:05 · 14/11/2025" in out["reads"]["#search-group-alpha-hits"]["text"]
+    german = page(
+        "/search", language="de-DE",
+        answers={"/api/search/sources": sources_of("alpha"), "POST /api/search": {"__hold": True}},
+        steps=[
+            {"set": "#search-query", "value": "sendung"}, {"submit": "#search-form"},
+            release(first), {"read": "#search-group-alpha-hits"},
+        ],
+    )  # fmt: skip
+    assert "1,5 MB · 1:30:05 · 14.11.2025" in german["reads"]["#search-group-alpha-hits"]["text"]
+
+
+@needs_node
+def test_a_click_on_the_larger_hit_area_around_download_is_a_click_on_the_button():
+    out = alpha(
+        [
+            {"click": "#search-group-alpha-hits .search-download-hit"},
+            {"read": "#search-editor-1"},
+            {"read": "#search-download-1"},
+        ]
+    )
+    assert out["reads"]["#search-editor-1"]["hidden"] is False
+    assert out["reads"]["#search-download-1"]["attrs"]["aria-expanded"] == "true"
+
+
+@needs_node
+def test_the_download_button_is_described_by_its_title_and_the_name_stays_download():
+    out = alpha([{"read": "#search-download-2"}])
+    button = out["reads"]["#search-download-2"]
+    assert button["attrs"]["aria-describedby"] == "search-hit-title-2"
+    assert "aria-label" not in button["attrs"]
+
+
+# --- the source cards: counter, progress and the buttons at the end -----------------------------
+
+
+def counter_steps():
+    return [{"read": "#search-group-big-count"}, {"read": "#search-group-big-foot"}]
+
+
+@needs_node
+def test_the_counter_names_the_total_and_the_bar_follows_it():
+    first = page_answer("big", 1, 50, more=True, total=1234)
+    out = grouped_page([*counter_steps(), {"read": ".search-group-progress"}], first, "big")
+    assert out["errors"] == [], out["errors"]
+    assert out["reads"]["#search-group-big-count"]["text"] == "50 of 1,234"
+    bar = out["reads"][".search-group-progress"]
+    assert bar["hidden"] is False
+    assert (bar["attrs"]["max"], bar["attrs"]["value"]) == ("1234", "50")
+    assert bar["attrs"]["aria-hidden"] == "true", "the text already says it"
+
+
+@needs_node
+def test_the_counter_is_in_german_with_the_german_thousands_mark():
+    first = page_answer("big", 1, 50, more=True, total=1234)
+    out = page(
+        "/search", language="de-DE",
+        answers={"/api/search/sources": sources_of("big"), "POST /api/search": {"__hold": True}},
+        steps=[
+            {"set": "#search-query", "value": "sendung"}, {"submit": "#search-form"},
+            release(first), {"read": "#search-group-big-count"},
+        ],
+    )  # fmt: skip
+    assert out["reads"]["#search-group-big-count"]["text"] == "50 von 1.234"
+
+
+@needs_node
+def test_without_a_total_the_counter_says_more_is_available_or_just_the_number():
+    first = page_answer("big", 1, 50, more=True)
+    out = grouped_page(
+        [
+            {"read": "#search-group-big-count"},
+            {"read": ".search-group-progress"},
+            {"click": "#search-group-big-more"},
+            release(page_answer("big", 51, 20, more=False)),
+            {"read": "#search-group-big-count"},
+        ],
+        first, "big",
+    )  # fmt: skip
+    assert out["errors"] == [], out["errors"]
+    # the reads of one selector overwrite each other: the last one is the end state
+    assert out["reads"]["#search-group-big-count"]["text"] == "70"
+    assert out["reads"][".search-group-progress"]["hidden"] is True, "no total, no bar"
+    before = grouped_page([{"read": "#search-group-big-count"}], first, "big")
+    assert before["reads"]["#search-group-big-count"]["text"] == "50 · more available"
+
+
+@needs_node
+def test_the_counter_updates_after_loading_more_and_after_load_all():
+    first = page_answer("big", 1, 50, more=True, total=120)
+    out = grouped_page(
+        [
+            {"click": "#search-group-big-more"},
+            release(page_answer("big", 51, 50, more=True, total=120)),
+            {"read": "#search-group-big-count"},
+            {"read": ".search-group-progress"},
+        ],
+        first, "big",
+    )  # fmt: skip
+    assert out["reads"]["#search-group-big-count"]["text"] == "100 of 120"
+    assert out["reads"][".search-group-progress"]["attrs"]["value"] == "100"
+    done = grouped_page(
+        [
+            {"click": "#search-group-big-all"},
+            release(page_answer("big", 51, 50, more=True, total=120)),
+            release(page_answer("big", 101, 20, more=False, total=120)),
+            {"read": "#search-group-big-count"},
+        ],
+        first, "big",
+    )  # fmt: skip
+    assert done["reads"]["#search-group-big-count"]["text"] == "120 of 120"
+
+
+@needs_node
+def test_a_total_that_arrives_with_a_later_page_is_taken_and_a_missing_one_keeps_the_old():
+    first = page_answer("big", 1, 50, more=True)
+    out = grouped_page(
+        [
+            {"click": "#search-group-big-more"},
+            release(page_answer("big", 51, 50, more=True, total=5000)),
+            {"click": "#search-group-big-more"},
+            release(page_answer("big", 101, 50, more=True)),
+            {"read": "#search-group-big-count"},
+        ],
+        first, "big",
+    )  # fmt: skip
+    assert out["reads"]["#search-group-big-count"]["text"] == "150 of 5,000"
+
+
+@needs_node
+def test_load_more_and_load_all_sit_at_the_end_of_the_source_not_in_its_header():
+    first = page_answer("big", 1, 50, more=True, total=120)
+    out = grouped_page(
+        [
+            {"count": "#search-group-big-foot .search-group-more"},
+            {"count": "#search-group-big-foot .search-group-all"},
+            {"count": "#search-group-big-foot .search-group-cancel"},
+            {"count": ".search-group-head .search-group-more"},
+            {"count": ".search-group-head .search-group-all"},
+            {"count": ".search-group-head .search-group-select"},
+            {"count": "#search-results .search-group-foot"},
+        ],
+        first, "big",
+    )  # fmt: skip
+    counts = out["counts"]
+    assert counts["#search-group-big-foot .search-group-more"] == 1
+    assert counts["#search-group-big-foot .search-group-all"] == 1
+    assert counts["#search-group-big-foot .search-group-cancel"] == 1
+    assert counts[".search-group-head .search-group-more"] == 0
+    assert counts[".search-group-head .search-group-all"] == 0
+    assert counts[".search-group-head .search-group-select"] == 1, (
+        "select-all of the source stays up top"
+    )
+
+
+@needs_node
+def test_every_source_has_its_own_load_more_and_each_loads_only_its_own_hits():
+    first = {
+        "results": [hit("alpha", n) for n in range(1, 51)] + [hit("beta", n) for n in range(1, 51)],
+        "warnings": [], "sources": ["alpha", "beta"],
+        "more": {"alpha": True, "beta": True}, "capped": {"alpha": False, "beta": False},
+        "total": {"alpha": 300, "beta": None},
+    }  # fmt: skip
+    out = grouped_page(
+        [
+            {"count": "#search-group-alpha-foot .search-group-more"},
+            {"count": "#search-group-beta-foot .search-group-more"},
+            {"read": "#search-group-alpha-count"},
+            {"read": "#search-group-beta-count"},
+            {"click": "#search-group-beta-more"},
+            release(page_answer("beta", 51, 10, more=False)),
+            {"read": "#search-group-beta-count"},
+            {"read": "#search-group-alpha-count"},
+        ],
+        first, "alpha", "beta",
+    )  # fmt: skip
+    assert out["counts"]["#search-group-alpha-foot .search-group-more"] == 1
+    assert out["counts"]["#search-group-beta-foot .search-group-more"] == 1
+    assert search_posts(out)[1]["sources"] == ["beta"]
+    assert out["reads"]["#search-group-beta-count"]["text"] == "60"
+    assert out["reads"]["#search-group-alpha-count"]["text"] == "50 of 300"
+
+
+@needs_node
+def test_a_card_without_more_and_without_a_message_has_no_last_row():
+    out = alpha([{"read": "#search-group-alpha-foot"}])
+    assert out["reads"]["#search-group-alpha-foot"]["hidden"] is True
+    first = page_answer("big", 1, 50, more=True)
+    shown = grouped_page([{"read": "#search-group-big-foot"}], first, "big")
+    assert shown["reads"]["#search-group-big-foot"]["hidden"] is False
+    finished = grouped_page(
+        [
+            {"click": "#search-group-big-more"},
+            release(page_answer("big", 51, 5, more=False)),
+            {"read": "#search-group-big-foot"},
+            {"read": "#search-group-big-status"},
+        ],
+        first, "big",
+    )  # fmt: skip
+    assert finished["reads"]["#search-group-big-status"]["text"] == "55 hits loaded."
+    assert finished["reads"]["#search-group-big-foot"]["hidden"] is False, (
+        "the message is still there"
+    )

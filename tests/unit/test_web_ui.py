@@ -1655,7 +1655,8 @@ def test_the_licence_is_gone_from_the_page_its_texts_and_its_styles():
 def test_the_group_texts_exist_in_both_languages_with_the_same_placeholders():
     t = translations(HTML)
     keys = [key for key in t["de"] if key.startswith("search.group_")]
-    assert len(keys) == 12, keys
+    assert len(keys) == 13, keys  # #104: the counter replaced "{n} Treffer" by two texts
+    assert "search.group_count" not in keys
     for key in keys:
         assert key in t["en"], key
         assert sorted(re.findall(r"\{(\w+)\}", t["de"][key])) == sorted(
@@ -1667,15 +1668,23 @@ def test_the_group_texts_exist_in_both_languages_with_the_same_placeholders():
 
 
 def test_the_group_buttons_keep_the_touch_targets_and_the_group_has_its_styles():
-    for rule in (".search-group {", ".search-group-head {", ".search-group-hits {"):
+    for rule in (
+        ".search-group {",
+        ".search-group-head {",
+        ".search-group-hits {",
+        ".search-group-foot {",
+    ):
         assert rule in CSS, rule
-    controls = re.search(
-        r"\.search button, \.search select, \.search input\[type=\"text\"\],\s*"
-        r"\.search \.search-hit-link \{[^}]*\}",
-        CSS,
-        re.S,
-    ).group(0)
-    assert "min-height: 44px" in controls, "every .search button, so the group's too"
+    # Every button is 44 px high (#85); only the compact hit row's Download button is smaller, and
+    # it reaches 44 px with a larger hit area (see the row test).
+    assert re.search(r"^button \{[^}]*min-height: 44px", CSS, re.M)
+    for selector in (
+        ".search-group-head button",
+        ".search-group-foot button",
+        ".search-group-actions",
+    ):
+        rule = re.search(re.escape(selector) + r"[^{]*\{[^}]*\}", CSS)
+        assert rule is None or "min-height" not in rule.group(0), selector
 
 
 def test_a_group_is_a_section_with_its_own_heading_and_hits_are_one_level_below():
@@ -1707,7 +1716,9 @@ def test_every_key_the_search_uses_exists_in_both_languages():
     # The fields of the metadata editor and the target choices come from explicit tables.
     used |= {
         "field.title", "field.year", "field.show", "field.season", "field.episode",
-        "search.group_count", "search.group_select", "search.group_more", "search.group_all",
+        "search.group_counter", "search.group_counter_more", "search.options",
+        "search.options_summary", "search.options_summary_one", "search.options_summary_none",
+        "search.group_select", "search.group_more", "search.group_all",
         "search.group_cancel", "search.group_loading", "search.group_progress",
         "search.group_loaded", "search.group_done", "search.group_stopped",
         "search.group_capped", "search.group_failed",
@@ -1984,16 +1995,21 @@ def test_the_search_section_offers_bulk_selection():
 
 
 def test_the_bulk_selection_keeps_the_touch_targets():
-    rule = re.search(r"\.search-hit-select \{[^}]*\}", CSS).group(0)
-    assert "min-width: 44px" in rule
-    assert "min-height: 44px" in rule
-    controls = re.search(
-        r"\.search button, \.search select, \.search input\[type=\"text\"\],\s*"
-        r"\.search \.search-hit-link \{[^}]*\}",
-        CSS,
-        re.S,
-    ).group(0)
-    assert "min-height: 44px" in controls
+    """#104: the row is compact, the touch target is not. On a computer the label is the 24 px
+    checkbox and its ::before reaches 10 px around it (24 + 2 * 10 = 44); on a phone or a touch
+    screen the label itself is 44 px."""
+    rule = css_rule(".search-hit-select")
+    box = int(re.search(r"width: (\d+)px", rule).group(1))
+    assert box == int(re.search(r"height: (\d+)px", rule).group(1))
+    reach = int(re.search(r"inset: -(\d+)px", css_rule(".search-hit-select::before")).group(1))
+    assert box + 2 * reach >= 44, (box, reach)
+    touch = touch_css()
+    assert "width: 44px; height: 44px" in re.search(r"\.search-hit-select \{[^}]*\}", touch).group(
+        0
+    )
+    assert "content: none" in re.search(r"\.search-hit-select::before \{[^}]*\}", touch).group(0)
+    # Neither the checkbox's hit area nor the Download button's may be shrunk by overflow clipping.
+    assert "overflow" not in rule
 
 
 @needs_node
@@ -2493,3 +2509,134 @@ def test_the_dashboard_line_for_automatic_updates_is_shown_only_when_there_is_a_
         ]
         is True
     )
+
+
+# --- the compact search page (#104) -------------------------------------------------------------
+
+
+def css_rule(selector: str) -> str:
+    """The first top-level CSS rule of exactly this selector, braces included."""
+    found = re.search(r"^" + re.escape(selector) + r" \{[^}]*\}", CSS, re.M)
+    assert found, selector
+    return found.group(0)
+
+
+def touch_css() -> str:
+    """The body of the phone / touch-screen media query of the search page."""
+    found = re.search(
+        r"@media \(max-width: 640px\), \(pointer: coarse\) \{\n(.*?)\n\}\n", CSS, re.S
+    )
+    assert found, "the touch media query of the search page"
+    return found.group(1)
+
+
+def search_section() -> str:
+    return re.search(r'<section id="search".*?</section>', HTML, re.S).group(0)
+
+
+def test_the_sources_sit_in_a_closed_collapsible_panel_with_a_labelled_button():
+    section = search_section()
+    button = re.search(r'<button[^>]*id="search-options-toggle"[^>]*>', section, re.S).group(0)
+    assert 'type="button"' in button
+    assert 'aria-expanded="false"' in button, "closed by default"
+    assert 'aria-controls="search-options-panel"' in button
+    panel = re.search(r'<fieldset[^>]*id="search-options-panel"[^>]*>', section).group(0)
+    assert re.search(r"\bhidden\b", panel), "the panel starts hidden"
+    inside = section[section.index(panel) :]
+    assert 'id="search-sources"' in inside.split("</fieldset>")[0], "the checkboxes are in it"
+    assert 'data-i18n="search.options"' in section
+    assert 'id="search-options-summary"' in section
+
+
+def test_the_source_error_stays_visible_while_the_panel_is_closed():
+    """A source list that failed to load must not hide behind the closed panel."""
+    section = search_section()
+    assert section.index('id="search-sources-error"') < section.index('id="search-options-panel"')
+
+
+def test_the_options_texts_exist_in_both_languages():
+    t = translations(HTML)
+    keys = ("search.options", "search.options_summary", "search.options_summary_one",
+            "search.options_summary_none", "search.group_counter", "search.group_counter_more")  # fmt: skip
+    for key in keys:
+        assert key in t["de"], key
+        assert key in t["en"], key
+        assert sorted(re.findall(r"\{(\w+)\}", t["de"][key])) == sorted(
+            re.findall(r"\{(\w+)\}", t["en"][key])
+        ), key
+    assert t["de"]["search.options"] == "Suchoptionen"
+    assert t["en"]["search.options"] == "Search options"
+    assert t["de"]["search.group_counter"] == "{n} von {total}"
+    assert t["en"]["search.group_counter"] == "{n} of {total}"
+    assert t["de"]["search.group_counter_more"] == "{n} · weitere verfügbar"
+    assert t["en"]["search.group_counter_more"] == "{n} · more available"
+
+
+def test_the_options_arrow_turns_when_the_panel_is_open_and_the_sources_wrap_in_a_row():
+    assert re.search(
+        r'\.search-options-toggle\[aria-expanded="true"\] \.search-options-arrow::before'
+        r" \{[^}]*rotate\(45deg\)",
+        CSS,
+    )
+    sources = css_rule(".search-sources")
+    assert "display: flex" in sources, "a row, not one per line"
+    assert "flex-wrap: wrap" in sources
+    # The animation only runs for people who have not asked for less motion.
+    motion = re.search(r"@media \(prefers-reduced-motion: no-preference\) \{[^}]*transition", CSS)
+    assert motion
+
+
+def test_a_hit_row_is_one_compact_line_and_keeps_its_touch_targets():
+    row = css_rule(".search-hit-row")
+    assert "display: flex" in row
+    assert "flex-wrap" not in row, "one line"
+    assert int(re.search(r"min-height: (\d+)px", row).group(1)) <= 30
+    title = css_rule(".search-hit-title")
+    for part in ("white-space: nowrap", "overflow: hidden", "text-overflow: ellipsis"):
+        assert part in title, part
+    download = re.search(r"\.search-hit-row \.search-download \{[^}]*\}", CSS).group(0)
+    height = int(re.search(r"min-height: (\d+)px", download).group(1))
+    reach = int(re.search(r"\.search-download-hit::before \{[^}]*inset: -(\d+)px", CSS).group(1))
+    assert height + 2 * reach >= 44, (height, reach)
+    # The reaches of neighbouring rows overlap, so the real controls sit above them.
+    assert "z-index: 2" in download
+    assert "z-index: 2" in css_rule(".search-hit-select input")
+    assert "z-index: 0" in re.search(r"\.search-download-hit::before \{[^}]*\}", CSS).group(0)
+    assert "z-index: 0" in css_rule(".search-hit-select::before")
+    assert "min-height: 44px" in re.search(
+        r"\.search-hit-row \.search-download \{[^}]*\}", touch_css()
+    ).group(0), "a real 44 px button on a phone"
+    assert "flex-direction: column" in re.search(r"\.search-hit-main \{[^}]*\}", touch_css()).group(
+        0
+    ), "the meta goes under the title on a phone"
+
+
+def test_a_source_is_a_card_with_its_load_buttons_at_the_end():
+    group = css_rule(".search-group")
+    assert "border: 1px solid" in group
+    assert "border-radius" in group
+    assert "border-top" in css_rule(".search-group-foot"), "a divider above the last row"
+    assert "border-bottom" in css_rule(".search-group-head")
+    build = SEARCH_JS[
+        SEARCH_JS.index("function buildGroup") : SEARCH_JS.index("function selectGroup")
+    ]
+    assert build.index("search-group-hits") < build.index("search-group-foot")
+    assert build.index('"search-group-more"') > build.index("search-group-foot")
+    assert build.index('"search-group-all"') > build.index("search-group-foot")
+    assert "search.group_cancel" in build
+    assert 'createElement("progress")' in SEARCH_JS or 'el("progress"' in build
+
+
+def test_the_target_and_the_fields_are_not_built_with_the_row():
+    """#104: the target list is created by the editor, which opens only on a click on Download."""
+    start = SEARCH_JS.index("function buildHit(hit)")
+    row = SEARCH_JS[start : SEARCH_JS.index("function targetOptionKey")]
+    assert 'el("select"' not in row, "no <select> is built with the row"
+    assert "buildEditor(" in row
+    assert "editor.hidden = true;" in row
+    assert 'button.setAttribute("aria-expanded", "false")' in row
+    assert 'button.setAttribute("aria-controls", editor.id)' in row
+    editor = SEARCH_JS[
+        SEARCH_JS.index("function buildEditor") : SEARCH_JS.index("function downloadHit")
+    ]
+    assert 'el("select", "search-target")' in editor

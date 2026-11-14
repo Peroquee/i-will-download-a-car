@@ -689,6 +689,52 @@
     return (hours ? hours + ":" : "") + mm + ":" + ss;
   }
 
+  /* A whole number with the thousands grouped the way the language writes it: 1.234 / 1,234. */
+  function searchCount(value, lang) {
+    if (typeof value !== "number" || !isFinite(value) || value < 0) return "0";
+    return String(Math.floor(value)).replace(/\B(?=(\d{3})+(?!\d))/g, lang === "de" ? "." : ",");
+  }
+
+  /* The day a hit was published (seconds since the epoch, UTC), "14.11.2026" / "14/11/2026";
+     null when the source gave none. */
+  function searchDate(seconds, lang) {
+    if (typeof seconds !== "number" || !isFinite(seconds) || seconds <= 0) return null;
+    var date = new Date(seconds * 1000);
+    if (isNaN(date.getTime())) return null;
+    var day = date.getUTCDate();
+    var month = date.getUTCMonth() + 1;
+    var parts = [(day < 10 ? "0" : "") + day, (month < 10 ? "0" : "") + month, String(date.getUTCFullYear())];
+    return parts.join(lang === "de" ? "." : "/");
+  }
+
+  /* The small line of a hit row: size, duration and date, each only when the source gave it. */
+  function searchMeta(hit, lang) {
+    var parts = [];
+    var size = typeof hit.size_bytes === "number" ? formatBytes(hit.size_bytes, lang) : null;
+    var duration = searchDuration(hit.duration_s);
+    var date = searchDate(hit.published, lang);
+    if (size) parts.push(size);
+    if (duration) parts.push(duration);
+    if (date) parts.push(date);
+    return parts.join(" \u00b7 ");
+  }
+
+  /* The counter in a source's header (#104): "50 von 1.234" when the source says how many hits
+     the query has, "50 \u00b7 weitere verf\u00fcgbar" when only "more" is known, else just "50". */
+  function searchCounter(loaded, total, more, lang, t) {
+    var n = searchCount(loaded, lang);
+    if (typeof total === "number" && isFinite(total) && total >= 0) {
+      return t("search.group_counter", { n: n, total: searchCount(Math.max(total, loaded), lang) });
+    }
+    return more ? t("search.group_counter_more", { n: n }) : n;
+  }
+
+  /* The line next to "Search options" while the panel is closed: how many sources are ticked. */
+  function searchOptionsSummary(count, t) {
+    if (!count) return t("search.options_summary_none");
+    return t(count === 1 ? "search.options_summary_one" : "search.options_summary", { n: count });
+  }
+
   /* A selection key for a hit: a source and item id are unique in one result list. */
   function searchSelectionKey(hit) {
     return String(hit && hit.source != null ? hit.source : "") + "\u0000" +
@@ -796,6 +842,11 @@
     searchMetadata: searchMetadata,
     searchPayload: searchPayload,
     searchDuration: searchDuration,
+    searchCount: searchCount,
+    searchDate: searchDate,
+    searchMeta: searchMeta,
+    searchCounter: searchCounter,
+    searchOptionsSummary: searchOptionsSummary,
     searchSelectionKey: searchSelectionKey,
     searchCommonTargets: searchCommonTargets,
     searchSharedFields: searchSharedFields,

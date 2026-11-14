@@ -411,3 +411,12 @@ def test_a_short_list_is_the_end_and_a_page_past_the_cap_asks_nobody():
 
 def test_the_spec_caps_the_source_at_one_hundred_hits():
     assert SPEC.max_hits == 100
+
+
+# --- the total of the whole query (#104) -------------------------------------------------------
+
+
+def test_yt_dlp_does_not_count_the_hits_so_there_is_no_total():
+    entries = [{"id": f"video{number:06d}", "title": f"Video {number}"} for number in range(50)]
+    found, _extract = adapter(entries)
+    assert found.search("bunny", 50, deadline()).total is None

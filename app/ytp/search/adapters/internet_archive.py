@@ -306,6 +306,15 @@ def _result(doc: object) -> SearchResult | None:
     )
 
 
+def _total(payload: object) -> int | None:
+    """`response.numFound`, the number of hits of the whole query, when the answer gives it."""
+    response = payload.get("response") if isinstance(payload, dict) else None
+    found = response.get("numFound") if isinstance(response, dict) else None
+    if isinstance(found, int) and not isinstance(found, bool) and found >= 0:
+        return found
+    return None
+
+
 def _more(payload: object, start: int, rows: int) -> bool:
     """Is there a page after this one? `response.numFound` counts every hit of the query; without
     it a full page of docs means "maybe"."""
@@ -481,6 +490,7 @@ class InternetArchiveAdapter:
         )
         results = SearchList(parse_search(payload, rows))
         results.more = _more(payload, start, rows)
+        results.total = _total(payload)
         return results
 
     def resolve(self, item_id: str, deadline: float) -> DownloadPlan:

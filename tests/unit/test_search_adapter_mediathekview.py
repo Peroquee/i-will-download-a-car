@@ -584,3 +584,33 @@ def test_a_page_past_the_end_is_empty_with_no_more():
     ).search("Bundestag", 50, deadline(), offset=150)
     assert results == []
     assert results.more is False
+
+
+# --- the total of the whole query (#104) -------------------------------------------------------
+
+
+def test_the_total_is_the_api_totalresults():
+    first = adapter(FakeFetcher(fixture("search_page2.json"))).search(
+        "Bundestag", 5, deadline(), offset=5
+    )
+    assert first.total == 1919
+    last = adapter(FakeFetcher(fixture("search_last_page.json"))).search(
+        "Geheimdienstreform", 50, deadline()
+    )
+    assert last.total == 3
+
+
+@pytest.mark.parametrize("value", ["missing", None, -4, True, "many", [1919]])
+def test_a_missing_or_unusable_totalresults_is_no_total(value):
+    answer = fixture("search_page2.json")
+    if value == "missing":
+        del answer["result"]["queryInfo"]["totalResults"]
+    else:
+        answer["result"]["queryInfo"]["totalResults"] = value
+    results = adapter(FakeFetcher(answer)).search("Bundestag", 5, deadline(), offset=5)
+    assert results.total is None
+
+
+def test_asking_for_no_hits_has_no_total():
+    none = adapter(FakeFetcher(fixture("search_page2.json"))).search("Bundestag", 0, deadline())
+    assert none.total is None

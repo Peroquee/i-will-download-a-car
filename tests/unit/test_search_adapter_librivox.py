@@ -487,3 +487,13 @@ def test_past_the_end_the_api_says_not_found_and_that_is_an_empty_last_page():
     fetcher = FixtureFetcher(error=FetchError("not_found", "not found (HTTP 404)"))
     results = adapter_for(fetcher).search("^the", 50, deadline(), offset=500)
     assert (results, results.more) == ([], False)
+
+
+# --- the total of the whole query (#104) -------------------------------------------------------
+
+
+def test_the_api_has_no_total_so_there_is_none():
+    results = adapter_for(FixtureFetcher(FIXTURES / "search_page2.json")).search(
+        "^the", 5, deadline(), offset=5
+    )
+    assert results.total is None

@@ -512,6 +512,7 @@ class MediathekViewAdapter:
         # tells whether another page exists (a page of unusable entries is not the last one).
         total = _total(payload)
         found.more = start + len(raw_hits) < total if total is not None else len(raw_hits) >= wanted
+        found.total = total
         return found
 
     def resolve(self, item_id: str, deadline: float) -> DownloadPlan:

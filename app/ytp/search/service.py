@@ -122,6 +122,14 @@ class TokenBucket:
             self._sleep(wait)
 
 
+def _clean_total(value: object) -> int | None:
+    """What an adapter reported as the number of hits of the whole query: a whole number of at
+    least zero, else None (a bad value from a source is not shown)."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return None
+    return value
+
+
 class ResultCache:
     """The last `entries` answers for `seconds`, least recently used first out."""
 
@@ -149,12 +157,16 @@ class ResultCache:
                 del self._items[key]
                 return None
             self._items.move_to_end(key)
-            return SearchList(results, more=results.more)
+            return SearchList(results, more=results.more, total=results.total)
 
     def put(self, key: str, results: list[SearchResult]) -> None:
         with self._lock:
             more = getattr(results, "more", None)
-            self._items[key] = (self._clock() + self._seconds, SearchList(results, more=more))
+            total = getattr(results, "total", None)
+            self._items[key] = (
+                self._clock() + self._seconds,
+                SearchList(results, more=more, total=total),
+            )
             self._items.move_to_end(key)
             while len(self._items) > self._entries:
                 self._items.popitem(last=False)
@@ -171,6 +183,9 @@ class SearchOutcome:
     # For each source that answered: does a next page exist, and did the cap stop it (#102).
     more: dict[str, bool] = field(default_factory=dict)
     capped: dict[str, bool] = field(default_factory=dict)
+    # How many hits the whole query has, for each source that answered; None when it does not say.
+    # (#104)
+    total: dict[str, int | None] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -179,6 +194,7 @@ class SearchOutcome:
             "sources": self.sources,
             "more": self.more,
             "capped": self.capped,
+            "total": self.total,
         }
 
 
@@ -332,7 +348,7 @@ class SearchService:
         more = getattr(results, "more", None)
         if more is None:  # the adapter cannot tell: a full page may be followed by another
             more = len(results) >= limit
-        tidy = SearchList(more=more)
+        tidy = SearchList(more=more, total=_clean_total(getattr(results, "total", None)))
         for result in results[:limit]:
             if result.source != name:
                 raise SourceError(f"{spec.label} answered with a result of another source")
@@ -415,6 +431,7 @@ class SearchService:
                 reached = offset + limit >= cap
                 outcome.more[name] = more and not reached
                 outcome.capped[name] = more and reached
+                outcome.total[name] = answer.total
         # Never the query itself: its length and a short hash are enough to see repeats.
         logger.info(
             "search",
