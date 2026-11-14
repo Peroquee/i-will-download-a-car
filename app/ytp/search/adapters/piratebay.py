@@ -113,7 +113,11 @@ CATEGORY_TARGETS: dict[str, str] = {
     "212": "series",  # UHD TV
 }
 
-YEAR_RE = re.compile(r"(?<![0-9])((?:19|20)[0-9]{2})(?![0-9])")
+# Four digits that may be a release year. A resolution token is not one: `1920x1080`,
+# `2048x1080`, `1280x1920` (an `x` next to more digits) and `2000p`/`1920i` (a scan-mode suffix).
+YEAR_RE = re.compile(
+    r"(?<![0-9])(?<![0-9][xX])((?:19|20)[0-9]{2})(?![0-9]|[xX][0-9]|[pPiI](?![A-Za-z]))"
+)
 EPISODE_RE = re.compile(r"\bS([0-9]{1,2})(?:E([0-9]{1,3}))?\b", re.IGNORECASE)
 SEPARATORS = re.compile(r"[._]+")
 
@@ -205,22 +209,38 @@ def _info_hash(value: object) -> str:
     return text.lower()
 
 
-def _year(name: str) -> int | None:
+def _year_match(name: str) -> re.Match[str] | None:
+    """The release year in a torrent name, as the ONE match both the year and the title use.
+
+    Only a year the metadata form accepts (MIN_YEAR..next year) counts. A year after the first
+    character wins, because a name that starts with digits is usually a title ("2012 2009
+    1080p", "1917 2019"); a name that holds nothing but a leading year uses that one.
+    """
     latest = datetime.now(UTC).year + 1
-    for match in YEAR_RE.finditer(name):
-        year = int(match.group(1))
-        if MIN_YEAR <= year <= latest:
-            return year
-    return None
+    leading = None
+    for match in YEAR_RE.finditer(SEPARATORS.sub(" ", name)):
+        if not MIN_YEAR <= int(match.group(1)) <= latest:
+            continue
+        if match.start() > 0:
+            return match
+        leading = match
+    return leading
+
+
+def _year(name: str) -> int | None:
+    match = _year_match(name)
+    return int(match.group(1)) if match is not None else None
 
 
 def _clean_title(name: str) -> str:
-    """'Some.Film.2008.1080p.x264' -> 'Some Film': separators to spaces, cut at year/episode."""
+    """'Some.Film.2008.1080p.x264' -> 'Some Film': separators to spaces, cut at year/episode.
+
+    The title is cut only at the year `_year()` returns, never at another four-digit token.
+    """
     text = SEPARATORS.sub(" ", name)
     cut = len(text)
-    for pattern in (YEAR_RE, EPISODE_RE):
-        match = pattern.search(text)
-        if match and 0 < match.start() < cut:
+    for match in (_year_match(name), EPISODE_RE.search(text)):
+        if match is not None and 0 < match.start() < cut:
             cut = match.start()
     return " ".join(text[:cut].replace("(", " ").replace("[", " ").split()) or name
 

@@ -131,6 +131,40 @@ def test_categories_and_names_suggest_the_library():
     assert hits["10006"].suggested_target == "movies"  # unknown category: the default
 
 
+@pytest.mark.parametrize(
+    ("name", "title", "year"),
+    [
+        ("Some.Film.2008.1080p.x264", "Some Film", 2008),
+        ("Some Film (2008) [1080p]", "Some Film", 2008),
+        # A resolution is not a year, and the title is not cut at it.
+        ("Some.Film.1920x1080.WEB-DL", "Some Film 1920x1080 WEB-DL", None),
+        ("Some.Film.2048x1080.WEB-DL", "Some Film 2048x1080 WEB-DL", None),
+        ("Some.Film.1280x1920.WEB-DL", "Some Film 1280x1920 WEB-DL", None),
+        ("Some.Film.2000p.WEB-DL", "Some Film 2000p WEB-DL", None),
+        ("Some.Film.1920i.WEB-DL", "Some Film 1920i WEB-DL", None),
+        # The real year is still found next to a resolution, before or after it.
+        ("Some.Film.2010.1920x1080.WEB-DL", "Some Film", 2010),
+        ("Some.Film.1920x1080.2010.WEB-DL", "Some Film 1920x1080", 2010),
+        ("Some.Film.2008.x264", "Some Film", 2008),
+        ("Some.Film.2008.Xvid", "Some Film", 2008),
+        # A four-digit token the form would refuse as a year never cuts the title.
+        ("Some.Film.2099.WEB-DL", "Some Film 2099 WEB-DL", None),
+        # A title that starts with digits keeps them; the year is the one after it.
+        ("2012.2009.1080p", "2012", 2009),
+        ("1917.2019.1080p", "1917", 2019),
+        ("2012", "2012", 2012),
+        ("Some.Film.WEB-DL", "Some Film WEB-DL", None),
+    ],
+)
+def test_the_year_and_the_title_cut_agree_and_skip_resolution_tokens(name, title, year):
+    assert tpb._year(name) == year
+    assert tpb._clean_title(name) == title
+    target, metadata = tpb._suggestion(name, "201", "fallback")
+    assert target == "movies"
+    assert metadata.get("year") == year
+    assert metadata["title"] == title
+
+
 def test_the_no_results_placeholder_is_an_empty_list_not_a_hit():
     hits = adapter_for(FixtureFetcher("empty.json")).search("nothing", 25, deadline())
     assert hits == []
