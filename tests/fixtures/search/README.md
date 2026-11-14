@@ -15,3 +15,8 @@ adapter sends (`offset`/`size`, `page`/`rows`, `offset`/`limit`, `gsroffset`/`gs
 page size where the real answer would be large (LibriVox and Wikimedia: 5). They test the offset in
 the request and the adapter's `more` answer. LibriVox's title search only finds a full title or a
 `^prefix`, so its page two is the query `^the`.
+
+`piratebay/search.json` is the recorded answer for "big buck bunny" (2026-11-14): 22 hits, all for
+Blender's freely licensed open movie, so no copyrighted title is committed. `resolve_5316077.json`
+is the `t.php` answer for the first hit and `empty.json` is the "No results returned" placeholder;
+`hostile.json` is hand-written.

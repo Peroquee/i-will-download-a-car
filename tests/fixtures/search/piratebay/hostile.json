@@ -1,0 +1,57 @@
+[
+ {
+  "id": "20001",
+  "name": "<script>alert(1)</script> Hostile 2001",
+  "info_hash": "5555555555555555555555555555555555555555",
+  "leechers": "3",
+  "seeders": "120",
+  "num_files": "1",
+  "size": "1000",
+  "username": "uploader",
+  "added": "1700000000",
+  "status": "member",
+  "category": "201",
+  "imdb": ""
+ },
+ {
+  "id": "20002",
+  "name": "bad hash",
+  "info_hash": "zz' OR 1=1",
+  "size": "1",
+  "category": "201"
+ },
+ {
+  "id": "../../etc/passwd",
+  "name": "traversal",
+  "info_hash": "6666666666666666666666666666666666666666"
+ },
+ {
+  "id": 20003,
+  "name": [
+   "not",
+   "text"
+  ],
+  "info_hash": "7777777777777777777777777777777777777777"
+ },
+ {
+  "id": "20004",
+  "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "info_hash": "8888888888888888888888888888888888888888"
+ },
+ {
+  "id": "20005",
+  "name": "line\nbreak",
+  "info_hash": "9999999999999999999999999999999999999999"
+ },
+ {
+  "id": "20006",
+  "name": "magnet smuggle&tr=http://evil.example/",
+  "info_hash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "size": "-5",
+  "added": "NaN",
+  "category": "999"
+ },
+ "not an object",
+ null,
+ 42
+]

@@ -225,8 +225,8 @@ def test_search_sources_in_env_names_exactly_the_sources_that_are_on(
 
 
 def test_an_unknown_name_in_search_sources_stops_the_app_at_start(tmp_path):
-    with pytest.raises(ConfigError, match="SEARCH_SOURCES names 'piratebay'"):
-        settings(tmp_path, SEARCH_SOURCES="piratebay")
+    with pytest.raises(ConfigError, match="SEARCH_SOURCES names 'no_such_source'"):
+        settings(tmp_path, SEARCH_SOURCES="no_such_source")
     with pytest.raises(ConfigError, match="SEARCH_DIRECT_MAX_GB"):
         settings(tmp_path, SEARCH_DIRECT_MAX_GB="0")
     assert settings(tmp_path).search_direct_max_gb == 90
