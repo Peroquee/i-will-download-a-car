@@ -80,13 +80,25 @@ def watch(page, label: str, problems: list[str]) -> None:
     )
 
 
+# What runs past the right edge of the screen. An element inside a scroll container (the phone's
+# top navigation is `overflow-x: auto`) or a clipping one that itself fits on the screen is not
+# listed: it cannot make the page scroll sideways, the user reaches it by scrolling that container.
+# `scrollWidth` is the real answer to "does the page scroll sideways"; the list names culprits.
 OVERFLOW_PROBE = """
 () => {
   const width = window.innerWidth;
   const wide = [];
+  const clipped = (el) => {
+    for (let up = el.parentElement; up && up !== document.documentElement; up = up.parentElement) {
+      const x = getComputedStyle(up).overflowX;
+      const fits = up.getBoundingClientRect().right <= width + 1;
+      if (['auto', 'scroll', 'hidden', 'clip'].includes(x) && fits) return true;
+    }
+    return false;
+  };
   for (const el of document.querySelectorAll('body *')) {
     const box = el.getBoundingClientRect();
-    if (box.width > 0 && box.right > width + 1) {
+    if (box.width > 0 && box.right > width + 1 && !clipped(el)) {
       const cls = typeof el.className === 'string' ? el.className.replace(/ /g, '.') : '';
       const name = el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (cls ? '.' + cls : '');
       wide.push(name + ' right=' + Math.round(box.right) + ' width=' + Math.round(box.width));
@@ -868,7 +880,14 @@ def the_options_panel_works_with_the_keyboard_and_lays_the_sources_out_in_a_row(
     )
     closed = page.evaluate(arrow)
     toggle.click()
-    assert page.evaluate(arrow) != closed, "the arrow turns when the panel is open"
+    # The arrow turns with a short transition (unless the person asked for less motion): wait for
+    # the end value instead of reading the first frame, which still is the old one.
+    page.wait_for_function(
+        "(old) => getComputedStyle(document.querySelector('.search-options-arrow'), '::before')"
+        ".transform !== old",
+        arg=closed,
+        timeout=5000,
+    )
 
 
 @check
