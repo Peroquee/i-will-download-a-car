@@ -125,7 +125,7 @@ def test_the_search_url_is_the_documented_api_call():
     assert wc.search_url("Big Buck Bunny") == (
         "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6"
         "&gsrsearch=Big+Buck+Bunny+filetype%3Avideo%7Caudio&gsrlimit=50&gsroffset=0"
-        "&prop=imageinfo&iiprop=url%7Csize%7Cmime%7Cextmetadata&format=json"
+        "&gsrinfo=totalhits&prop=imageinfo&iiprop=url%7Csize%7Cmime%7Cextmetadata&format=json"
     )
 
 
@@ -579,3 +579,38 @@ def test_a_continue_block_of_another_kind_is_no_next_page():
         "Big Buck Bunny", 5, deadline(), offset=5
     )
     assert results.more is False
+
+
+# --- the total of the whole query (#104) -------------------------------------------------------
+
+
+def test_the_search_asks_for_the_total_in_the_same_request():
+    fetcher = FixtureFetcher(FIXTURES / "search_total.json")
+    adapter_for(fetcher).search("Big Buck Bunny", 5, deadline())
+    assert len(fetcher.calls) == 1, "the count must not cost a request of its own"
+    assert parse_qs(urlsplit(fetcher.calls[0][0]).query)["gsrinfo"] == ["totalhits"]
+
+
+def test_the_recorded_answer_gives_the_total_hits():
+    results = adapter_for(FixtureFetcher(FIXTURES / "search_total.json")).search(
+        "Big Buck Bunny", 5, deadline()
+    )
+    assert len(results) == 5
+    assert results.total == 96
+    assert results.more is True
+
+
+def test_an_answer_without_searchinfo_has_no_total():
+    results = adapter_for(FixtureFetcher(SEARCH_FIXTURE)).search("Big Buck Bunny", 10, deadline())
+    assert len(results) > 0
+    assert results.total is None
+
+
+@pytest.mark.parametrize("value", [-1, True, "96", 9.5, None, [96]])
+def test_an_unusable_totalhits_is_no_total(value):
+    answer = fixture("search_total.json")
+    answer["query"]["searchinfo"]["totalhits"] = value
+    results = adapter_for(FixtureFetcher(body=json.dumps(answer).encode())).search(
+        "Big Buck Bunny", 5, deadline()
+    )
+    assert results.total is None

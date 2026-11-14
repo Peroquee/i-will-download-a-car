@@ -8,7 +8,9 @@ POST /api/search                  any account: {"query", "sources"?: [names],
                                   {"results": [...], "warnings": [{"source", "message"}],
                                    "sources": [the ones asked],
                                    "more": {name: a next page exists},
-                                   "capped": {name: it exists but the 500 cap stops it}}
+                                   "capped": {name: it exists but the 500 cap stops it},
+                                   "total": {name: hits of the whole query, or null when
+                                             the source does not say}}
                                   422 bad query, unknown source or bad page, 429 a search of
                                   this account is still running, 503 no source is switched on
 PATCH /api/settings/search        admins only: {"source", "enabled"} -> the sources list above

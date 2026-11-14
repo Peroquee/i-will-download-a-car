@@ -213,6 +213,7 @@ def search_url(query: str, limit: int = SEARCH_LIMIT, offset: int = 0) -> str:
         ("gsrsearch", f"{query} filetype:video|audio"),
         ("gsrlimit", str(max(1, min(int(limit), SEARCH_LIMIT)))),
         ("gsroffset", str(max(0, int(offset)))),
+        ("gsrinfo", "totalhits"),  # `query.searchinfo.totalhits`, in the same request (#104)
         ("prop", "imageinfo"),
         ("iiprop", "url|size|mime|extmetadata"),
         ("format", "json"),
@@ -486,6 +487,16 @@ def _hit(page: object, key: object = None) -> _Hit | None:
     )
 
 
+def _total_hits(payload: object) -> int | None:
+    """`query.searchinfo.totalhits`, the number of hits of the whole query, when it is given."""
+    query = payload.get("query") if isinstance(payload, Mapping) else None
+    info = query.get("searchinfo") if isinstance(query, Mapping) else None
+    found = info.get("totalhits") if isinstance(info, Mapping) else None
+    if isinstance(found, int) and not isinstance(found, bool) and found >= 0:
+        return found
+    return None
+
+
 def parse_hits(payload: object, limit: int) -> list[_Hit]:
     """The usable pages of a search answer, in the API's search order, at most `limit`."""
     if limit <= 0 or not isinstance(payload, Mapping):
@@ -608,6 +619,7 @@ class WikimediaCommonsAdapter:
         # MediaWiki says there is a next page with a `continue` block (`gsroffset`).
         more = payload.get("continue") if isinstance(payload, Mapping) else None
         results.more = isinstance(more, Mapping) and "gsroffset" in more
+        results.total = _total_hits(payload)
         return results
 
     def resolve(self, item_id: str, deadline: float) -> DownloadPlan:

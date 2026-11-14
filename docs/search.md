@@ -33,26 +33,36 @@ direct-download worker through the VPN proxy. The result lands in the normal Jel
 The page is the fourth view of the app (`GET /search`, the *Suche*/*Search* item in the
 navigation) and needs the same login as everything else.
 
-1. Tick the sources to ask. Every source that is on by default is pre-ticked; YouTube and
-   The Pirate Bay are off until an admin enables them. A source an admin switched off stays
-   visible but disabled, with "Von der Verwaltung ausgeschaltet" next to it.
+1. Tick the sources to ask. They sit in the collapsible *Suchoptionen* panel (closed at first; a
+   button with `aria-expanded`, the arrow turns when it is open, and while it is closed it says
+   how many sources are on, e.g. "3 Quellen"). On a computer the sources are a wrapping row.
+   Every source that is on by default is pre-ticked; YouTube and The Pirate Bay are off until an
+   admin enables them. A source an admin switched off stays visible but disabled, with "Von der
+   Verwaltung ausgeschaltet" next to it.
 2. Enter a query of 2 to 120 printable characters and submit. The page asks all ticked sources
    at once and shows their hits in one list; a source that is slow, down or refuses us becomes a
    warning in its own group, and the other sources' hits are still shown.
-3. The hits are grouped by source: one heading per source with its hit count, its warning (if it
-   failed), and the hits below it in the source's order (a source that dates its hits, like
-   MediathekView, is shown oldest first, so a season stands in episode order). Each hit shows its
-   title, size (or duration) and, when the source has a page on one of its allowed hosts, a link
-   to it that opens in a new tab. The page shows no licence: the app is private and every user
-   knows the downloads are private copies (#102).
-   **More hits (#102):** a source's first page has 50 hits. Its group has *Weitere Treffer laden*
+3. The hits are grouped by source; every source is a card: a header with the source's name, a
+   counter ("50 von 1.234" when the source says how many hits the query has, "50 · weitere
+   verfügbar" when only more is known, else just "50", plus a thin progress bar when the total is
+   known) and *Alle dieser Quelle auswählen*, then its warning (if it failed), the hits in the
+   source's order (a source that dates its hits, like MediathekView, is shown oldest first, so a
+   season stands in episode order), and last the *Weitere Treffer laden* / *Alle laden* buttons.
+   A hit is one line (#104): checkbox, the title (cut with an ellipsis, the whole title as a
+   tooltip), size, duration and date in small type, a link when the source has a page on one of
+   its allowed hosts (opens in a new tab), and *Herunterladen*. On a computer the row is at most
+   about 30 % taller than its checkbox; on a phone or any touch screen the checkbox and the button
+   are real 44 px targets and the small line goes under the title. The page shows no licence: the
+   app is private and every user knows the downloads are private copies (#102).
+   **More hits (#102):** a source's first page has 50 hits. Its card ends with *Weitere Treffer laden*
    (the next 50), *Alle laden* (page after page, with progress and a *Abbrechen* button; the server
-   paces the pages by the source's rate limit) and *Alle dieser Quelle auswählen*. At most 500 hits
+   paces the pages by the source's rate limit). At most 500 hits
    per source and search are loaded (YouTube and The Pirate Bay: 100; the first because that is
    all `ytsearchN` gives, the second because apibay has no paging); at the cap the group says so
    and asks to narrow the search. *Alle auswählen* takes every hit loaded so far.
-4. Choose the target that fits the result (movies, series, audiobooks or music for a torrent; also
-   video for a direct file; video or music for YouTube), click *Herunterladen* and check the
+4. Click *Herunterladen*: the target list and the metadata fields open under the row (they are not on
+   the page before). Choose the target that fits the result (movies, series, audiobooks or music for
+   a torrent; also video for a direct file; video or music for YouTube) and check the
    prefilled metadata fields (title/year, author/title, artist/album, season/episode or channel).
    Confirming queues a job and shows its number; if the same result is already queued, the page
    shows that job instead of queueing a second one.
@@ -171,8 +181,12 @@ code) as it is.
    `page` maps a source to the page it should answer (`{"mediathekview": 2}`; whole numbers 1 to
    10, 50 hits each, only for a source that is asked); a source without an entry answers page 1.
    The answer lists the hits, the warnings, the sources asked and, for each source that answered,
-   `more` (a next page exists) and `capped` (it exists, but the 500 cap, or the source's lower
-   `SourceSpec.max_hits`, stops it). A bad `page` is a `422`.
+   `more` (a next page exists), `capped` (it exists, but the 500 cap, or the source's lower
+   `SourceSpec.max_hits`, stops it) and `total` (#104: how many hits the whole query has, when the
+   source's own answer says so, else `null`: Internet Archive `response.numFound`, MediathekView
+   `queryInfo.totalResults`, Wikimedia Commons `searchinfo.totalhits` (asked for with `gsrinfo`
+   in the same request); the other sources do not say). No request is ever made just to count.
+   A bad `page` is a `422`.
 2. The service asks every switched-on source in its own thread, each with a 15-second deadline
    (`ytp.search.service`). A source that is slow, down or refusing us becomes a warning; the hits
    of the others are shown anyway. Each source's adapter answers one page with its API's own
@@ -267,6 +281,7 @@ Every merge request that adds or changes a source answers each point, in the des
 - [ ] Fixtures are recorded with a script under `scripts/dev/`; no test uses the network.
 - [ ] No credentials, no bypassing of access controls (no login, no cookie tricks, no paywall).
 - [ ] The adapter pages through the source's own API (`offset` of a whole page) and says in
-      `SearchList.more` whether a next page exists; the licence the source states is returned in
+      `SearchList.more` whether a next page exists (and `SearchList.total` how many hits the query
+      has, only when the answer says so: no extra request to count); the licence the source states is returned in
       `licence` (the page does not show it).
 - [ ] There is a test with a hostile fixture (markup in a title, a download on a wrong host).

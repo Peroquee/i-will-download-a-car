@@ -16,7 +16,12 @@
    Since #102 the hits are grouped by source (one heading, its warning, its buttons) and each
    source can load more: 50 hits per page through `POST /api/search` with `page`, "load all" fetches
    page after page (the server paces them by the source's rate limit) up to the cap the server
-   reports, and the user can stop it. The licence is not shown: the app is private. */
+   reports, and the user can stop it. The licence is not shown: the app is private.
+
+   Since #104 the page is compact: the sources sit in a collapsible "Search options" panel, a hit
+   is one line (checkbox, title, small meta, Download), the target and the metadata fields appear
+   under the row only after "Download", and each source is a card with a counter ("50 of 1,234")
+   and its "load more" buttons at the end of the card. */
 (function (root) {
   "use strict";
 
@@ -29,6 +34,7 @@
     var sources = null;        // the last /api/search/sources answer
     var sourcesFailed = false;
     var renderedSources = false;
+    var optionsOpen = false;   // the "Search options" panel (closed by default)
     var groups = null;         // null = no search yet; else one entry per source with hits or a warning
     var lastQuery = "";        // the query the groups came from (the input may have been edited since)
     var groupRuntime = {};     // source name -> the DOM nodes of its group
@@ -116,6 +122,20 @@
       return names;
     }
 
+    /* The panel's button: open/closed, and while it is closed how many sources are ticked. */
+    function renderOptions() {
+      var toggle = $("search-options-toggle");
+      toggle.setAttribute("aria-expanded", optionsOpen ? "true" : "false");
+      $("search-options-panel").hidden = !optionsOpen;
+      $("search-options").className = "search-options" + (optionsOpen ? " open" : "");
+      $("search-options-summary").textContent = L.searchOptionsSummary(checkedNames().length, t);
+    }
+
+    function setOptionsOpen(open) {
+      optionsOpen = open;
+      renderOptions();
+    }
+
     /* The checkboxes from GET /api/search/sources. A source an admin switched off stays
        visible, disabled, with the reason next to it. */
     function renderSources() {
@@ -126,12 +146,14 @@
       if (sourcesFailed) {
         error.textContent = t("search.load_sources_failed");
         renderedSources = false;
+        renderOptions();
         return;
       }
       error.textContent = "";
       if (!sources || sources.length === 0) {
         error.textContent = t("search.no_sources");
         renderedSources = true;
+        renderOptions();
         return;
       }
       (sources || []).forEach(function (source) {
@@ -145,6 +167,7 @@
           && (previous === null || previous.indexOf(source.name) >= 0);
         input.disabled = !source.enabled;
         if (!source.enabled) input.title = t("search.source_off");
+        input.addEventListener("change", renderOptions);
         label.appendChild(input);
         label.appendChild(el("span", "search-source-label", source.label || source.name));
         if (!source.enabled) {
@@ -153,6 +176,7 @@
         box.appendChild(label);
       });
       renderedSources = true;
+      renderOptions();
     }
 
     function loadSources() {
@@ -344,13 +368,6 @@
       return source && Array.isArray(source.allowed_hosts) ? source.allowed_hosts : [];
     }
 
-    function sizeText(hit) {
-      if (typeof hit.size_bytes === "number" && isFinite(hit.size_bytes) && hit.size_bytes >= 0) {
-        return L.formatBytes(hit.size_bytes, ctx.lang());
-      }
-      return L.searchDuration(hit.duration_s);
-    }
-
     function metadataValues(hit, target) {
       var values = {};
       var suggested = hit.suggested_metadata && typeof hit.suggested_metadata === "object"
@@ -390,12 +407,41 @@
 
     /* The prefilled fields of one target. `options` adds initial values, a confirm label and
        a cancel callback for the selection's per-hit prompt (#100), `onInput(inputs)` for a
-       live copy of what is typed, and `focus: false` to leave the focus where it is. */
+       live copy of what is typed, `focus: false` to leave the focus where it is, and, for a
+       hit's own Download (#104), `targets` + `target` + `onTarget(value)`: the target list is the
+       first thing in the editor, so it is only on the page after "Download" was clicked
+       (`focusTarget` puts the focus back on it after the fields were rebuilt for a new target). */
     function buildEditor(editor, hit, target, hitId, trigger, onConfirm, options) {
       options = options || {};
       editor.textContent = "";
+      editor.setAttribute("data-mode", options.targets ? "hit" : "bulk");
       var values = options.values || metadataValues(hit, target);
       var inputs = [];
+      var targetSelect = null;
+      if (options.targets) {
+        var targetRow = el("div", "search-editor-target");
+        var targetId = "search-target-" + hitId;
+        var targetLabel = el("label", "field", t("search.target"));
+        targetLabel.setAttribute("for", targetId);
+        targetSelect = el("select", "search-target");
+        targetSelect.id = targetId;
+        options.targets.forEach(function (value) {
+          var option = el("option", null, t(targetOptionKey(value)));
+          option.value = value;
+          targetSelect.appendChild(option);
+        });
+        targetSelect.value = target;
+        targetSelect.addEventListener("change", function () { options.onTarget(targetSelect.value); });
+        targetSelect.addEventListener("keydown", function (event) {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            cancelEditor();
+          }
+        });
+        targetRow.appendChild(targetLabel);
+        targetRow.appendChild(targetSelect);
+        editor.appendChild(targetRow);
+      }
       L.searchFields(hit, target).forEach(function (field) {
         var key = field[0];
         var id = "search-field-" + hitId + "-" + key;
@@ -442,12 +488,15 @@
       actions.appendChild(confirm);
       editor.appendChild(actions);
       editor.hidden = false;
-      if (options.focus !== false && inputs.length && typeof inputs[0].input.focus === "function") {
+      if (options.focusTarget && targetSelect && typeof targetSelect.focus === "function") {
+        targetSelect.focus();
+      } else if (options.focus !== false && inputs.length
+        && typeof inputs[0].input.focus === "function") {
         inputs[0].input.focus();
       }
     }
 
-    function downloadHit(hit, target, editor, resultNode, inputs, button) {
+    function downloadHit(hit, target, editor, resultNode, inputs, button, onQueued) {
       var values = valuesFromInputs(inputs);
       var missing = L.searchRequired(hit, target).filter(function (key) {
         return !nonEmpty(values[key]);
@@ -482,6 +531,7 @@
           }
           resultNode.className = "result search-hit-result ok";
           if (typeof ctx.refreshJobs === "function") ctx.refreshJobs();
+          if (typeof onQueued === "function") onQueued();
           return;
         }
         resultNode.textContent = errorText(reply, "search.download_failed");
@@ -493,13 +543,16 @@
       });
     }
 
+    /* One hit is one line: checkbox, title (cut with an ellipsis), the small meta, the link to
+       the source and "Download". The target list and the metadata fields are not on the page
+       until "Download" is clicked; then they open under the row (#104). */
     function buildHit(hit) {
       serial += 1;
       var hitId = serial;
       var key = hitKey(hit);
       var item = el("li", "search-hit");
+      var row = el("div", "search-hit-row");
 
-      var head = el("div", "search-hit-head");
       var selectLabel = el("label", "search-hit-select");
       var checkbox = el("input");
       checkbox.type = "checkbox";
@@ -512,13 +565,18 @@
         onSelectionChange();
       });
       selectLabel.appendChild(checkbox);
-      head.appendChild(selectLabel);
-      head.appendChild(el("h3", "search-hit-title", hit.title));
-      item.appendChild(head);
+      row.appendChild(selectLabel);
 
       /* The source is the group's heading; the licence is not shown (#102). */
-      var extra = sizeText(hit);
-      if (extra) item.appendChild(el("p", "search-hit-meta", extra));
+      var main = el("div", "search-hit-main");
+      var title = el("h3", "search-hit-title", hit.title);
+      title.id = "search-hit-title-" + hitId;
+      title.title = hit.title;   // the whole title, for the one that was cut
+      main.appendChild(title);
+      /* The small line: size, duration and date, then the link to the source. */
+      var sub = el("div", "search-hit-sub");
+      var extra = L.searchMeta(hit, ctx.lang());
+      if (extra) sub.appendChild(el("p", "search-hit-meta", extra));
 
       /* Only a page address on the source's own, allowed hosts becomes a link. */
       var href = L.searchLink(hit.page_url, allowedHosts(hit.source));
@@ -527,46 +585,73 @@
         link.href = href;
         link.target = "_blank";
         link.rel = "noopener noreferrer";
-        item.appendChild(link);
+        sub.appendChild(link);
       }
+      if (sub.firstChild) main.appendChild(sub);
+      row.appendChild(main);
 
-      var controls = el("div", "search-hit-controls");
-      var targetId = "search-target-" + hitId;
-      var targetLabel = el("label", "field", t("search.target"));
-      targetLabel.setAttribute("for", targetId);
-      var select = el("select");
-      select.id = targetId;
-      select.className = "search-target";
       var targets = L.searchTargets(hit.kind);
-      targets.forEach(function (target) {
-        var option = el("option", null, t(targetOptionKey(target)));
-        option.value = target;
-        select.appendChild(option);
-      });
-      var suggested = targets.indexOf(hit.suggested_target) >= 0
-        ? hit.suggested_target : targets[0];
-      select.value = suggested;
+      var chosen = targets.indexOf(hit.suggested_target) >= 0 ? hit.suggested_target : targets[0];
       var button = el("button", "primary search-download", t("search.download"));
       button.type = "button";
+      button.id = "search-download-" + hitId;
+      button.setAttribute("aria-describedby", title.id);
+      button.setAttribute("aria-expanded", "false");
+      /* The button's wrapper carries the larger hit area (CSS, ::before); a click on that area,
+         outside the button itself, is a click on the button. */
+      var hitArea = el("span", "search-download-hit");
+      hitArea.appendChild(button);
+      hitArea.addEventListener("click", function (event) {
+        if (event.target === hitArea) button.click();
+      });
+      row.appendChild(hitArea);
+      item.appendChild(row);
+
       var editor = el("div", "search-hit-editor");
+      editor.id = "search-editor-" + hitId;
       editor.hidden = true;
+      button.setAttribute("aria-controls", editor.id);
       var resultNode = el("p", "result search-hit-result");
       resultNode.setAttribute("role", "status");
       resultNode.setAttribute("aria-live", "polite");
-      button.addEventListener("click", function () {
-        buildEditor(editor, hit, select.value, hitId, button, function (fields, confirm) {
-          downloadHit(hit, select.value, editor, resultNode, fields, confirm);
-        });
-      });
-      select.addEventListener("change", function () {
+
+      function closeEditor() {
         editor.hidden = true;
-        resultNode.textContent = "";
-        resultNode.className = "result search-hit-result";
+        button.setAttribute("aria-expanded", "false");
+      }
+
+      /* Is the editor open for this hit's own download (not for a numbered or prompted batch)? */
+      function ownEditorOpen() {
+        return !editor.hidden && editor.getAttribute("data-mode") === "hit";
+      }
+
+      function openEditor(focusTarget) {
+        buildEditor(editor, hit, chosen, hitId, button, function (fields, confirm) {
+          downloadHit(hit, chosen, editor, resultNode, fields, confirm, function () {
+            closeEditor();
+            if (typeof button.focus === "function") button.focus();
+          });
+        }, {
+          targets: targets,
+          onTarget: function (value) {
+            chosen = value;
+            resultNode.textContent = "";
+            resultNode.className = "result search-hit-result";
+            openEditor(true);
+          },
+          focusTarget: focusTarget === true,
+          onCancel: function () { button.setAttribute("aria-expanded", "false"); },
+        });
+        button.setAttribute("aria-expanded", "true");
+      }
+
+      button.addEventListener("click", function () {
+        if (ownEditorOpen()) {
+          closeEditor();
+          return;
+        }
+        openEditor(false);
       });
-      controls.appendChild(targetLabel);
-      controls.appendChild(select);
-      controls.appendChild(button);
-      item.appendChild(controls);
       item.appendChild(editor);
       item.appendChild(resultNode);
       hitRuntime[key] = {
@@ -620,12 +705,18 @@
       return null;
     }
 
+    /* How many hits the whole query has, only when the source said so (#104). */
+    function knownTotal(value) {
+      return typeof value === "number" && isFinite(value) && value >= 0 ? value : null;
+    }
+
     /* One entry per source that has hits or a warning, in the order the server asked them. */
     function makeGroups(data) {
       var results = Array.isArray(data.results) ? data.results : [];
       var warnings = Array.isArray(data.warnings) ? data.warnings : [];
       var more = data.more && typeof data.more === "object" ? data.more : {};
       var capped = data.capped && typeof data.capped === "object" ? data.capped : {};
+      var totals = data.total && typeof data.total === "object" ? data.total : {};
       var names = Array.isArray(data.sources) ? data.sources : [];
       var made = [];
       names.forEach(function (name) {
@@ -638,6 +729,7 @@
           page: 1,
           more: more[name] === true,
           capped: capped[name] === true,
+          total: knownTotal(totals[name]),
           warning: warning ? String(warning.message) : "",
           status: null,   // {key, vars, kind}: re-applied after a language switch
         });
@@ -651,6 +743,14 @@
       if (!run) return;
       run.status.textContent = key ? t(key, vars) : "";
       run.status.className = "result search-group-status" + (kind ? " " + kind : "");
+      syncFoot(run);
+    }
+
+    /* The card's last row (load more / load all / stop, and what they report) is only there while
+       it has something to show. */
+    function syncFoot(run) {
+      run.foot.hidden = run.more.hidden && run.all.hidden && run.cancel.hidden
+        && run.status.textContent === "";
     }
 
     function totalHits() { return resultHits().length; }
@@ -670,6 +770,7 @@
         run.all.disabled = blocked;
         run.cancel.disabled = false;
         run.select.disabled = bulkRunning || bulkPrompting;
+        syncFoot(run);
       });
       $("search-submit").disabled = busy;
     }
@@ -677,7 +778,16 @@
     function refreshGroup(group) {
       var run = groupRuntime[group.name];
       if (!run) return;
-      run.count.textContent = t("search.group_count", { n: group.hits.length });
+      run.count.textContent = L.searchCounter(
+        group.hits.length, group.total, group.more, ctx.lang(), t
+      );
+      var known = group.total !== null && group.total > 0;
+      run.progress.hidden = !known;
+      if (known) {
+        var max = Math.max(group.total, group.hits.length);
+        run.progress.setAttribute("max", String(max));
+        run.progress.setAttribute("value", String(group.hits.length));
+      }
       run.warning.textContent = group.warning
         ? t("search.source_error", { label: sourceLabel(group.name), message: group.warning })
         : "";
@@ -693,33 +803,35 @@
       updateGroupControls();
     }
 
+    /* A source is a card: a header with its name, the counter (and a thin progress bar when the
+       total is known) and "select all of this source", the hits, and a last row with "load more",
+       "load all" and "stop" (#104). */
     function buildGroup(group) {
       var section = el("section", "search-group");
       section.id = "search-group-" + group.name;
       var head = el("div", "search-group-head");
       var title = el("h2", "search-group-title", sourceLabel(group.name));
-      var count = el("span", "search-group-count");
-      title.appendChild(count);
       head.appendChild(title);
-      var actions = el("div", "search-group-actions");
-      function button(className, key) {
+      var counter = el("div", "search-group-counter");
+      var count = el("span", "search-group-count");
+      count.id = "search-group-" + group.name + "-count";
+      var progress = el("progress", "search-group-progress");
+      progress.setAttribute("aria-hidden", "true");
+      progress.hidden = true;
+      counter.appendChild(count);
+      counter.appendChild(progress);
+      head.appendChild(counter);
+      function button(parent, className, key) {
         var node = el("button", "ghost " + className, t(key));
         node.type = "button";
         node.id = "search-group-" + group.name + "-" + className.replace("search-group-", "");
-        actions.appendChild(node);
+        parent.appendChild(node);
         return node;
       }
-      var select = button("search-group-select", "search.group_select");
-      var more = button("search-group-more", "search.group_more");
-      var all = button("search-group-all", "search.group_all");
-      var cancel = button("search-group-cancel", "search.group_cancel");
-      head.appendChild(actions);
+      var headActions = el("div", "search-group-actions");
+      var select = button(headActions, "search-group-select", "search.group_select");
+      head.appendChild(headActions);
       section.appendChild(head);
-      var status = el("p", "result search-group-status");
-      status.id = "search-group-" + group.name + "-status";
-      status.setAttribute("role", "status");
-      status.setAttribute("aria-live", "polite");
-      section.appendChild(status);
       var warning = el("p", "search-group-warning");
       warning.id = "search-group-" + group.name + "-warning";
       warning.setAttribute("role", "alert");
@@ -727,9 +839,22 @@
       var list = el("ol", "search-group-hits");
       list.id = "search-group-" + group.name + "-hits";
       section.appendChild(list);
+      var foot = el("div", "search-group-foot");
+      foot.id = "search-group-" + group.name + "-foot";
+      var footActions = el("div", "search-group-actions");
+      var more = button(footActions, "search-group-more", "search.group_more");
+      var all = button(footActions, "search-group-all", "search.group_all");
+      var cancel = button(footActions, "search-group-cancel", "search.group_cancel");
+      foot.appendChild(footActions);
+      var status = el("p", "result search-group-status");
+      status.id = "search-group-" + group.name + "-status";
+      status.setAttribute("role", "status");
+      status.setAttribute("aria-live", "polite");
+      foot.appendChild(status);
+      section.appendChild(foot);
       groupRuntime[group.name] = {
-        section: section, count: count, select: select, more: more, all: all, cancel: cancel,
-        status: status, warning: warning, list: list,
+        section: section, count: count, progress: progress, select: select, more: more, all: all,
+        cancel: cancel, status: status, warning: warning, list: list, foot: foot,
       };
       select.addEventListener("click", function () { selectGroup(group); });
       more.addEventListener("click", function () { loadMore(group); });
@@ -785,6 +910,10 @@
           group.page = page;
           group.more = data.more && data.more[group.name] === true;
           group.capped = data.capped && data.capped[group.name] === true;
+          if (data.total && typeof data.total === "object") {
+            var total = knownTotal(data.total[group.name]);
+            if (total !== null) group.total = total;
+          }
           return { ok: true, added: added };
         })
         .catch(function () {
@@ -1296,6 +1425,7 @@
 
     function render() {
       if (sources !== null || sourcesFailed) renderSources();
+      else renderOptions();
       if (groups) renderResults();
       else updateBulk();
       if (lastStatus && lastStatus.key) setStatus(lastStatus.key, lastStatus.vars, lastStatus.kind);
@@ -1312,10 +1442,14 @@
 
     function start() {
       if (view !== "search") return;
+      renderOptions();
       loadSources();
     }
 
     $("search-form").addEventListener("submit", onSubmit);
+    $("search-options-toggle").addEventListener("click", function () {
+      setOptionsOpen(!optionsOpen);
+    });
     $("search-select-all").addEventListener("click", function () { setAllSelected(true); });
     $("search-select-none").addEventListener("click", function () { setAllSelected(false); });
     $("search-bulk-target").addEventListener("change", function () {
