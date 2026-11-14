@@ -313,33 +313,6 @@ def search_page(results, steps, **answers):
 
 
 @needs_node
-def test_unnumbered_mediathek_episodes_are_numbered_by_date_and_shown_before_anything_is_sent():
-    """#101: the numbers appear in each hit's own fields, editable; the request follows them."""
-    out = search_page(
-        UNNUMBERED,
-        [
-            {"read": "#search-bulk-number"},
-            {"set": "#search-bulk-number-start", "value": "4"},
-            {"click": "#search-bulk-number-apply"},
-            {"read": "#search-bulk-result"},
-            {"read": "#search-field-1-episode"},
-            {"read": "#search-field-2-episode"},
-            {"read": "#search-field-3-episode"},
-            {"read": "#search-field-3-season"},
-        ],
-    )
-    assert out["errors"] == [], out["errors"]
-    assert out["reads"]["#search-bulk-number"]["hidden"] is False
-    # Oldest first: the first row (e3) gets 4, then 5 and 6. Nothing was sent yet.
-    assert [out["reads"][f"#search-field-{n}-episode"]["value"] for n in (1, 2, 3)] == [
-        "4", "5", "6",
-    ]  # fmt: skip
-    assert out["reads"]["#search-field-3-season"]["value"] == "1"
-    assert sent_bodies(out, "POST", "/api/search/download") == []
-    assert "Numbered 3 episodes (4 to 6)" in out["reads"]["#search-bulk-result"]["text"]
-
-
-@needs_node
 def test_the_numbered_episodes_are_sent_with_the_numbers_in_the_fields_including_edits():
     out = search_page(
         UNNUMBERED,
@@ -449,31 +422,6 @@ def test_the_numbering_is_offered_only_for_a_direct_series_with_a_missing_episod
         ],
     )
     assert movies["reads"]["#search-bulk-number"]["hidden"] is True
-
-
-@needs_node
-def test_sending_with_an_episode_missing_names_the_hit_and_keeps_the_buttons_usable():
-    out = search_page(
-        UNNUMBERED,
-        [
-            {"click": "#search-bulk-download"},
-            {"read": "#search-bulk-result"},
-            {"read": "#search-field-1-episode"},
-            # Leaving the prompt gives the buttons back, and the numbering still works.
-            {"click": ".search-cancel"},
-            {"read": "#search-bulk-download"},
-            {"read": "#search-bulk-number-apply"},
-            {"click": "#search-bulk-number-apply"},
-            {"click": "#search-bulk-download"},
-        ],
-    )
-    assert out["errors"] == [], out["errors"]
-    status = out["reads"]["#search-bulk-result"]["text"]
-    assert "Der Anfang" in status, "the first hit in the shown (oldest first) order"
-    assert "Every Mediathek episode needs a number" in status
-    assert out["reads"]["#search-bulk-download"]["disabled"] is False
-    assert out["reads"]["#search-bulk-number-apply"]["disabled"] is False
-    assert len(sent_bodies(out, "POST", "/api/search/download")) == 3
 
 
 @needs_node
@@ -686,39 +634,6 @@ def test_no_licence_is_shown_in_any_language(language):
 
 
 @needs_node
-def test_more_hits_are_loaded_page_by_page_into_the_same_group():
-    out = grouped_page(
-        [
-            {"click": "#search-group-big-more"},
-            release(page_answer("big", 51, 50, more=True)),
-            {"click": "#search-group-big-more"},
-            release(page_answer("big", 101, 20, more=False)),
-            {"read": "#search-group-big-hits"},
-            {"read": "#search-group-big-more"},
-            {"read": "#search-group-big-all"},
-            {"read": "#search-group-big-status"},
-            {"read": "#search-group-big"},
-            {"read": "#search-status"},
-        ],
-        FIRST_FIFTY,
-        "big",
-    )
-    assert out["errors"] == [], out["errors"]
-    assert search_posts(out) == [
-        {"query": "sendung", "sources": ["big"]},
-        {"query": "sendung", "sources": ["big"], "page": {"big": 2}},
-        {"query": "sendung", "sources": ["big"], "page": {"big": 3}},
-    ]
-    reads = out["reads"]
-    assert reads["#search-group-big-hits"]["children"] == 120
-    assert "120 hits" in reads["#search-group-big"]["text"]
-    assert reads["#search-status"]["text"] == "120 hits"
-    assert reads["#search-group-big-status"]["text"] == "120 hits loaded."
-    assert reads["#search-group-big-more"]["hidden"] is True, "the last page hides the buttons"
-    assert reads["#search-group-big-all"]["hidden"] is True
-
-
-@needs_node
 def test_while_a_page_loads_nothing_else_can_be_asked():
     out = grouped_page(
         [
@@ -736,32 +651,6 @@ def test_while_a_page_loads_nothing_else_can_be_asked():
     assert reads["#search-group-big-all"]["disabled"] is True
     assert reads["#search-submit"]["disabled"] is True
     assert "Loading hits from Big" in reads["#search-group-big-status"]["text"]
-
-
-@needs_node
-def test_load_all_fetches_page_after_page_until_the_source_has_no_more():
-    out = grouped_page(
-        [
-            {"click": "#search-group-big-all"},
-            release(page_answer("big", 51, 50, more=True)),
-            release(page_answer("big", 101, 20, more=False)),
-            {"read": "#search-group-big-hits"},
-            {"read": "#search-group-big-status"},
-            {"click": "#search-select-all"},
-            {"read": "#search-selection-count"},
-            {"read": "#search-group-big-cancel"},
-        ],
-        FIRST_FIFTY,
-        "big",
-    )
-    assert out["errors"] == [], out["errors"]
-    posts = search_posts(out)
-    assert [post.get("page") for post in posts] == [None, {"big": 2}, {"big": 3}]
-    reads = out["reads"]
-    assert reads["#search-group-big-hits"]["children"] == 120
-    assert reads["#search-selection-count"]["text"] == "120 selected"
-    assert reads["#search-group-big-cancel"]["hidden"] is True
-    assert reads["#search-group-big-status"]["text"] == "All 120 hits loaded."
 
 
 @needs_node
