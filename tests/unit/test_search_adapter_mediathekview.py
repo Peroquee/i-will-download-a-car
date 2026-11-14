@@ -24,6 +24,7 @@ from ytp.search.adapters.mediathekview import (
     _number,
     _RecentItems,
     _year,
+    episode_numbers,
 )
 from ytp.search.base import InvalidItemId, SourceError
 
@@ -413,3 +414,115 @@ def test_the_recent_items_are_bounded_and_expire():
     now[0] = 10.0  # the ten seconds are over
     assert recent.get("item0002") is None
     assert recent.get("item0003") is None
+
+
+# --- episode numbers from the title (#101) --------------------------------
+
+
+def test_the_real_titles_that_name_an_episode_prefill_season_and_episode():
+    """Real hits recorded from the API (episodes.json): what the title says, nothing more."""
+    results = adapter(FakeFetcher(fixture("episodes.json"))).search("Folge", 25, deadline())
+    found = {
+        result.title: (
+            result.suggested_metadata.get("season"),
+            result.suggested_metadata.get("episode"),
+        )
+        for result in results
+    }
+    assert found == {
+        "Folge 5: Einer für alle, alle für einen (S01/E05)": (1, 5),
+        # The running number (50) is not the episode: the tag says season 5, episode 2.
+        "Folge 50: Wettersturz (S05/E02)": (5, 2),
+        "Folge 6: Wurzeln, Wünsche & (kleine) Wunder": (1, 6),
+        "Schweizer Liebesgeschichten aus aller Welt (Staffel 9, Folge 1)": (9, 1),
+        "hallo hessen \u2013 Teil 2 vom 13.11.2026": (1, 2),
+        "Franklin und die vier Jahreszeiten, Teil 2": (1, 2),
+        "270 km durch Brandenburg: Radweg Kohle-Wind-Wasser - Teil 8": (1, 8),
+        "Sanitätsnotruf: Ohnmacht oder Hirnschlag? (Staffel 2, Folge 2)": (2, 2),
+        "Wenn ein Wunsch ein Leben verändern kann (Staffel 2026, Folge 4)": (2026, 4),
+        "Nussbaumbandi \u2013 Früehligslieder (Staffel 1, Folge 2)": (1, 2),
+        # "teilen" and "2026/27" are no episode number.
+        "Barcelona und Arsenal teilen die Punkte - Champions League der Frauen 2026/27": (
+            None,
+            None,
+        ),
+    }  # fmt: skip
+
+
+def test_no_recorded_title_without_a_number_gets_one_invented():
+    results = adapter(FakeFetcher(fixture("search.json"))).search("Bundestag", 25, deadline())
+    assert len(results) == 25
+    for result in results:
+        assert "episode" not in result.suggested_metadata, result.title
+        assert "season" not in result.suggested_metadata, result.title
+    # "105. Sitzung" and "ersten Teil der Führerschein-Reform" are not episodes either.
+    assert any("105. Sitzung" in result.title for result in results)
+    assert any("ersten Teil der" in result.title for result in results)
+
+
+@pytest.mark.parametrize(
+    ("title", "expected"),
+    [
+        ("Tatort S01E03", (1, 3)),
+        ("Tatort s1 e3", (1, 3)),
+        ("Tatort S1 E3 Die Folge", (1, 3)),
+        ("Der Fall (S12/E04)", (12, 4)),
+        ("Der Fall S02.E10", (2, 10)),
+        ("Der Fall (S1 / E3)", (1, 3)),
+        ("Der Fall S00E02", (0, 2)),
+        ("Der Fall - Staffel 2, Folge 5", (2, 5)),
+        ("Der Fall (Staffel 3 Folge 12)", (3, 12)),
+        ("Der Fall - staffel 2: folge 5", (2, 5)),
+        ("Der Fall (Staffel 2 \u2013 Folge 5)", (2, 5)),
+        ("Folge 3", (1, 3)),
+        ("Der Fall: Folge 3 - Das Ende", (1, 3)),
+        ("Der Fall, Teil 3", (1, 3)),
+        ("Der Fall (3/8)", (1, 3)),
+        ("Der Fall (1/2)", (1, 1)),
+        ("Der Fall ( 3 / 8 )", (1, 3)),
+        # The tag beats the running number; the words with a season beat a bare "Folge".
+        ("Folge 50: Der Fall (S05/E02)", (5, 2)),
+        ("Der Fall (Staffel 2, Folge 5) Teil 9", (2, 5)),
+        ("Der Fall (S2E1) (3/8)", (2, 1)),
+        # No pattern, or a number that is none.
+        ("Der Fall", (None, None)),
+        ("", (None, None)),
+        ("Der Fall Teil", (None, None)),
+        ("Mehrere Folgen am Stück", (None, None)),
+        ("Folgen 3 und 4", (None, None)),
+        ("Der Fall Teile 3", (None, None)),
+        ("Der Fall Teilnehmer 3", (None, None)),
+        ("Der Fall Folge3a", (None, None)),
+        ("Teil 0", (None, None)),
+        ("Der Fall S01E00", (None, None)),
+        ("Der Fall S01E1234", (None, None)),
+        ("Der Fall Folge 2024", (None, None)),
+        ("Der Fall (9/8)", (None, None)),
+        ("Der Fall (0/8)", (None, None)),
+        ("Der Fall (13/11)", (None, None)),
+        ("Der Fall vom 13/11/2026", (None, None)),
+        ("MS1E3 Typ", (None, None)),
+        ("S1", (None, None)),
+        ("Sendung 3", (None, None)),
+    ],
+)  # fmt: skip
+def test_episode_numbers_reads_the_common_title_patterns(title, expected):
+    assert episode_numbers(title) == expected
+
+
+def test_a_hit_carries_its_broadcast_time_and_a_hit_without_one_has_none():
+    results = adapter(FakeFetcher(fixture("search.json"))).search("Bundestag", 25, deadline())
+    assert results[0].published == 1794577200
+    assert results[0].as_dict()["published"] == 1794577200
+    undated = _item_with("https://nrodlzdf-a.akamaihd.net/x.mp4").as_result()
+    assert undated.published is None
+    assert "published" not in undated.as_dict(), "a source that does not date its hits adds no key"
+
+
+def test_a_timestamp_in_milliseconds_or_out_of_range_is_handled():
+    from ytp.search.adapters.mediathekview import _seconds
+
+    assert _seconds(1794577200) == 1794577200
+    assert _seconds(1794577200000) == 1794577200
+    assert _seconds(None) is None
+    assert _seconds(10**20) is None

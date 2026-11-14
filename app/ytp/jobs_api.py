@@ -121,7 +121,10 @@ def job_label(job: Job) -> str:
     elif kind == "podcast":
         label = f"{text('podcast')} - {text('title')}"
     elif kind == "direct":
-        label = f"Direct - {text('title')}"
+        # A direct series download is one episode of the show: without the S01E03 the jobs of a
+        # whole season all read the same (#101).
+        tag = _season_tag(meta) if meta.get("target") == "series" else ""
+        label = f"Direct - {text('title')} {tag}"
     else:
         label = ""
     label = label.strip(" -")

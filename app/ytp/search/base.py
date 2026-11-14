@@ -134,6 +134,7 @@ class SearchResult:
     kind: str = "direct"
     suggested_target: str = "movies"
     suggested_metadata: Mapping[str, Any] = field(default_factory=dict)
+    published: int | None = None  # seconds since the epoch, when the source says
 
     def __post_init__(self) -> None:
         if self.kind not in KINDS:
@@ -142,7 +143,7 @@ class SearchResult:
             raise ValueError(f"suggested_target must be one of {TARGETS}")
 
     def as_dict(self) -> dict[str, Any]:
-        return {
+        data = {
             "source": self.source,
             "item_id": self.item_id,
             "title": self.title,
@@ -154,6 +155,9 @@ class SearchResult:
             "suggested_target": self.suggested_target,
             "suggested_metadata": dict(self.suggested_metadata),
         }
+        if self.published is not None:  # a source that does not date its hits adds no key
+            data["published"] = self.published
+        return data
 
 
 @dataclass(frozen=True)

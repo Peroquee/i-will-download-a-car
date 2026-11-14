@@ -31,7 +31,10 @@ its channel, topic, title and timestamp.
 **Target.** The owner's rule: a hit whose `topic` differs from its `title` is an episode of a
 series (series title = `topic`, episode title = the result's title), everything else is a movie.
 `suggested_metadata` carries the title for the chosen target and the year from `timestamp`. The
-API has no season or episode number, so none is invented.
+API has no season or episode field, so the numbers are read from the title where it says them
+(`episode_numbers()`: `S01E03`, `S05/E02`, `Staffel 2, Folge 5`, `Folge 3`, `Teil 3`, `(3/8)`);
+a title that says nothing gets none, and none is invented. The hit also carries `published`, the
+broadcast time in seconds, so the page can number several unnumbered episodes in broadcast order.
 """
 
 from __future__ import annotations
@@ -75,6 +78,23 @@ MAX_ID_LENGTH = 200
 
 # The API's ids are base64 (they may contain +, / and =). A derived id is `mv-` + hex.
 _ITEM_ID = re.compile(r"[A-Za-z0-9+/=_-]{8,200}")
+# Episode numbers in a title, most specific first (see `episode_numbers`). A number is at most
+# three digits (a season at most four, "Staffel 2026" exists) and never part of a longer number.
+_NOT_ALNUM_BEFORE = r"(?<![0-9A-Za-zÄÖÜäöüß])"
+_NOT_ALNUM_AFTER = r"(?![0-9A-Za-zÄÖÜäöüß])"
+_SEASON_EPISODE_TAG = re.compile(
+    _NOT_ALNUM_BEFORE + r"S(\d{1,4})\s*[/.-]?\s*E(\d{1,3})" + _NOT_ALNUM_AFTER, re.IGNORECASE
+)
+_SEASON_AND_EPISODE_WORDS = re.compile(
+    _NOT_ALNUM_BEFORE
+    + r"Staffel\s*(\d{1,4})\s*[,;:\u2013-]?\s*Folge\s*(\d{1,3})"
+    + _NOT_ALNUM_AFTER,
+    re.IGNORECASE,
+)
+_EPISODE_WORD = re.compile(
+    _NOT_ALNUM_BEFORE + r"(?:Folge|Teil)\s*(\d{1,3})" + _NOT_ALNUM_AFTER, re.IGNORECASE
+)
+_EPISODE_OF_TOTAL = re.compile(r"\(\s*(\d{1,3})\s*/\s*(\d{1,3})\s*\)")
 _STREAM_SUFFIXES = (".m3u8", ".m3u", ".mpd", ".ism")
 _PAGE_SUFFIXES = (".html", ".htm", ".xhtml", ".php", ".asp", ".aspx")
 _EXTENSIONS = frozenset(
@@ -147,6 +167,7 @@ class _Item:
     size_bytes: int | None
     duration_s: int | None
     year: int | None
+    published: int | None = None  # the broadcast time in seconds since the epoch
 
     def as_result(self) -> SearchResult:
         series = bool(self.topic) and _fold(self.topic) != _fold(self.title)
@@ -157,6 +178,10 @@ class _Item:
         }
         if self.year is not None:
             metadata["year"] = self.year
+        season, episode = episode_numbers(self.title)
+        if episode is not None:
+            metadata["season"] = season
+            metadata["episode"] = episode
         return SearchResult(
             source=SPEC.name,
             item_id=self.item_id,
@@ -168,6 +193,7 @@ class _Item:
             kind="direct",
             suggested_target="series" if series else "movies",
             suggested_metadata=metadata,
+            published=self.published,
         )
 
 
@@ -255,6 +281,40 @@ def _year(timestamp: int | None) -> int | None:
     return year if MIN_YEAR <= year <= datetime.now(UTC).year + 1 else None
 
 
+def _seconds(timestamp: int | None) -> int | None:
+    """An API timestamp in seconds (milliseconds are tolerated), or None when it is no date."""
+    if timestamp is None:
+        return None
+    seconds = timestamp // 1000 if timestamp > 10**12 else timestamp
+    try:
+        datetime.fromtimestamp(seconds, tz=UTC)
+    except (OverflowError, OSError, ValueError):
+        return None
+    return seconds
+
+
+def episode_numbers(title: str) -> tuple[int | None, int | None]:
+    """The (season, episode) a programme title states, or (None, None) when it states none.
+
+    The first pattern that matches wins, the most specific first: `S01E03` (also `S1 E3`,
+    `S05/E02`), `Staffel 2, Folge 5`, `Folge 3` / `Teil 3` (season 1 then) and `(3/8)` (episode 3
+    of 8, season 1). A title such as "Folge 50: Wettersturz (S05/E02)" is the second episode of
+    season 5, so the tag beats the running number. An episode is 1..9999 and a season 0..9999
+    (the server's limits); an out-of-range number, "Teil 0" or "(9/8)" is no match.
+    """
+    for pattern in (_SEASON_EPISODE_TAG, _SEASON_AND_EPISODE_WORDS):
+        found = pattern.search(title)
+        if found and int(found.group(2)) >= 1:
+            return int(found.group(1)), int(found.group(2))
+    found = _EPISODE_WORD.search(title)
+    if found and int(found.group(1)) >= 1:
+        return 1, int(found.group(1))
+    found = _EPISODE_OF_TOTAL.search(title)
+    if found and 1 <= int(found.group(1)) <= int(found.group(2)):
+        return 1, int(found.group(1))
+    return None, None
+
+
 def _is_allowed_https(url: object) -> bool:
     """https, no login, and a host on `SPEC.allowed_hosts` (used for `page_url`)."""
     if not isinstance(url, str) or not url.strip():
@@ -306,6 +366,7 @@ def _item(raw: object) -> _Item | None:
         size_bytes=_number(raw.get("size")),
         duration_s=_number(raw.get("duration")),
         year=_year(timestamp),
+        published=_seconds(timestamp),
     )
 
 

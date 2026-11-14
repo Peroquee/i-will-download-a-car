@@ -681,10 +681,33 @@ def test_the_direct_worker_runs_with_the_app_and_health_watches_its_thread(clien
     assert answer.json()["checks"]["workers"] == "not running: direct"
 
 
+def test_the_jobs_of_a_direct_season_are_told_apart_by_season_and_episode(client):
+    """#101: three episodes of one show must not all read "Direct - Die Serie"."""
+    for number in (1, 2, 3):
+        queue_in(
+            client,
+            item_id=f"episode{number}xyz",
+            target="series",
+            title="Die Serie",
+            season=1,
+            episode=number,
+        )
+    labels = sorted(job["label"] for job in client.get("/api/jobs").json()["jobs"])
+    assert labels == [
+        "Direct - Die Serie S01E01",
+        "Direct - Die Serie S01E02",
+        "Direct - Die Serie S01E03",
+    ]
+
+
 def test_a_direct_job_has_a_label_a_kind_and_the_workers_progress_in_the_job_list(client):
     job = queue_in(client)
     (row,) = client.get("/api/jobs").json()["jobs"]
-    assert (row["type"], row["kind"], row["label"]) == ("direct", "direct", "Direct - Tatort")
+    assert (row["type"], row["kind"], row["label"]) == (
+        "direct",
+        "direct",
+        "Direct - Tatort S01E07",
+    )
     assert row["progress"] is None
     with client.app.state.db.transaction() as conn:
         conn.execute("UPDATE jobs SET status = 'downloading' WHERE id = ?", (job.id,))

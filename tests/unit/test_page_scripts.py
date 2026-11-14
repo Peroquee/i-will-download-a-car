@@ -253,6 +253,270 @@ def test_a_running_batch_survives_a_new_search_and_counts_the_server_answers():
     assert "Other" in out["reads"]["#search-results"]["text"], "the new search replaced the list"
 
 
+MEDIATHEK_SOURCES = {
+    "sources": [
+        {
+            "name": "mediathekview",
+            "label": "MediathekView",
+            "enabled": True,
+            "kinds": ["direct"],
+            "allowed_hosts": ["zdf.de"],
+            "default_target": "movies",
+        }
+    ]
+}
+
+
+def episode_hit(item_id, title, published, **suggested):
+    return {
+        "source": "mediathekview",
+        "item_id": item_id,
+        "title": title,
+        "kind": "direct",
+        "published": published,
+        "suggested_target": "series",
+        "suggested_metadata": {"title": "Die Sendung", **suggested},
+    }
+
+
+# Listed newest first, as the API sends them. Broadcast order: oldest (id 3), 200 (id 2), 300 (id 1).
+UNNUMBERED = [
+    episode_hit("e1", "Das Finale", 300),
+    episode_hit("e2", "Mitte", 200),
+    episode_hit("e3", "Der Anfang", 100),
+]
+QUEUED = {
+    "__status": 201,
+    "body": {"id": 1, "type": "direct", "kind": "direct", "target": "series", "status": "queued"},
+}
+SEARCH_STEPS = [
+    {"set": "#search-query", "value": "sendung"},
+    {"submit": "#search-form"},
+    {"click": "#search-select-all"},
+    {"set": "#search-bulk-target", "value": "series"},
+    {"fire": "#search-bulk-target", "type": "change"},
+]
+
+
+def search_page(results, steps, **answers):
+    return page(
+        "/search",
+        answers={
+            "/api/search/sources": MEDIATHEK_SOURCES,
+            "POST /api/search": {"results": results, "warnings": [], "sources": ["mediathekview"]},
+            "POST /api/search/download": QUEUED,
+            **answers,
+        },
+        steps=[*SEARCH_STEPS, *steps],
+    )
+
+
+@needs_node
+def test_unnumbered_mediathek_episodes_are_numbered_by_date_and_shown_before_anything_is_sent():
+    """#101: the numbers appear in each hit's own fields, editable; the request follows them."""
+    out = search_page(
+        UNNUMBERED,
+        [
+            {"read": "#search-bulk-number"},
+            {"set": "#search-bulk-number-start", "value": "4"},
+            {"click": "#search-bulk-number-apply"},
+            {"read": "#search-bulk-result"},
+            {"read": "#search-field-1-episode"},
+            {"read": "#search-field-2-episode"},
+            {"read": "#search-field-3-episode"},
+            {"read": "#search-field-3-season"},
+        ],
+    )
+    assert out["errors"] == [], out["errors"]
+    assert out["reads"]["#search-bulk-number"]["hidden"] is False
+    # Oldest first: id 3 gets 4, id 2 gets 5, id 1 gets 6. Nothing was sent yet.
+    assert [out["reads"][f"#search-field-{n}-episode"]["value"] for n in (1, 2, 3)] == [
+        "6", "5", "4",
+    ]  # fmt: skip
+    assert out["reads"]["#search-field-3-season"]["value"] == "1"
+    assert sent_bodies(out, "POST", "/api/search/download") == []
+    assert "Numbered 3 episodes (4 to 6)" in out["reads"]["#search-bulk-result"]["text"]
+
+
+@needs_node
+def test_the_numbered_episodes_are_sent_with_the_numbers_in_the_fields_including_edits():
+    out = search_page(
+        UNNUMBERED,
+        [
+            {"click": "#search-bulk-number-apply"},
+            # The user changes the number of the middle episode before sending.
+            {"set": "#search-field-2-episode", "value": "9"},
+            {"fire": "#search-field-2-episode", "type": "input"},
+            {"click": "#search-bulk-download"},
+            {"read": "#search-bulk-result"},
+        ],
+    )
+    assert out["errors"] == [], out["errors"]
+    bodies = sent_bodies(out, "POST", "/api/search/download")
+    sent = {body["item_id"]: body["metadata"] for body in bodies}
+    assert sent == {
+        "e1": {"title": "Die Sendung", "season": 1, "episode": 3},
+        "e2": {"title": "Die Sendung", "season": 1, "episode": 9},
+        "e3": {"title": "Die Sendung", "season": 1, "episode": 1},
+    }
+    assert all(body["target"] == "series" for body in bodies)
+    assert out["reads"]["#search-bulk-result"]["text"] == "3 queued"
+
+
+@needs_node
+def test_numbers_read_from_the_title_stay_and_only_the_gaps_are_numbered():
+    hits = [
+        episode_hit("e1", "Das Finale", 300),
+        episode_hit("e2", "Folge 2: Mitte", 200, season=1, episode=2),
+        episode_hit("e3", "Der Anfang", 100),
+    ]
+    out = search_page(
+        hits,
+        [
+            {"click": "#search-bulk-number-apply"},
+            {"read": "#search-field-3-episode"},
+            {"click": "#search-bulk-download"},
+        ],
+    )
+    assert out["errors"] == [], out["errors"]
+    sent = {b["item_id"]: b["metadata"] for b in sent_bodies(out, "POST", "/api/search/download")}
+    assert sent["e2"]["episode"] == 2, "the recognised number is never overwritten"
+    assert (sent["e3"]["episode"], sent["e1"]["episode"]) == (1, 3), "2 is taken: 1, then 3"
+    assert out["reads"]["#search-field-3-episode"]["value"] == "1", "shown in the hit's own field"
+
+
+@needs_node
+def test_a_choice_of_start_number_and_season_applies_to_the_numbered_hits_only():
+    out = search_page(
+        UNNUMBERED,
+        [
+            {"set": "#search-bulk-number-start", "value": "10"},
+            {"set": "#search-bulk-number-season", "value": "2"},
+            {"click": "#search-bulk-number-apply"},
+            {"click": "#search-bulk-download"},
+        ],
+    )
+    sent = {b["item_id"]: b["metadata"] for b in sent_bodies(out, "POST", "/api/search/download")}
+    assert {key: (m["season"], m["episode"]) for key, m in sent.items()} == {
+        "e3": (2, 10), "e2": (2, 11), "e1": (2, 12),
+    }  # fmt: skip
+
+
+@needs_node
+def test_a_bad_start_number_says_so_and_sends_nothing():
+    out = search_page(
+        UNNUMBERED,
+        [
+            {"set": "#search-bulk-number-start", "value": "abc"},
+            {"click": "#search-bulk-number-apply"},
+            {"read": "#search-bulk-result"},
+            {"read": "#search-bulk-download"},
+            {"read": "#search-bulk-number"},
+        ],
+    )
+    assert out["errors"] == [], out["errors"]
+    assert "from 1 to 9999" in out["reads"]["#search-bulk-result"]["text"]
+    assert out["reads"]["#search-bulk-download"]["disabled"] is False
+    assert out["reads"]["#search-bulk-number"]["hidden"] is False, "nothing was numbered"
+    assert sent_bodies(out, "POST", "/api/search/download") == []
+
+
+@needs_node
+def test_the_numbering_is_offered_only_for_a_direct_series_with_a_missing_episode():
+    numbered = [
+        episode_hit("e1", "Folge 1", 100, season=1, episode=1),
+        episode_hit("e2", "Folge 2", 200, season=1, episode=2),
+    ]
+    out = search_page(numbered, [{"read": "#search-bulk-number"}])
+    assert out["reads"]["#search-bulk-number"]["hidden"] is True
+    # Another target: no numbering either.
+    movies = page(
+        "/search",
+        answers={
+            "/api/search/sources": MEDIATHEK_SOURCES,
+            "POST /api/search": {"results": UNNUMBERED, "warnings": [], "sources": ["x"]},
+        },
+        steps=[
+            {"set": "#search-query", "value": "sendung"},
+            {"submit": "#search-form"},
+            {"click": "#search-select-all"},
+            {"read": "#search-bulk-number"},
+        ],
+    )
+    assert movies["reads"]["#search-bulk-number"]["hidden"] is True
+
+
+@needs_node
+def test_sending_with_an_episode_missing_names_the_hit_and_keeps_the_buttons_usable():
+    out = search_page(
+        UNNUMBERED,
+        [
+            {"click": "#search-bulk-download"},
+            {"read": "#search-bulk-result"},
+            {"read": "#search-field-1-episode"},
+            # Leaving the prompt gives the buttons back, and the numbering still works.
+            {"click": ".search-cancel"},
+            {"read": "#search-bulk-download"},
+            {"read": "#search-bulk-number-apply"},
+            {"click": "#search-bulk-number-apply"},
+            {"click": "#search-bulk-download"},
+        ],
+    )
+    assert out["errors"] == [], out["errors"]
+    status = out["reads"]["#search-bulk-result"]["text"]
+    assert "Das Finale" in status
+    assert "Every Mediathek episode needs a number" in status
+    assert out["reads"]["#search-bulk-download"]["disabled"] is False
+    assert out["reads"]["#search-bulk-number-apply"]["disabled"] is False
+    assert len(sent_bodies(out, "POST", "/api/search/download")) == 3
+
+
+@needs_node
+def test_an_emptied_number_blocks_the_send_and_names_the_hit():
+    out = search_page(
+        UNNUMBERED,
+        [
+            {"click": "#search-bulk-number-apply"},
+            {"set": "#search-field-1-episode", "value": ""},
+            {"fire": "#search-field-1-episode", "type": "input"},
+            {"click": "#search-bulk-download"},
+            {"read": "#search-bulk-result"},
+        ],
+    )
+    assert out["errors"] == [], out["errors"]
+    assert sent_bodies(out, "POST", "/api/search/download") == [], (
+        "an emptied number blocks the send"
+    )
+    assert "Das Finale" in out["reads"]["#search-bulk-result"]["text"]
+
+
+@needs_node
+def test_the_search_page_shows_the_episode_label_for_direct_series_in_both_languages():
+    en = search_page(
+        UNNUMBERED, [{"click": "#search-bulk-number-apply"}, {"read": "#search-results"}]
+    )
+    assert "Episode (number)" in en["reads"]["#search-results"]["text"]
+    assert "whole season" not in en["reads"]["#search-results"]["text"]
+    de = page(
+        "/search",
+        language="de-DE",
+        answers={
+            "/api/search/sources": MEDIATHEK_SOURCES,
+            "POST /api/search": {"results": UNNUMBERED, "warnings": [], "sources": ["x"]},
+        },
+        steps=[
+            *SEARCH_STEPS[:2],
+            {"click": "#search-select-all"},
+            {"set": "#search-bulk-target", "value": "series"},
+            {"fire": "#search-bulk-target", "type": "change"},
+            {"click": "#search-bulk-number-apply"},
+            {"read": "#search-results"},
+        ],
+    )
+    assert "Folge (Nummer)" in de["reads"]["#search-results"]["text"]
+    assert "ganzer Staffel" not in de["reads"]["#search-results"]["text"]
+
+
 @needs_node
 def test_the_resolution_dropdown_preselects_the_server_default():
     out = page("/", steps=[{"read": "#yt-resolution"}])

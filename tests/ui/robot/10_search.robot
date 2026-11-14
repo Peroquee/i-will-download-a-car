@@ -21,6 +21,16 @@ Search Shows Three Hits
     ${count}=    Get Element Count    xpath=//ol[@id='search-results']/li
     Should Be Equal As Integers    ${count}    3
 
+Search Shows Three Mediathek Hits
+    ${count}=    Get Element Count    xpath=//ol[@id='search-results']/li
+    Should Be Equal As Integers    ${count}    3
+    Element Should Contain    id:search-results    Das Finale
+
+Episode Field Of A Hit Should Be
+    [Arguments]    ${title}    ${number}
+    ${row}=    The Row Of A Hit    ${title}
+    Textfield Value Should Be    ${row}//div[contains(@class,'search-hit-editor')]//input[@type='text'][3]    ${number}
+
 The Row Of A Hit
     [Arguments]    ${title}
     ${row}=    Set Variable
@@ -85,6 +95,44 @@ The UI Asks For Missing Details Per Hit
     ${jobs}=    Get Element Count
     ...    xpath=//ol[@id='search-results']//p[contains(@class,'search-hit-result')][contains(.,'job #')]
     Should Be Equal As Integers    ${jobs}    0
+
+# A season from the Mediathek: three episodes without numbers, listed newest first. Sending them
+# as they are is refused with a message that names the hit; the numbering fills each hit's own
+# fields (oldest episode first) and the jobs carry S01E01-S01E03 (#101).
+Mediathek Episodes Without Numbers Are Numbered Before They Are Sent
+    Input Text    id:search-query    mediathek
+    Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='archive']
+    Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='slow']
+    Press Keys    id:search-query    ENTER
+    Wait Until Keyword Succeeds    20s    0.5s    Search Shows Three Mediathek Hits
+    Click Button    id:search-select-all
+    Select From List By Value    id:search-bulk-target    series
+    Wait Until Element Is Visible    id:search-bulk-number
+    Click Button    id:search-bulk-download
+    Wait Until Keyword Succeeds    5s    0.5s
+    ...    Element Should Contain    id:search-bulk-result    Every Mediathek episode needs a number
+    Element Should Contain    id:search-bulk-result    Das Finale
+    Click Button    xpath=//button[contains(@class,'search-cancel')]
+    Wait Until Keyword Succeeds    5s    0.5s    Element Should Be Enabled    id:search-bulk-download
+    Click Button    id:search-bulk-number-apply
+    Wait Until Keyword Succeeds    5s    0.5s
+    ...    Element Should Contain    id:search-bulk-result    Numbered 3 episodes
+    Episode Field Of A Hit Should Be    Der Anfang    1
+    Episode Field Of A Hit Should Be    Die Mitte    2
+    Episode Field Of A Hit Should Be    Das Finale    3
+    Click Button    id:search-bulk-download
+    Wait Until Keyword Succeeds    20s    0.5s
+    ...    Element Should Contain    id:search-bulk-result    3 queued
+    ${jobs}=    Get Element Count
+    ...    xpath=//ol[@id='search-results']//p[contains(@class,'search-hit-result')][contains(.,'job #')]
+    Should Be Equal As Integers    ${jobs}    3
+    Open Dashboard Page
+    Click Element    id:dash-tab-jobs
+    Wait Until Element Is Visible    id:dash-jobs-view
+    Wait Until Keyword Succeeds    15s    0.5s
+    ...    Element Should Contain    id:dash-active-list    Die Serie S01E01
+    Element Should Contain    id:dash-active-list    Die Serie S01E02
+    Element Should Contain    id:dash-active-list    Die Serie S01E03
 
 A Torrent Hit Can Be Downloaded
     Search For Bunny

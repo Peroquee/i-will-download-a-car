@@ -525,6 +525,12 @@
     if (target === "music" && kind === "youtube") {
       return [["channel", "field.artist"], ["title", "yt.title"], ["album", "field.album"]];
     }
+    /* A direct download is one episode, never a season pack: the label must not say that an
+       empty field means "the whole season" (#101). */
+    if (target === "series" && kind === "direct") {
+      return [["title", "field.show"], ["season", "field.season"],
+        ["episode", "field.episode_number"]];
+    }
     return {
       movies: [["title", "field.title"], ["year", "field.year"]],
       series: [["title", "field.show"], ["season", "field.season"], ["episode", "field.episode"]],
@@ -559,6 +565,70 @@
       }
     }
     return null;
+  }
+
+  /* A whole number from a text field: "3" and " 3 " are 3, "", "3.5", "-1" and "x" are null. */
+  function searchWhole(text) {
+    var value = String(text == null ? "" : text).trim();
+    return /^\d{1,5}$/.test(value) ? Number(value) : null;
+  }
+
+  /* The episode numbers for direct series hits that have none (#101).
+
+     entries: [{key, published, season, episode}], one per selected direct hit, in any order;
+       season and episode are the texts the hit's fields hold now ("" = nothing).
+     start: the first number, a text field's value (1-9999); season: the season for a hit that
+       has none of its own, a text field's value (0-9999).
+
+     Returns {numbers: {key: {season, episode}}, problem: null} with texts, or {numbers: {},
+     problem: "search.number_bad_start" | "search.number_bad_season" | "search.number_range"}.
+
+     - Only entries with an empty episode are numbered; an episode that is there (read from the
+       title, or typed by the user) is never changed, and neither is a season that is there.
+     - The order is the broadcast time (`published`, ascending); a hit without one comes after
+       all the dated ones, and equal times keep their order in `entries`.
+     - A number already taken by another hit of the same season is skipped, so two hits never
+       get the same episode. */
+  function searchNumbering(entries, start, season) {
+    var first = searchWhole(start);
+    var shared = searchWhole(season);
+    var none = function (problem) { return { numbers: {}, problem: problem }; };
+    if (first === null || first < 1 || first > MAX_NUMBER) return none("search.number_bad_start");
+    if (shared === null || shared > MAX_NUMBER) return none("search.number_bad_season");
+    var list = Array.isArray(entries) ? entries : [];
+    var seasonOf = function (entry) {
+      var own = searchWhole(entry.season);
+      return own === null || own > MAX_NUMBER ? shared : own;
+    };
+    var taken = {};
+    var missing = [];
+    list.forEach(function (entry, index) {
+      if (String(entry.episode == null ? "" : entry.episode).trim() === "") {
+        missing.push({ entry: entry, index: index });
+      } else {
+        var number = searchWhole(entry.episode);
+        if (number !== null) taken[seasonOf(entry) + ":" + number] = true;
+      }
+    });
+    var dated = function (item) { return typeof item.entry.published === "number"; };
+    missing.sort(function (a, b) {
+      if (dated(a) !== dated(b)) return dated(a) ? -1 : 1;
+      if (dated(a) && a.entry.published !== b.entry.published) {
+        return a.entry.published - b.entry.published;
+      }
+      return a.index - b.index;
+    });
+    var numbers = {};
+    var next = first;
+    for (var i = 0; i < missing.length; i += 1) {
+      var entrySeason = seasonOf(missing[i].entry);
+      while (taken[entrySeason + ":" + next]) next += 1;
+      if (next > MAX_NUMBER) return none("search.number_range");
+      taken[entrySeason + ":" + next] = true;
+      numbers[missing[i].entry.key] = { season: String(entrySeason), episode: String(next) };
+      next += 1;
+    }
+    return { numbers: numbers, problem: null };
   }
 
   /* The `metadata` object of POST /api/search/download for one target, from the values the
@@ -719,6 +789,7 @@
     SEARCH_TARGETS: SEARCH_TARGETS,
     searchTargets: searchTargets,
     searchProblem: searchProblem,
+    searchNumbering: searchNumbering,
     searchLink: searchLink,
     searchFields: searchFields,
     searchRequired: searchRequired,
