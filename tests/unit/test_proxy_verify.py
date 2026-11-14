@@ -212,3 +212,49 @@ def test_main_explains_a_missing_env_file(tmp_path):
     with pytest.raises(SystemExit) as error:
         mod.main(["--env-file", str(tmp_path / "nope")])
     assert "not found" in str(error.value)
+
+
+def test_app_only_needs_no_qbittorrent_login(app_port, monkeypatch):
+    monkeypatch.setattr(mod, "APP_BACKEND_PORT", free_port())
+    report = mod.verify(
+        "127.0.0.1",
+        app_port.server_address[1],
+        free_port(),
+        free_port(),
+        "",
+        "",
+        app_only=True,
+    )
+    assert report.failures == 0
+
+
+def test_app_only_still_catches_basic_auth(monkeypatch, capsys):
+    app = start_fake_app(basic_challenge=True)
+    monkeypatch.setattr(mod, "APP_BACKEND_PORT", free_port())
+    try:
+        report = mod.verify(
+            "127.0.0.1",
+            app.server_address[1],
+            free_port(),
+            free_port(),
+            "",
+            "",
+            app_only=True,
+        )
+    finally:
+        app.shutdown()
+    assert report.failures == 1
+    assert "no longer asks for Basic" in capsys.readouterr().out
+
+
+def test_main_app_only_runs_without_a_password(app_port, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(mod, "APP_BACKEND_PORT", free_port())
+    proxy = start_fake_proxy()
+    try:
+        env = write_env(tmp_path, app_port, proxy)
+        assert mod.main(["--env-file", str(env), "--app-only"]) == 0
+    finally:
+        proxy.shutdown()
+    output = capsys.readouterr().out
+    assert "all checks passed" in output
+    assert "app only" in output

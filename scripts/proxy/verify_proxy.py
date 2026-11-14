@@ -14,12 +14,14 @@ Caddy that uses the same proxy/Caddyfile and a LAN_SUBNET that excludes the test
 
 Usage:
     scripts/proxy/verify_proxy.py [--env-file PATH] [--host ADDRESS] [--user NAME]
-                                  [--password-stdin]
+                                  [--password-stdin] [--app-only]
 
 Address, ports and user come from .env (PROXY_BIND, PROXY_PORT, PROXY_QBT_PORT, PROXY_USER).
 --host overrides the address (needed when PROXY_BIND is 0.0.0.0). The password is asked for
 on the terminal or read from stdin; it is never printed. User and password are the PROXY
 login of the qBittorrent port; the app's accounts are not needed here.
+--app-only runs checks 1 and 3 only (no qBittorrent login or password); the updater uses it
+to prove that a recreated proxy no longer asks for Basic authentication (#105).
 Exit code 0 = all checks passed.
 """
 
@@ -88,7 +90,16 @@ class Report:
             self.failures += 1
 
 
-def verify(host: str, app_port: int, qbt_port: int, direct_qbt_port: int, user: str, password: str):
+def verify(
+    host: str,
+    app_port: int,
+    qbt_port: int,
+    direct_qbt_port: int,
+    user: str,
+    password: str,
+    *,
+    app_only: bool = False,
+):
     report = Report()
     login = (user, password)
 
@@ -112,14 +123,15 @@ def verify(host: str, app_port: int, qbt_port: int, direct_qbt_port: int, user: 
         headers.get("www-authenticate", ""),
     )
 
-    code, _ = status(qbt_port, None)
-    report.check(code == 401, "qBittorrent without credentials -> 401", f"got {code}")
-    code, _ = status(qbt_port, login)
-    report.check(
-        code == 200,
-        "qBittorrent with the login -> 200",
-        f"got {code}: if 401, run `make proxy-password` and `docker compose up -d`",
-    )
+    if not app_only:
+        code, _ = status(qbt_port, None)
+        report.check(code == 401, "qBittorrent without credentials -> 401", f"got {code}")
+        code, _ = status(qbt_port, login)
+        report.check(
+            code == 200,
+            "qBittorrent with the login -> 200",
+            f"got {code}: if 401, run `make proxy-password` and `docker compose up -d`",
+        )
 
     report.check(
         port_is_closed(host, APP_BACKEND_PORT),
@@ -140,6 +152,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--password-stdin", action="store_true", help="read the password from stdin"
     )
+    parser.add_argument(
+        "--app-only",
+        action="store_true",
+        help="check only the app port and the unpublished backend ports (no qBittorrent login)",
+    )
     args = parser.parse_args(argv)
 
     if not args.env_file.exists():
@@ -158,15 +175,20 @@ def main(argv: list[str] | None = None) -> int:
         ) from None
     user = args.user or env.get("PROXY_USER", "admin")
 
-    if args.password_stdin:
+    if args.app_only:
+        password = ""  # the qBittorrent login is not checked in this mode
+    elif args.password_stdin:
         password = sys.stdin.readline().rstrip("\r\n")
     else:
         password = getpass.getpass(f"Password for {user}: ")
-    if not password:
+    if not password and not args.app_only:
         raise SystemExit("error: no password given")
 
-    print(f"proxy at {host}: app port {app_port}, qBittorrent port {qbt_port}")
-    report = verify(host, app_port, qbt_port, direct_qbt_port, user, password)
+    mode = " (app only)" if args.app_only else ""
+    print(f"proxy at {host}: app port {app_port}, qBittorrent port {qbt_port}{mode}")
+    report = verify(
+        host, app_port, qbt_port, direct_qbt_port, user, password, app_only=args.app_only
+    )
     if report.failures:
         print(f"{report.failures} check(s) failed")
         return 1

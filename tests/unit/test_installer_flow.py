@@ -548,10 +548,34 @@ def test_update_backs_up_first_then_pulls_then_rebuilds(installed, tmp_path):
         runner.index("git pull --ff-only"),
         runner.index("render_ovpn.py"),
         runner.index("docker compose up -d --build"),
+        runner.index("--force-recreate proxy"),
+        runner.index("verify_proxy.py"),
         runner.index("check-host.sh"),
     ]
     assert order == sorted(order)
+    verify = runner.ran("verify_proxy.py")[0]
+    assert "--app-only" in verify, "the update verifies the app port without the qBittorrent login"
     assert "Update finished." in term.text
+
+
+def test_update_recreates_the_proxy_so_a_changed_caddyfile_is_loaded(installed, tmp_path):
+    (installed / ".git").mkdir()
+    (installed / "proxy").mkdir(exist_ok=True)
+    (installed / "proxy" / "Caddyfile").write_text("# changed\n", encoding="utf-8")
+    code, term, runner = play(installed, tmp_path, [], argv=["--update"])
+    assert code == 0, term.text
+    assert runner.index("docker compose up -d --build") < runner.index("--force-recreate proxy")
+    assert runner.index("--force-recreate proxy") < runner.index("verify_proxy.py")
+
+
+def test_a_failed_proxy_recreate_stops_the_update(installed, tmp_path):
+    (installed / ".git").mkdir()
+    runner = FakeRunner(installed)
+    runner.fail("--force-recreate proxy", 1)
+    code, _term, _ = play(installed, tmp_path, [], argv=["--update"], runner=runner)
+    assert code == 1
+    assert not runner.ran("verify_proxy.py")
+    assert not runner.ran("check-host.sh --env-file")
 
 
 def test_a_failed_backup_stops_the_update_before_anything_changes(installed, tmp_path):
