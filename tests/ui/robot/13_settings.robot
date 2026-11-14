@@ -90,6 +90,7 @@ The Subscription Settings Window Saves The Check Mode
     Wait Until Element Is Visible    id:sub-settings-mode
     List Selection Should Be Value    id:sub-settings-mode    ${EMPTY}
     Element Should Contain    id:sub-settings-mode    Server default (smart)
+    Element Should Contain    id:sub-settings-mode    Smart: learn the publishing times
     Element Should Contain    id:sub-settings-mode    Fixed: interval and check time
     Element Should Contain    id:sub-settings-learned    Not enough regular uploads yet
     Select From List By Value    id:sub-settings-mode    fixed

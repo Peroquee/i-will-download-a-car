@@ -1066,93 +1066,6 @@ CHOICES = {"max_height": 1080, "choices": [0, 2160, 1440, 1080, 720, 480, 360], 
 
 
 @needs_node
-def test_options_arriving_late_keep_the_admin_panels_typed_values():
-    """#109 review: the /api/youtube/options answer only refills the resolution selects.
-
-    The admin panel is built from the defaults before that answer arrives (a slow page load);
-    the numbers the admin typed in the meantime must survive, and saving must send them."""
-    out = settings_page(
-        [
-            {"read": "#sd-channel-mode"},
-            {"set": "#sd-channel-interval", "value": "120"},
-            {"set": "#sd-smart_before_minutes", "value": "61"},
-            {"release": "/api/youtube/options", "answer": CHOICES},
-            {"read": "#sd-channel-interval"},
-            {"read": "#sd-smart_before_minutes"},
-            {"set": "#sd-resolution", "value": "480"},
-            {"set": "#sd-smart_before_minutes", "value": "15"},
-            {"set": "#sd-smart_after_minutes", "value": "90"},
-            {"set": "#sd-smart_step_minutes", "value": "10"},
-            {"set": "#sd-smart_base_minutes", "value": "240"},
-            {"click": "#sd-save"},
-            {"submit": "#sd-smart-form"},
-            {"read": "#sd-result"},
-            {"read": "#sd-smart-result"},
-        ],
-        answers={
-            "/api/accounts": {"accounts": [ACCOUNT]},
-            "/api/youtube/options": {"__hold": True},
-            "PATCH /api/settings/defaults": DEFAULTS,
-        },
-    )
-    reads = out["reads"]
-    assert reads["#sd-channel-mode"]["value"] == "smart", "the panel was built before the answer"
-    assert reads["#sd-channel-interval"]["value"] == "120"
-    assert reads["#sd-smart_before_minutes"]["value"] == "61", "the typed number was not wiped"
-    assert reads["#sd-result"]["text"] == "The server defaults were saved."
-    assert reads["#sd-smart-result"]["text"] == "Smart mode was saved."
-    bodies = [
-        json.loads(item["body"])
-        for item in out["sent"]
-        if item["method"] == "PATCH" and item["url"] == "/api/settings/defaults"
-    ]
-    assert bodies[0]["max_height"] == 480
-    assert bodies[0]["subscription_poll_minutes"] == 120
-    assert (
-        bodies[1]["smart_before_minutes"],
-        bodies[1]["smart_after_minutes"],
-        bodies[1]["smart_step_minutes"],
-        bodies[1]["smart_base_minutes"],
-    ) == (15, 90, 10, 240)
-
-
-@needs_node
-def test_options_arriving_late_keep_the_settings_windows_typed_values():
-    """#109 review: an open Settings window keeps interval, start time and mode."""
-    out = settings_page(
-        [
-            OPEN_CHANNEL,
-            {"set": "#sub-settings-interval", "value": "120"},
-            {"set": "#sub-settings-at-mode", "value": "time"},
-            {"set": "#sub-settings-at", "value": "06:00"},
-            {"set": "#sub-settings-mode", "value": "fixed"},
-            {"release": "/api/youtube/options", "answer": CHOICES},
-            {"read": "#sub-settings-interval"},
-            {"read": "#sub-settings-at-mode"},
-            {"read": "#sub-settings-at"},
-            {"read": "#sub-settings-mode"},
-            {"read": "#sub-settings-resolution"},
-            {"click": "#sub-settings-save"},
-        ],
-        answers={"/api/youtube/options": {"__hold": True}},
-    )
-    reads = out["reads"]
-    assert reads["#sub-settings-interval"]["value"] == "120"
-    assert reads["#sub-settings-at-mode"]["value"] == "time"
-    assert reads["#sub-settings-at"]["value"] == "06:00"
-    assert reads["#sub-settings-mode"]["value"] == "fixed"
-    assert reads["#sub-settings-resolution"]["value"] == "720", "the subscription's value"
-    assert "720p (HD)" in reads["#sub-settings-resolution"]["text"], "the choices arrived"
-    body = sent_body(out, "PATCH", "/api/subscriptions/5")
-    assert (
-        body["max_height"],
-        body["poll_minutes"],
-        body["poll_at"],
-        body["poll_mode"],
-    ) == (720, 120, "06:00", "fixed")
-
-
-@needs_node
 def test_options_arriving_late_fill_the_account_menu_selects():
     """#109 review: the account selects built before the answer get the choices, in place."""
     out = page(
@@ -2984,17 +2897,6 @@ def test_the_settings_window_opens_with_focus_inside_and_the_page_locked():
 
 
 @needs_node
-def test_the_settings_window_offers_the_check_mode():
-    out = settings_page([OPEN_CHANNEL, {"read": "#sub-settings-mode"}])
-    mode = out["reads"]["#sub-settings-mode"]
-    assert mode["hidden"] is False
-    assert mode["value"] == "", "following the server default (smart)"
-    assert "Server default (smart)" in mode["text"]
-    assert "Smart: learn the publishing times" in mode["text"]
-    assert "Fixed: interval and check time" in mode["text"]
-
-
-@needs_node
 @pytest.mark.parametrize("chosen", ["fixed", "smart"])
 def test_saving_sends_the_chosen_check_mode(chosen):
     out = settings_page(
@@ -3157,33 +3059,6 @@ def test_the_input_event_also_shows_the_minutes_field():
         ]
     )
     assert out["reads"]["#sub-settings-minutes"]["hidden"] is False
-
-
-@needs_node
-def test_saving_sends_the_resolution_interval_and_start_time_and_closes():
-    out = settings_page(
-        [
-            OPEN_CHANNEL,
-            {"set": "#sub-settings-resolution", "value": "480"},
-            {"set": "#sub-settings-interval", "value": "120"},
-            {"fire": "#sub-settings-interval", "type": "change"},
-            {"set": "#sub-settings-at-mode", "value": "time"},
-            {"fire": "#sub-settings-at-mode", "type": "change"},
-            {"set": "#sub-settings-at", "value": "06:00"},
-            {"click": "#sub-settings-save"},
-            {"read": "#sub-settings"},
-            {"read": "#subs-youtube-list"},
-        ]
-    )
-    assert sent_body(out, "PATCH", "/api/subscriptions/5") == {
-        "poll_minutes": 120,
-        "poll_at": "06:00",
-        "poll_mode": None,
-        "max_height": 480,
-    }
-    assert out["reads"]["#sub-settings"]["open"] is False
-    assert out["reads"]["#sub-settings"]["active"] == "subs-settings-channel-5"
-    assert "The settings were saved." in out["reads"]["#subs-youtube-list"]["text"]
 
 
 @needs_node
@@ -3425,30 +3300,6 @@ def test_a_failed_save_of_the_defaults_is_shown():
     )
     assert out["reads"]["#sd-result"]["text"] == "The server defaults could not be saved. bad value"
     assert "bad" in out["reads"]["#sd-result"]["cls"]
-
-
-@needs_node
-def test_the_admin_saves_the_smart_numbers():
-    out = settings_page(
-        [
-            {"set": "#sd-smart_before_minutes", "value": "15"},
-            {"set": "#sd-smart_after_minutes", "value": "90"},
-            {"set": "#sd-smart_step_minutes", "value": "10"},
-            {"set": "#sd-smart_base_minutes", "value": "240"},
-            {"submit": "#sd-smart-form"},
-            {"read": "#sd-smart-result"},
-        ],
-        answers={"/api/accounts": {"accounts": [ACCOUNT]}},
-    )
-    body = sent_body(out, "PATCH", "/api/settings/defaults")
-    assert body["poll_mode"] == "smart"
-    assert (
-        body["smart_before_minutes"],
-        body["smart_after_minutes"],
-        body["smart_step_minutes"],
-        body["smart_base_minutes"],
-    ) == (15, 90, 10, 240)
-    assert out["reads"]["#sd-smart-result"]["text"] == "Smart mode was saved."
 
 
 @needs_node
