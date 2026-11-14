@@ -21,7 +21,7 @@ All of these, every time (it just waits or says why if one is not):
 | Check | If not |
 |---|---|
 | there is a new commit on `main`, and it continues the installed one (a fast-forward) | a history that was rewritten is **not followed** (alert) |
-| GitLab's pipeline for exactly that commit is **green** | running or not there yet: it waits. Red, canceled, skipped: no update, one alert per commit |
+| GitLab's pipeline for exactly that commit is **green** (the pipeline the push to `main` made; the nightly network run and hand-started runs are other pipelines of the same commit and do not count, #106) | running or not there yet: it waits. Red, canceled, skipped: no update, one alert per commit |
 | the stack is healthy right now | no update on top of a problem (alert) |
 | the new `.env.example` has **no new required setting without a default** (a value `changeme`) | no update; the alert names the setting. Fill it in `.env`, and the next run goes ahead |
 | the install folder has no local changes to tracked files | no update (alert); your edits are never overwritten |

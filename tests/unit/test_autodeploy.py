@@ -63,7 +63,8 @@ class World:
         self.said: list[str] = []
         self.commands: list[list[str]] = []
         self.envs: list[dict[str, str]] = []
-        self.pipelines: dict[str, str] = {}  # sha -> status
+        self.pipelines: dict[str, str] = {}  # sha -> status of its push pipeline
+        self.other_pipelines: dict[str, str] = {}  # sha -> status of a NEWER scheduled pipeline
         self.pipeline_http = 200
         self.healthy_by_sha: dict[str, bool] = {}  # what the stack does when started at that sha
         self.default_healthy = True
@@ -142,9 +143,14 @@ class World:
         sha = url.split("sha=")[1].split("&")[0]
         if sha not in self.pipelines:
             return 200, b"[]"
-        other = [{"id": 1, "sha": "f" * 40, "status": "failed"}]
+        other = [{"id": 1, "sha": "f" * 40, "status": "failed", "source": "push"}]
+        newer = (
+            [{"id": 12, "sha": sha, "status": self.other_pipelines[sha], "source": "schedule"}]
+            if sha in self.other_pipelines
+            else []
+        )
         return 200, json.dumps(
-            [{"id": 9, "sha": sha, "status": self.pipelines[sha]}, *other]
+            [*newer, {"id": 9, "sha": sha, "status": self.pipelines[sha], "source": "push"}, *other]
         ).encode()
 
     def token(self, mode: int = 0o600) -> None:
@@ -420,6 +426,29 @@ def test_only_the_pipeline_of_that_exact_commit_counts(world):
     world.publish("feature", pipeline=None)
     world.pipelines["e" * 40] = "success"
     assert run(world).result == "waiting"
+
+
+def test_a_newer_scheduled_pipeline_of_the_same_commit_does_not_count(world):
+    """The nightly network run (#106) is a pipeline of the same commit with one job: a failure of
+    the internet at night must not block a good commit, and its success must not pass a bad one."""
+    sha = world.publish("feature", pipeline="success")
+    world.other_pipelines[sha] = "failed"
+    assert run(world).result == "deployed"
+
+
+def test_a_green_scheduled_pipeline_does_not_make_a_red_commit_deployable(world):
+    sha = world.publish("feature", pipeline="failed")
+    world.other_pipelines[sha] = "success"
+    outcome = run(world)
+    assert outcome.result == "blocked"
+    assert "failed" in outcome.message
+    assert world.docker_calls("up") == []
+
+
+def test_the_pipeline_question_asks_for_the_branchs_own_pipelines_only(world):
+    world.publish("feature")
+    run(world)
+    assert "source=push" in world.requests[0][0]
 
 
 def test_an_unhealthy_stack_is_not_updated(world):
