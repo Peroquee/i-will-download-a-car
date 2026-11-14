@@ -223,17 +223,19 @@ Mediathek Episodes Without Numbers Are Numbered Before They Are Sent
     Click Button    xpath=//button[contains(@class,'search-cancel')]
     Wait Until Keyword Succeeds    5s    0.5s    Element Should Be Enabled    id:search-bulk-download
     Element Should Be Enabled    id:search-bulk-number-apply
+    # Start at 4 (not the default 1), so the typed start number is part of what this case proves.
+    Input Text    id:search-bulk-number-start    4
     Click Button    id:search-bulk-number-apply
     Wait Until Keyword Succeeds    5s    0.5s
-    ...    Element Should Contain    id:search-bulk-result    Numbered 3 episodes (1 to 3)
+    ...    Element Should Contain    id:search-bulk-result    Numbered 3 episodes (4 to 6)
     FOR    ${title}    IN    Der Anfang    Die Mitte    Das Finale
         ${row}=    The Row Of A Hit    ${title}
         Element Should Be Visible    ${row}//div[contains(@class,'search-hit-editor')]
         Element Text Should Be    ${row}//div[contains(@class,'search-hit-editor')]//label[3]    Episode (number)
     END
-    Episode Field Of A Hit Should Be    Der Anfang    1
-    Episode Field Of A Hit Should Be    Die Mitte    2
-    Episode Field Of A Hit Should Be    Das Finale    3
+    Episode Field Of A Hit Should Be    Der Anfang    4
+    Episode Field Of A Hit Should Be    Die Mitte    5
+    Episode Field Of A Hit Should Be    Das Finale    6
     Click Button    id:search-bulk-download
     Wait Until Keyword Succeeds    20s    0.5s
     ...    Element Should Contain    id:search-bulk-result    3 queued
@@ -244,12 +246,12 @@ Mediathek Episodes Without Numbers Are Numbered Before They Are Sent
     Click Element    id:dash-tab-jobs
     Wait Until Element Is Visible    id:dash-jobs-view
     Wait Until Keyword Succeeds    15s    0.5s
-    ...    Element Should Contain    id:dash-active-list    Die Serie S01E01
-    Element Should Contain    id:dash-active-list    Die Serie S01E02
-    Element Should Contain    id:dash-active-list    Die Serie S01E03
+    ...    Element Should Contain    id:dash-active-list    Die Serie S01E04
+    Element Should Contain    id:dash-active-list    Die Serie S01E05
+    Element Should Contain    id:dash-active-list    Die Serie S01E06
     ${jobs}=    Jobs Of The Browser Session
     ${labels}=    Evaluate    sorted(j['label'] for j in $jobs if j['type'] == 'direct')
-    ${expected}=    Create List    Direct - Die Serie S01E01    Direct - Die Serie S01E02    Direct - Die Serie S01E03
+    ${expected}=    Create List    Direct - Die Serie S01E04    Direct - Die Serie S01E05    Direct - Die Serie S01E06
     Should Be Equal    ${labels}    ${expected}    msg=The direct jobs of the three episodes carry the wrong labels.
 
 # A source with 120 hits: the first page has 50, "Load all" fetches the rest (the server paces the
