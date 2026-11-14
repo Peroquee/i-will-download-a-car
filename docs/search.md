@@ -22,6 +22,11 @@ direct-download worker through the VPN proxy. The result lands in the normal Jel
   checks its scheme and host against the source's `allowed_hosts`. Every request goes through
   `SafeFetcher` ([podcasts.md](podcasts.md#how-feeds-and-files-are-fetched-and-why-that-is-safe)): public addresses only, through
   the VPN proxy, with size and time limits.
+* **A stored address is not trusted for being stored.** A torrent that came as a `.torrent` file keeps its
+  source's name with the job (`jobs.source = torrent-url:<source>@<address>`); retrying a failed job applies that
+  source's `allowed_hosts` to the address and every redirect again, and a source that no longer exists fails
+  the retry (409, the job stays failed). Jobs made before the name was stored are retried under the hosts of
+  the sources that hand out torrents (#114).
 * **The query is never logged.** The log line of a search holds the sources asked, the query's
   length, a `query_tag` (8 hex characters of an HMAC under a random per-process key, so a repeat
   is visible within one run but nothing can be reversed from a log), the number of hits, the

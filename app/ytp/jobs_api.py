@@ -51,6 +51,7 @@ from .apiutil import (
     TORRENT_URL_PREFIX,
     hand_to_qbittorrent,
     hand_torrent_file_to_qbittorrent,
+    parse_torrent_source,
     problem,
     visible_to,
 )
@@ -58,6 +59,7 @@ from .clients.qbittorrent import QbitClient, QbitError, Torrent
 from .direct_jobs import JOB_TYPE as DIRECT_JOB_TYPE
 from .jobs import Job
 from .podcast_jobs import JOB_TYPE as PODCAST_JOB_TYPE
+from .search.service import UnknownSource
 from .youtube_jobs import JOB_TYPE as YOUTUBE_JOB_TYPE
 
 logger = logging.getLogger(__name__)
@@ -302,6 +304,14 @@ async def retry_job(job_id: int, request: Request):
     ):
         # Do not requeue a job we cannot hand to qBittorrent: it would sit in the queue forever.
         return problem(503, "the fetcher is not available; see /health", job.id)
+    allow_host = None
+    if source is not None and source.startswith(TORRENT_URL_PREFIX):
+        # The stored address is not trusted for being stored (#114): the source's host rule applies
+        # again, to it and to every redirect, and a source that is gone fails the retry (the job
+        # stays failed, nothing is queued).
+        allow_host, failure = _torrent_file_host_rule(request, source)
+        if failure is not None:
+            return problem(failure[0], failure[1], job.id)
     magnet = source or f"magnet:?xt=urn:btih:{job.external_id}"
     queued, outcome = await asyncio.to_thread(
         jobs.submit_magnet_job, db, job.external_id, metadata_json
@@ -326,13 +336,44 @@ async def retry_job(job_id: int, request: Request):
     if source is not None and source.startswith(TORRENT_URL_PREFIX):
         # A torrent that came as a .torrent file from a search source (#90): fetch it again.
         answer = await hand_torrent_file_to_qbittorrent(
-            db, qbit, request.app.state.fetcher, queued, source[len(TORRENT_URL_PREFIX) :], category
+            db,
+            qbit,
+            request.app.state.fetcher,
+            queued,
+            parse_torrent_source(source)[1],
+            category,
+            allow_host=allow_host,
         )
     else:
         answer = await hand_to_qbittorrent(db, qbit, queued, magnet, category)
     if answer is not None:
         return answer
     return summarize(queued, {}, {})
+
+
+def _torrent_file_host_rule(request: Request, source: str):
+    """(allow_host, None) for the stored `torrent-url:` value of a job, else (None, (status, text)).
+
+    A job made since #114 names its source: that source's `allowed_hosts` rule applies. An older
+    job has only the address: the rule is then "a host that any registered source with torrent
+    downloads allows", which is still a host rule (the address was checked against its source when
+    the job was made, and the source is not recorded)."""
+    search = request.app.state.search
+    if search is None:
+        return None, (503, "the search sources are not available; see /health")
+    name, _ = parse_torrent_source(source)
+    if name is not None:
+        try:
+            return search.spec(name).allows_host, None
+        except UnknownSource:
+            return None, (
+                409,
+                f"the search source {name} of this job no longer exists; search for it again",
+            )
+    specs = [search.spec(each) for each in search.names if "torrent" in search.spec(each).kinds]
+    if not specs:
+        return None, (409, "no search source hands out torrents any more; search for it again")
+    return (lambda host: any(spec.allows_host(host) for spec in specs)), None
 
 
 async def _revive_torrent(qbit: QbitClient, torrent: Torrent, job_id: int) -> None:

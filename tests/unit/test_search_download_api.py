@@ -9,6 +9,7 @@ import json
 import logging
 from collections.abc import Iterator
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -35,11 +36,15 @@ class FakeFetcher:
     def __init__(self):
         self.files: dict[str, bytes | FetchError] = {TORRENT_URL: TORRENT_FILE.read_bytes()}
         self.calls: list[tuple[str, str, int]] = []
+        self.rules: list = []  # the allow_host of each call
 
     def fetch_bytes(
         self, url, *, kind, max_bytes, deadline_seconds=None, require_https=False, allow_host=None
     ):
         self.calls.append((kind, url, max_bytes))
+        self.rules.append(allow_host)
+        if allow_host is not None and not allow_host(urlsplit(url).hostname or ""):
+            raise FetchError("blocked", "the address is not one this source may use")  # as _open
         answer = self.files.get(url)
         if answer is None:
             raise FetchError("not_found", "not found (HTTP 404)")
@@ -367,7 +372,7 @@ def test_a_torrent_file_plan_is_fetched_hashed_uploaded_and_keyed_by_its_infohas
     assert call.files == {"torrents": (f"{TORRENT_HASH}.torrent", TORRENT_FILE.read_bytes())}
     (row,) = rows(world)
     assert (row["type"], row["external_id"], row["source"]) == (
-        "magnet", TORRENT_HASH, f"torrent-url:{TORRENT_URL}",
+        "magnet", TORRENT_HASH, f"torrent-url:archive@{TORRENT_URL}",
     )  # fmt: skip
     again = post(
         world, item_id="file1", target="audiobooks", metadata={"author": "A", "title": "T"}
@@ -407,6 +412,105 @@ def test_a_failed_torrent_file_job_is_retried_by_fetching_the_file_again(world):
     assert world.fetcher.calls == [("torrent", TORRENT_URL, 2 * 1024 * 1024)]
     assert len(world.qbit.calls("torrents/add")) == 2
     assert world.qbit.calls("torrents/add")[1].files["torrents"][1] == TORRENT_FILE.read_bytes()
+
+
+def _failed_torrent_file_job(world):
+    world.qbit.add_result = "Fails."
+    post(world, item_id="file1")
+    world.qbit.add_result = "Ok."
+    world.fetcher.calls.clear()
+    world.fetcher.rules.clear()
+
+
+def _search_with(world, *adapters):
+    world.app.state.search = SearchService(
+        fake_registry(*adapters), world.app.state.settings, lambda: world.app.state.db, context()
+    )
+
+
+def test_a_retry_applies_the_sources_host_rule_to_the_stored_address_and_its_redirects(world):
+    """#114: the stored address is not trusted for being stored; the rule of the source named in
+    `jobs.source` goes to the fetcher, which applies it to the first address and every redirect."""
+    _failed_torrent_file_job(world)
+    assert world.client.post("/api/jobs/1/retry").status_code == 200
+    (rule,) = world.fetcher.rules
+    assert rule is not None, "the retry fetched with no host rule at all"
+    assert rule("archive.example")
+    assert rule("cdn.example")
+    assert not rule("evil.example")
+    assert not rule("www.youtube.com"), "another source's host is not this source's"
+
+
+def test_a_retry_whose_source_no_longer_allows_the_host_fails_and_fetches_nothing(world):
+    _failed_torrent_file_job(world)
+    narrower = FakeAdapter(spec_for("archive", kinds=ALL_KINDS, allowed_hosts=("cdn.example",)))
+    _search_with(world, narrower)
+    answer = world.client.post("/api/jobs/1/retry")
+    assert answer.status_code == 502
+    assert "not one this source may use" in answer.json()["detail"]
+    assert rows(world)[0]["status"] == "failed"
+    assert len(world.qbit.calls("torrents/add")) == 1, "nothing was handed to qBittorrent again"
+
+
+def test_a_retry_whose_source_no_longer_exists_fails_clearly_and_changes_nothing(world):
+    _failed_torrent_file_job(world)
+    _search_with(world, world.tube)  # "archive" is gone from the registry
+    answer = world.client.post("/api/jobs/1/retry")
+    assert answer.status_code == 409
+    assert answer.json()["job_id"] == 1
+    assert "archive" in answer.json()["detail"]
+    assert "no longer exists" in answer.json()["detail"]
+    (row,) = rows(world)
+    assert row["status"] == "failed", "the job is not queued again"
+    assert world.fetcher.calls == []
+    assert len(world.qbit.calls("torrents/add")) == 1
+
+
+def test_a_job_from_before_the_source_was_stored_is_retried_under_the_torrent_sources_hosts(world):
+    """`torrent-url:<url>` (no name): any source with torrent downloads may vouch for the host."""
+    _failed_torrent_file_job(world)
+    with world.app.state.db.transaction() as conn:
+        conn.execute("UPDATE jobs SET source = ? WHERE id = 1", (f"torrent-url:{TORRENT_URL}",))
+    assert world.client.post("/api/jobs/1/retry").status_code == 200
+    (rule,) = world.fetcher.rules
+    assert rule("archive.example")
+    assert not rule("evil.example")
+    assert not rule("www.youtube.com"), "a youtube-only source does not vouch for torrent hosts"
+
+
+def test_an_old_job_with_no_torrent_source_left_fails_clearly(world):
+    _failed_torrent_file_job(world)
+    with world.app.state.db.transaction() as conn:
+        conn.execute("UPDATE jobs SET source = ? WHERE id = 1", (f"torrent-url:{TORRENT_URL}",))
+    _search_with(world, world.tube)
+    answer = world.client.post("/api/jobs/1/retry")
+    assert answer.status_code == 409
+    assert "search for it again" in answer.json()["detail"]
+    assert rows(world)[0]["status"] == "failed"
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (
+            "torrent-url:archive@https://a.example/x.torrent",
+            ("archive", "https://a.example/x.torrent"),
+        ),
+        (
+            "torrent-url:librivox@https://a.example/p?a=b@c",
+            ("librivox", "https://a.example/p?a=b@c"),
+        ),
+        ("torrent-url:https://a.example/x.torrent", (None, "https://a.example/x.torrent")),
+        ("torrent-url:https://a.example/u@h.torrent", (None, "https://a.example/u@h.torrent")),
+    ],
+)
+def test_the_stored_torrent_source_is_read_back_with_or_without_its_name(value, expected):
+    from ytp.apiutil import parse_torrent_source, torrent_source
+
+    assert parse_torrent_source(value) == expected
+    name, url = expected
+    if name is not None:
+        assert torrent_source(name, url) == value
 
 
 def test_a_retry_whose_file_now_has_another_infohash_fails_readably(world):
