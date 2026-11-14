@@ -119,8 +119,9 @@ browser logged an error-level line while the case ran (an uncaught script error,
 `/static/` file, a CSP violation). That is the old aggregate check, now per case, so the failing case is the
 one that did it. Expected lines are listed by name: the 401 of `/api/auth/me` that a page opened before sign-in
 gets (common to all cases), and what a suite provokes on purpose (`${CONSOLE_IGNORE}` in its Variables: a wrong
-password, an invalid form, a failing download, the reload page). Known open item: the page at `/reload-needed`
-has an inline `style` that the CSP refuses (it shows unstyled) and names no icon, so the browser asks a signed-out visitor's `/favicon.ico` (401); `12_page_resilience` lists both until they are fixed.
+password, an invalid form, a failing download, the reload page). The reload page (`/reload-needed`) is the one page that is expected to log a console error: its own
+400, which is its status on purpose (`12_page_resilience` names it); its style and icon are static files, so
+the CSP has nothing to refuse and the browser does not ask for `/favicon.ico` (#115).
 
 **Phones.** A phone is a second browser (`Open A Phone`: touch, a narrow screen, a phone's user agent) with its
 own session, opened for the case and closed afterwards. A phone browser widens its window to fit a page that
