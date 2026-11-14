@@ -51,6 +51,7 @@ def probe() -> YoutubeProbe:
     return YoutubeProbe(proxy=PROXY, timeout=90, socket_timeout=20)
 
 
+@pytest.mark.nightly
 def test_the_real_list_has_the_newest_videos_and_is_cut_off_at_the_limit():
     entries = ChannelLister(probe(), limit=30).list(MKBHD)
     assert 10 <= len(entries) <= 30, "a big channel: the limit is reached, not the whole channel"
@@ -59,12 +60,14 @@ def test_the_real_list_has_the_newest_videos_and_is_cut_off_at_the_limit():
     assert all(e.published is None for e in entries), "the list has no dates (the poller copes)"
 
 
+@pytest.mark.nightly
 def test_a_channel_that_does_not_exist_is_not_found():
     with pytest.raises(ProbeError) as caught:
         ChannelLister(probe()).list("UC" + "a" * 22)
     assert caught.value.kind == "not_found"
 
 
+@pytest.mark.nightly
 def test_a_real_video_tells_when_it_went_online():
     traits = probe().traits_blocking(VideoRef(BIG_BUCK_BUNNY))
     assert isinstance(traits, VideoTraits)

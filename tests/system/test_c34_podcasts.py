@@ -43,6 +43,7 @@ def client():
     return PodcastFeedClient(SafeFetcher(PROXY))
 
 
+@pytest.mark.nightly
 def test_the_real_feed_has_episodes_in_the_expected_shape(client):
     podcast = client.load(FEED)
     assert podcast.title
@@ -52,6 +53,7 @@ def test_the_real_feed_has_episodes_in_the_expected_shape(client):
     assert podcast.image_url is None or podcast.image_url.startswith("https://")
 
 
+@pytest.mark.nightly
 def test_the_cover_is_a_real_picture(client):
     podcast = client.load(FEED)
     assert podcast.image_url
@@ -83,6 +85,7 @@ def test_a_real_episode_is_downloaded_through_the_redirects_and_filed(client, tm
     assert target.parent == library / podcast.title
 
 
+@pytest.mark.nightly
 def test_the_real_resolver_refuses_the_home_network_and_localhost(client):
     for feed in (
         "http://192.168.178.1/feed.xml",

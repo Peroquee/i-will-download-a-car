@@ -150,3 +150,16 @@ def test_a_result_and_a_plan_refuse_unknown_kinds_and_targets():
         SearchResult(source="s", item_id="i", title="t", kind="stream")
     with pytest.raises(ValueError, match="suggested_target"):
         SearchResult(source="s", item_id="i", title="t", suggested_target="elsewhere")
+
+
+@pytest.mark.parametrize("bad", [-1, True, "12", 1.5, object()])
+def test_bad_seeder_values_become_none_and_zero_stays(bad):
+    result = SearchResult(source="s", item_id="i", title="t", seeders=bad, leechers=bad)
+    assert result.seeders is None
+    assert result.leechers is None
+    assert "seeders" not in result.as_dict()
+
+    dead = SearchResult(source="s", item_id="i", title="t", seeders=0, leechers=0)
+    assert dead.seeders == 0
+    assert dead.as_dict()["seeders"] == 0
+    assert dead.as_dict()["leechers"] == 0

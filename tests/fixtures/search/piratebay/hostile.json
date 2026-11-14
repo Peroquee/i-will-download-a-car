@@ -3,8 +3,8 @@
   "id": "20001",
   "name": "<script>alert(1)</script> Hostile 2001",
   "info_hash": "5555555555555555555555555555555555555555",
-  "leechers": "3",
-  "seeders": "120",
+  "leechers": "lots",
+  "seeders": "-5",
   "num_files": "1",
   "size": "1000",
   "username": "uploader",
@@ -49,6 +49,8 @@
   "info_hash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
   "size": "-5",
   "added": "NaN",
+  "seeders": "²",
+  "leechers": 1.5,
   "category": "999"
  },
  {
@@ -57,6 +59,8 @@
   "info_hash": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
   "size": "²",
   "added": "²³",
+  "seeders": "0",
+  "leechers": "3",
   "category": "201"
  },
  "not an object",

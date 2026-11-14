@@ -16,8 +16,8 @@ and downloading a YouTube or a torrent hit makes a job. Since #100 it ticks all 
 them together through the shared target, and checks the summary next to the one failure. Since
 #104 the sources sit in a collapsed options panel, a hit is one compact line (at most 1.3 times as
 tall as its checkbox; the target list and the fields open only after "Download"), and every source
-is a card with a counter and its "load more" buttons at the end. Each check prints its name; the run
-goes on after a failure and exits 1 at the end.
+is a plain section with a counter and its "load more" buttons at the end. Each check prints its
+name; the run goes on after a failure and exits 1 at the end.
 
 The admin (YTP_ADMIN / YTP_ADMIN_PASSWORD) exists when the app starts; the user "alice" is made
 by the accounts page in a check below.
@@ -899,7 +899,7 @@ def a_source_with_120_hits_loads_all_of_them_into_its_group_and_select_all_takes
     hits = page.locator("#search-group-many-hits li")
     expect(hits).to_have_count(50, timeout=20000)
     expect(page.locator("#search-group-many-count")).to_have_text("50 of 120")
-    # The load buttons are at the end of the source's card, below its hits (#104).
+    # The load buttons are at the end of the source's section, below its hits (#104).
     more = page.locator("#search-group-many .search-group-foot #search-group-many-more")
     expect(more).to_be_visible()
     assert more.bounding_box()["y"] > hits.last.bounding_box()["y"], "load more sits below the hits"
@@ -989,10 +989,13 @@ def a_hit_row_is_one_line_at_most_a_third_taller_than_its_checkbox(ctx):
     expect(row.locator("button.search-download")).to_have_attribute("aria-expanded", "false")
     closed = row.bounding_box()["height"]
     assert closed <= row.locator("input.search-select").bounding_box()["height"] * 1.3, closed
-    # A source is a card with a divider (#104).
-    card = page.locator("#search-group-archive")
-    border = card.evaluate("e => getComputedStyle(e).borderTopWidth")
-    assert border == "1px", border
+    # A source is a plain section: one separator line, no frame (#104, #109).
+    group = page.locator("#search-group-archive")
+    edges = group.evaluate(
+        "e => { const s = getComputedStyle(e); return [s.borderTopWidth, s.borderLeftWidth, "
+        "s.borderRightWidth, s.borderRadius, s.boxShadow]; }"
+    )
+    assert edges == ["1px", "0px", "0px", "0px", "none"], edges
 
 
 @check

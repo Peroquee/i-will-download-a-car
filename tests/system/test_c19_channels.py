@@ -20,6 +20,7 @@ from ytp.youtube import ProbeError, YoutubeProbe
 
 pytestmark = [
     pytest.mark.network,
+    pytest.mark.nightly,
     pytest.mark.skipif(
         os.environ.get("YTP_NETWORK_TESTS") != "1",
         reason="set YTP_NETWORK_TESTS=1 (needs internet)",
