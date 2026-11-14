@@ -36,6 +36,9 @@ Go To Login
     Wait Until Element Is Not Visible    id:js-warning
 
 Use English
+    # A phone hides the navigation behind its menu button, and its browser is English already.
+    ${phone}=    Run Keyword And Return Status    Element Should Be Visible    id:menu-open
+    IF    ${phone}    RETURN
     Wait Until Element Is Visible    id:nav-input
     ${label}=    Get Text    id:nav-input
     IF    "${label}" == "Eingabe"
@@ -220,3 +223,37 @@ Stop Arranging
     [Documentation]    Test teardown of the cases that block a script or stage an answer.
     Run Keyword And Ignore Error    Unblock Requests
     Run Keyword And Ignore Error    Forget Staged Answers
+
+Open A Phone
+    [Documentation]    A second browser that is a phone (touch, a narrow screen), signed in as the admin. The
+    ...    desktop browser of the suite stays open; `Close The Phone` returns to it.
+    [Arguments]    ${width}=390    ${height}=844    ${signed_in}=${TRUE}
+    Wait Until Keyword Succeeds    8x    5s    Open Chrome
+    ...    chrome_binary=${CHROME_BINARY}    chromedriver=${CHROMEDRIVER}    selenium_url=${SELENIUM_URL}
+    ...    width=${width}    height=${height}    mobile=${TRUE}    alias=phone
+    Set Selenium Timeout    15s
+    Go To    ${BASE_URL}/
+    Wait Until Element Is Visible    id:login-form
+    # (`Sign In As` would look for the navigation, which a phone hides behind its menu button.)
+    IF    ${signed_in}
+        Input Text    id:login-user    ${ADMIN_USER}
+        Input Password    id:login-password    ${ADMIN_PASSWORD}
+        Click Button    id:login-submit
+        Wait Until Reloaded Page Shows    id:form
+        Wait Until Element Is Not Visible    id:js-warning
+    END
+
+Close The Phone
+    Close Browser
+    Switch Browser    1
+
+Page Should Not Scroll Sideways
+    [Documentation]    The page is not wider than the phone's screen (and, with `${strict}`, no element runs past it).
+    [Arguments]    ${where}    ${width}    ${strict}=${FALSE}
+    ${report}=    Overflow Report    ${width}
+    Log    ${where}: ${report}
+    Should Be True    ${report}[scrollWidth] <= ${width} + 1 and ${report}[inner] <= ${width} + 1
+    ...    msg=${where} scrolls sideways on a phone of ${width} px: ${report}
+    IF    ${strict}
+        Should Be Empty    ${report}[wide]    msg=${where}: elements run past the screen: ${report}[wide]
+    END

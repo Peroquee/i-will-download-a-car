@@ -73,6 +73,12 @@ Selenium of the CI job: a script that must not load is `Block Requests` (`Networ
 answer that is staged or held back is `Stage Answer` (a `fetch` wrapper injected with
 `Page.addScriptToEvaluateOnNewDocument`; `Release Held Answers` lets a held one through).
 
+**Phones.** A phone is a second browser (`Open A Phone`: touch, a narrow screen, a phone's user agent) with its
+own session, opened for the case and closed afterwards. A phone browser widens its window to fit a page that
+is too wide, so `window.innerWidth` alone never objects: the sideways-scroll check (`Page Should Not Scroll
+Sideways`) takes the screen's width and compares the page's width with it, and the strict form also names the
+elements that run past the edge unless a scroll container of their own reaches them.
+
 **Mapping of the old checks.** `tests/system/browser/ui_checks.py` is removed in the last step; each check
 needs a Robot case that proves itself with a **mutation control** (break the feature in the app, the case
 must fail) before its old check is deleted. "Moved" means the Robot case exists and its mutation was run.
@@ -99,7 +105,7 @@ must fail) before its old check is deleted. "Moved" means the Robot case exists 
 | 18 | the admin sets the smart check numbers | `13_settings`: The Admin Sets The Smart Check Numbers (moved) | the limit of `smart_before_minutes` is 600 instead of 60 |
 | 19 | late resolution choices keep the admin panel's typed values | `13_settings`: Late Resolution Choices Keep The Admin Panels Typed Values (moved; the answer is held with `Stage Answer ... hold=True`) | the late answer re-renders the smart numbers |
 | 20 | late resolution choices keep the settings window's typed values | `13_settings`: Late Resolution Choices Keep The Settings Windows Typed Values (moved) | the late answer refills the open window |
-| 21 | on a phone the navigation is touchable and the page does not scroll sideways | planned (layout batch) | |
+| 21 | on a phone the navigation is touchable and the page does not scroll sideways | `14_layout`: On A Phone The Navigation Is Touchable And The Page Does Not Scroll Sideways (moved; a second browser, `Open A Phone`; the width counts, see below) | the menu button is 36 px high (and its global minimum off); the navigation entries are 30 px; the page is 600 px wide |
 | 22 | without its scripts the form warns and ends on the reload page | `12_page_resilience`: Without Its Scripts The Form Warns And Ends On The Reload Page (moved; `Block Requests` on `app.js`) | `/reload-needed` has no route; its page does not say "reload" |
 | 23 | a new server version makes the open page offer a reload | `12_page_resilience`: A New Server Version Makes The Open Page Offer A Reload; The Banner Stays Away While The Version Is The Same (moved; the answer is staged) | the banner is never shown; the banner is shown whatever the version |
 | 24 | a failed YouTube lookup says why, channel and title can be typed | `04_youtube_and_podcast`: A Failed YouTube Lookup Says Why And Channel And Title Can Be Typed (moved; the 502 is staged) | the bot-check explanation is gone; the hint "You can enter channel and title yourself" is empty |
@@ -111,14 +117,14 @@ must fail) before its old check is deleted. "Moved" means the Robot case exists 
 | 30 | unnumbered Mediathek episodes are numbered in date order | `10_search`: Mediathek Episodes Without Numbers Are Numbered Before They Are Sent (moved) | the episode label reads "Episode"; the direct job label loses its `E01` part |
 | 31 | a source with 120 hits loads all of them | `10_search`: Load All Gets Every Hit Of A Source And Select All Takes Them (moved) | the load row moves above the hits; the progress bar value is always 0 |
 | 32 | the options panel works with the keyboard, sources in a row | `10_search`: The Options Panel Works With The Keyboard And Lays The Sources Out In A Row (moved) | the sources are a grid, one per line; the arrow does not turn |
-| 33 | a hit row is one line, at most 1.3x its checkbox | planned (layout batch) | |
-| 34 | on a phone a hit row keeps 44 px targets, no sideways scroll | planned (layout batch) | |
+| 33 | a hit row is one line, at most 1.3x its checkbox | `10_search`: A Hit Row Is One Line At Most A Third Taller Than Its Checkbox (moved) | the row's minimum height is 40 px; a source card has a 2 px border |
+| 34 | on a phone a hit row keeps 44 px targets, no sideways scroll | `10_search`: On A Phone A Hit Row Keeps 44px Targets And Does Not Scroll Sideways (moved) | the phone checkbox target is 30 px; the Download button is 30 px; a source group is 520 px wide |
 | 35 | downloading a YouTube hit shows the job, a torrent hit makes a magnet | `10_search`: A YouTube Hit Can Be Downloaded; A Torrent Hit Can Be Downloaded (moved; the job named in the result line must exist with the right type) | the "queued" text names job #99999 |
 | 36 | an account without admin rights can search and download | `10_search`: A User Without Admin Rights Can Search And Download (moved) | `POST /api/search` is admin-only |
 | 37 | a user changes the own password, the other devices are signed out | `11_auth_security`: A User Changes The Own Password And The Other Devices Are Signed Out (moved) | a password change keeps the other sessions |
 | 38 | a page on another site cannot act with the admin's cookie | `11_auth_security`: A Page On Another Site Cannot Act With The Admins Cookie (moved) | the cross-site (Origin) check is switched off |
-| 39 | the storage bar draws its segments (CSP) | planned (layout batch) | |
-| 40 | separator lines only sit between sections | planned (layout batch) | |
+| 39 | the storage bar draws its segments (CSP) | `14_layout`: The Storage Bar Draws Its Segments In A Real Browser (moved; the dashboard answer is staged; the CSP complaint is read from the console) | the segment width is written as an inline `style` attribute (blocked by the CSP) |
+| 40 | separator lines only sit between sections | `14_layout`: Separator Lines Only Sit Between Sections (moved; staged dashboard with and without a running job) | the input form starts with a line; the summaries lose their line; the status rail loses its border |
 | 41 | no script errors, failed requests or bad static answers | `Browser Console Errors` in the cases of the new suites; the aggregate check goes in the last batch | |
 
 ## Rules

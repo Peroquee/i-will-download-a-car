@@ -372,3 +372,63 @@ A User Without Admin Rights Can Search And Download
     Wait Until Keyword Succeeds    20s    0.5s
     ...    Element Should Contain    ${row}//p[contains(@class,'search-hit-result')]    job #
     The Result Names A Job Of Type    ${row}    magnet
+
+A Hit Row Is One Line At Most A Third Taller Than Its Checkbox
+    [Documentation]    #104: on a computer a row is at most 1.3 times as tall as its checkbox; the title is one
+    ...    line, Download stays visible, and the target list and the fields appear only after a click and
+    ...    go away again; a source is a card with a 1 px border.
+    [Tags]    c43
+    Search For Bunny
+    FOR    ${index}    IN RANGE    1    4
+        ${row}=    Set Variable    xpath=(//li[contains(@class,'search-hit')])[${index}]
+        ${row_box}=    Bounding Box    ${row}
+        ${box_box}=    Bounding Box    ${row}//input[contains(@class,'search-select')]
+        ${title_box}=    Bounding Box    ${row}//*[contains(@class,'search-hit-title')]
+        Should Be True    ${row_box}[height] <= ${box_box}[height] * 1.3
+        ...    msg=Row ${index} is ${row_box}[height] px high, its checkbox ${box_box}[height] px.
+        Should Be True    ${title_box}[height] < 24    msg=The title of row ${index} wraps (${title_box}[height] px).
+        Element Should Be Visible    ${row}//button[contains(@class,'search-download')]
+        Page Should Not Contain Element    ${row}//select[contains(@class,'search-target')]
+        Element Should Not Be Visible    ${row}//*[contains(@class,'search-hit-editor')]
+    END
+    ${row}=    The Row Of A Hit    Big Buck Bunny
+    Click Button    ${row}//button[contains(@class,'search-download')]
+    Wait Until Element Is Visible    ${row}//select[contains(@class,'search-target')]
+    Element Should Be Visible    ${row}//*[contains(@class,'search-hit-editor')]//input
+    Element Attribute Value Should Be    ${row}//button[contains(@class,'search-download')]    aria-expanded    true
+    Click Button    ${row}//button[contains(@class,'search-cancel')]
+    Wait Until Element Is Not Visible    ${row}//select[contains(@class,'search-target')]
+    Element Attribute Value Should Be    ${row}//button[contains(@class,'search-download')]    aria-expanded    false
+    ${closed}=    Bounding Box    ${row}
+    ${box}=    Bounding Box    ${row}//input[contains(@class,'search-select')]
+    Should Be True    ${closed}[height] <= ${box}[height] * 1.3    msg=The closed row is ${closed}[height] px high.
+    ${border}=    Border Width    id:search-group-archive
+    Should Be Equal As Numbers    ${border}    1    msg=A source card has a ${border} px border.
+
+On A Phone A Hit Row Keeps 44px Targets And Does Not Scroll Sideways
+    [Documentation]    #104: the compact row is for a computer; on a phone the checkbox and Download are real 44 px
+    ...    targets, the meta goes under the title and nothing runs past the screen.
+    [Tags]    c43
+    [Teardown]    Close The Phone
+    Open A Phone    390    844
+    Open Search Page
+    Search For Bunny
+    FOR    ${index}    IN RANGE    1    4
+        ${row}=    Set Variable    xpath=(//li[contains(@class,'search-hit')])[${index}]
+        ${select}=    Bounding Box    ${row}//*[contains(@class,'search-hit-select')]
+        ${button}=    Bounding Box    ${row}//button[contains(@class,'search-download')]
+        ${whole}=    Bounding Box    ${row}
+        Should Be True    ${select}[width] >= 44    msg=Checkbox target ${select}
+        Should Be True    ${select}[height] >= 44    msg=Checkbox target ${select}
+        Should Be True    ${button}[height] >= 44    msg=Download is ${button}[height] px high.
+        Should Be True    ${button}[x] + ${button}[width] <= 390    msg=Download runs past the screen: ${button}
+        Should Be True    ${whole}[height] <= 44 * 1.3 + 4    msg=Row ${index} is ${whole}[height] px high.
+    END
+    Page Should Not Scroll Sideways    The search results    390    strict=${TRUE}
+    ${row}=    The Row Of A Hit    Big Buck Bunny
+    Click Button    ${row}//button[contains(@class,'search-download')]
+    Wait Until Element Is Visible    ${row}//select[contains(@class,'search-target')]
+    ${target}=    Bounding Box    ${row}//select[contains(@class,'search-target')]
+    Should Be True    ${target}[height] >= 44    msg=The target list is ${target}[height] px high.
+    Page Should Not Scroll Sideways    The open row    390
+
