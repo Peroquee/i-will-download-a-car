@@ -6,7 +6,7 @@ Documentation     What the page does when its scripts or its server let it down 
 Resource          resources/common.resource
 Suite Setup       Open The App And Sign In As Admin
 Suite Teardown    Close All Browsers
-Test Teardown     Stop Arranging
+Test Teardown     Finish The Case
 
 *** Test Cases ***
 Without Its Scripts The Form Warns And Ends On The Reload Page
@@ -51,6 +51,10 @@ The Banner Stays Away While The Version Is The Same
 
 *** Keywords ***
 Sign Back In After Blocking
+    [Documentation]    Expected here: the blocked script and the 400 of the reload page, whose inline style the
+    ...    CSP refuses (the page shows unstyled; a finding of the code review #67; remove
+    ...    "/reload-needed" from this list when it is fixed).
     Stop Arranging
     Go To    ${BASE_URL}/
     Ensure Signed In As Admin
+    The Browser Console Is Clean    ERR_BLOCKED_BY_CLIENT,/reload-needed

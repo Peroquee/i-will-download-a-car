@@ -13,6 +13,14 @@ ${ADMIN_USER}        boss
 ${ADMIN_PASSWORD}    a long test password
 ${HELPER_PASSWORD}   a long password for the helper accounts
 ${SESSION_COOKIE}    ytp_session
+# Console lines the browser may log in every case: a page that is opened before anybody signed in
+# asks who is signed in and is answered 401 (the sign-in form is the answer; the c43 check did not
+# watch visitors for the same reason).
+${CONSOLE_ALWAYS_EXPECTED}    /api/auth/me - Failed to load resource: the server responded with a status of 401
+# Console lines (comma-separated parts) a suite expects on top of that, because it provokes them
+# on purpose (a wrong password, an invalid form). A suite that expects some sets it in its own
+# *** Variables ***; the case that provokes them should be the only one that sees them.
+${CONSOLE_IGNORE}    ${EMPTY}
 
 *** Keywords ***
 Open The App
@@ -224,6 +232,27 @@ Stop Arranging
     Run Keyword And Ignore Error    Unblock Requests
     Run Keyword And Ignore Error    Forget Staged Answers
 
+The Browser Console Is Clean
+    [Documentation]    The page raised no script error, no request failed and no static file was refused
+    ...    while the case ran (the old c43 check "no script errors, failed requests or bad static
+    ...    answers", now for every case). Console lines of the suite's `${CONSOLE_IGNORE}`, and any
+    ...    given as `${ignore}`, are expected.
+    [Arguments]    ${ignore}=${EMPTY}
+    ${allowed}=    Set Variable    ${CONSOLE_ALWAYS_EXPECTED},${CONSOLE_IGNORE},${ignore}
+    ${errors}=    Browser Console Errors    ignore=${allowed}
+    Should Be Empty    ${errors}    msg=The browser reported errors: ${errors}
+
+Finish The Case
+    [Documentation]    Test teardown: put back what the case arranged, then check the console.
+    [Arguments]    ${ignore}=${EMPTY}
+    Stop Arranging
+    The Browser Console Is Clean    ${ignore}
+
+Back To The Admin And Check The Console
+    [Documentation]    Teardown of a case that signed in as somebody else.
+    Log Out And Sign In As Admin
+    The Browser Console Is Clean
+
 Open A Phone
     [Documentation]    A second browser that is a phone (touch, a narrow screen), signed in as the admin. The
     ...    desktop browser of the suite stays open; `Close The Phone` returns to it.
@@ -244,8 +273,11 @@ Open A Phone
     END
 
 Close The Phone
+    [Documentation]    Check the phone's console, close it and go back to the suite's desktop browser.
+    ${status}    ${message}=    Run Keyword And Ignore Error    The Browser Console Is Clean
     Close Browser
     Switch Browser    1
+    IF    '${status}' == 'FAIL'    Fail    ${message}
 
 Page Should Not Scroll Sideways
     [Documentation]    The page is not wider than the phone's screen (and, with `${strict}`, no element runs past it).

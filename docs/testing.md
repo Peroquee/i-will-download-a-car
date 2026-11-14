@@ -26,10 +26,9 @@ Cross-cutting markers, combinable with any level:
   (`YTP_UI_ROBOT_ARGS="--suite '11 Auth Security'"` runs one suite). Reports land in `reports/robot/`.
   To update Chrome, change `SELENIUM_IMAGE` in `.gitlab-ci.yml` (tag and digest together) and let the pipeline
   run; `tests/ui/lib/ytpbrowser.py` is the only place that knows how Chrome is started.
-- `tests/system/test_c43_browser.py` is the older Playwright version of the same idea (headless Chromium in
-  the Playwright container, gated by `YTP_NETWORK_TESTS=1` and Docker, run by hand on the VM). **It is being
-  replaced by the Robot suites** (see "UI tests: one technology" below) and removed once every check has a
-  Robot case; until then it stays and keeps its checks.
+- The Playwright "c43" browser checks (a Docker image started by hand on the VM) are gone: all 41 checks are
+  Robot cases now and run in CI (see "UI tests: one technology" below). The tag `c43` on those cases marks
+  them (`YTP_UI_ROBOT_ARGS="--include c43"` runs just those).
 - The browser-side tests in `test_web_ui.py` (about 110, including the dashboard smoke test) need `node`: `test:unit` installs Debian's 18 series; in CI they **fail** if it is missing, locally they skip with a loud reason.
 - Tests that build real git repositories (`test_autodeploy.py`) need `git`: the `test:unit` job installs it (Debian's 2.39 series) and the tests **fail** in CI if it is missing; locally they skip with a loud reason.
 - `compose`, `docker`, `tun`, `network`: required capabilities. Missing ones **skip with a reason** locally and **fail** in CI (`REQUIRE_CAPABILITIES=1`), so a broken runner can't produce a green pipeline.
@@ -115,15 +114,25 @@ Selenium of the CI job: a script that must not load is `Block Requests` (`Networ
 answer that is staged or held back is `Stage Answer` (a `fetch` wrapper injected with
 `Page.addScriptToEvaluateOnNewDocument`; `Release Held Answers` lets a held one through).
 
+**The browser console in every case.** Each case ends with `The Browser Console Is Clean`: it fails when the
+browser logged an error-level line while the case ran (an uncaught script error, a failed request, a refused
+`/static/` file, a CSP violation). That is the old aggregate check, now per case, so the failing case is the
+one that did it. Expected lines are listed by name: the 401 of `/api/auth/me` that a page opened before sign-in
+gets (common to all cases), and what a suite provokes on purpose (`${CONSOLE_IGNORE}` in its Variables: a wrong
+password, an invalid form, a failing download, the reload page). Known open item: the page at `/reload-needed`
+has an inline `style` that the CSP refuses (it shows unstyled); `12_page_resilience` lists it until it is fixed.
+
 **Phones.** A phone is a second browser (`Open A Phone`: touch, a narrow screen, a phone's user agent) with its
 own session, opened for the case and closed afterwards. A phone browser widens its window to fit a page that
 is too wide, so `window.innerWidth` alone never objects: the sideways-scroll check (`Page Should Not Scroll
 Sideways`) takes the screen's width and compares the page's width with it, and the strict form also names the
 elements that run past the edge unless a scroll container of their own reaches them.
 
-**Mapping of the old checks.** `tests/system/browser/ui_checks.py` is removed in the last step; each check
-needs a Robot case that proves itself with a **mutation control** (break the feature in the app, the case
-must fail) before its old check is deleted. "Moved" means the Robot case exists and its mutation was run.
+**Mapping of the old checks.** The Playwright script `tests/system/browser/ui_checks.py` and its runner
+`tests/system/test_c43_browser.py` were removed when the last check had a Robot case (#106). Every check
+proved itself with a **mutation control** (break the feature in the app, the case must fail) before its old
+check was deleted; the table is the record of where each went and what breaks it. "Moved" means the Robot case
+exists and its mutation was run.
 
 | # | Old check (`ui_checks.py`) | Robot case | Mutation that makes it fail |
 |---|---|---|---|
@@ -167,7 +176,7 @@ must fail) before its old check is deleted. "Moved" means the Robot case exists 
 | 38 | a page on another site cannot act with the admin's cookie | `11_auth_security`: A Page On Another Site Cannot Act With The Admins Cookie (moved) | the cross-site (Origin) check is switched off |
 | 39 | the storage bar draws its segments (CSP) | `14_layout`: The Storage Bar Draws Its Segments In A Real Browser (moved; the dashboard answer is staged; the CSP complaint is read from the console) | the segment width is written as an inline `style` attribute (blocked by the CSP) |
 | 40 | separator lines only sit between sections | `14_layout`: Separator Lines Only Sit Between Sections (moved; staged dashboard with and without a running job) | the input form starts with a line; the summaries lose their line; the status rail loses its border |
-| 41 | no script errors, failed requests or bad static answers | `Browser Console Errors` in the cases of the new suites; the aggregate check goes in the last batch | |
+| 41 | no script errors, failed requests or bad static answers | every case: its Test Teardown `The Browser Console Is Clean` fails the case on any error-level console line (script error, failed request, refused static file, CSP violation); stricter than c43, which checked one aggregate list for the main page | a script error after start; a stylesheet that is not there; an inline style the CSP refuses |
 
 ## Rules
 
