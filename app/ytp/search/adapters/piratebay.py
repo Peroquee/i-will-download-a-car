@@ -181,7 +181,9 @@ def _text(value: object, limit: int) -> str:
     return " ".join(text.split()) if text else ""
 
 
-def _positive_int(value: object, maximum: int = MAX_SIZE) -> int | None:
+def _positive_int(
+    value: object, maximum: int = MAX_SIZE, *, allow_zero: bool = False
+) -> int | None:
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
@@ -198,6 +200,8 @@ def _positive_int(value: object, maximum: int = MAX_SIZE) -> int | None:
         number = int(text)
     else:
         return None
+    if allow_zero:
+        return number if 0 <= number <= maximum else None
     return number if 0 < number <= maximum else None
 
 
@@ -313,6 +317,8 @@ def _result(entry: object) -> SearchResult | None:
         suggested_target=target,
         suggested_metadata=metadata,
         published=added,
+        seeders=_positive_int(entry.get("seeders"), 10**9, allow_zero=True),
+        leechers=_positive_int(entry.get("leechers"), 10**9, allow_zero=True),
     )
 
 

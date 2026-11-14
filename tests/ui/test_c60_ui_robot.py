@@ -127,7 +127,8 @@ def search_service(app) -> SearchService:
                 page_url="https://archive.example/item/hostile1",
                 size_bytes=1234,
                 licence="",
-                kind="direct",
+                kind="torrent",
+                seeders=0,
                 suggested_target="movies",
                 suggested_metadata={
                     "title": "Hostile",
@@ -144,6 +145,7 @@ def search_service(app) -> SearchService:
                 size_bytes=1234,
                 licence="CC BY 3.0",
                 kind="torrent",
+                seeders=42,
                 suggested_target="movies",
                 suggested_metadata={
                     "title": "Big Buck Bunny",

@@ -135,6 +135,20 @@ def test_a_search_answers_results_and_warnings_in_the_documented_shape(client):
     assert one.queries == ["big buck bunny"]
 
 
+def test_seeders_are_passed_through_and_kept_by_the_cache(client):
+    hit = result("one", "a", "A torrent", kind="torrent", seeders=42, leechers=7)
+    one = FakeAdapter(spec_for("one", kinds=("torrent",)), [hit])
+    install(client, one)
+
+    first = client.post("/api/search", json={"query": "bunny"}).json()["results"][0]
+    assert (first["seeders"], first["leechers"]) == (42, 7)
+    assert one.calls == 1
+
+    again = client.post("/api/search", json={"query": "bunny"}).json()["results"][0]
+    assert (again["seeders"], again["leechers"]) == (42, 7)
+    assert one.calls == 1, "the second search came from the service cache"
+
+
 def test_only_the_named_sources_are_asked(client):
     one = FakeAdapter(spec_for("one"), [result("one", "a")])
     two = FakeAdapter(spec_for("two"), [result("two", "b")])

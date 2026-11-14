@@ -139,12 +139,20 @@ class SearchResult:
     suggested_target: str = "movies"
     suggested_metadata: Mapping[str, Any] = field(default_factory=dict)
     published: int | None = None  # seconds since the epoch, when the source says
+    # The swarm of a torrent, only when the source's own answer states it (#108). 0 is valid:
+    # a dead torrent. Anything else odd (negative, bool, text) becomes None, never a warning.
+    seeders: int | None = None
+    leechers: int | None = None
 
     def __post_init__(self) -> None:
         if self.kind not in KINDS:
             raise ValueError(f"kind must be one of {KINDS}, got {self.kind!r}")
         if self.suggested_target not in TARGETS:
             raise ValueError(f"suggested_target must be one of {TARGETS}")
+        for name in ("seeders", "leechers"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                object.__setattr__(self, name, None)
 
     def as_dict(self) -> dict[str, Any]:
         data = {
@@ -161,6 +169,10 @@ class SearchResult:
         }
         if self.published is not None:  # a source that does not date its hits adds no key
             data["published"] = self.published
+        if self.seeders is not None:
+            data["seeders"] = self.seeders
+        if self.leechers is not None:
+            data["leechers"] = self.leechers
         return data
 
 

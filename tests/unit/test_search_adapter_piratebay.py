@@ -113,6 +113,9 @@ def test_search_maps_the_answer_to_results():
     assert first.licence == ""  # TPB states none
     assert first.size_bytes == 183567938
     assert first.published == 1264712003
+    assert first.seeders == 0  # a dead torrent is reported as 0, not hidden (#108)
+    assert first.leechers == 1
+    assert hits[3].seeders == 1
     assert first.page_url == "https://thepiratebay.org/description.php?id=5316077"
     assert first.suggested_target == "movies"
     assert first.suggested_metadata == {"title": "Big Buck Bunny BDRip XviD-MEDiC"}
@@ -304,6 +307,13 @@ def test_a_hostile_answer_is_skipped_or_kept_as_plain_text():
     # Unicode digits look like digits to `str.isdigit()` but are not numbers here.
     assert hits[2].size_bytes is None
     assert hits[2].published is None
+    # Bad seeder/leecher values become None; a real 0 stays 0 (#108).
+    assert hits[0].seeders is None
+    assert hits[0].leechers is None
+    assert hits[1].seeders is None
+    assert hits[1].leechers is None
+    assert hits[2].seeders == 0
+    assert hits[2].leechers == 3
 
 
 @pytest.mark.parametrize(

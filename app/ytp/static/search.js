@@ -575,6 +575,18 @@
       main.appendChild(title);
       /* The small line: size, duration and date, then the link to the source. */
       var sub = el("div", "search-hit-sub");
+      if (hit.kind === "torrent" && typeof hit.seeders === "number"
+          && isFinite(hit.seeders) && hit.seeders >= 0) {
+        var count = L.searchCount(hit.seeders, ctx.lang());
+        var seeders = el(
+          "span",
+          "search-seeders" + (hit.seeders === 0 ? " search-seeders-zero" : ""),
+          "▲ " + count
+        );
+        seeders.title = t("search.seeders_tip", { n: count });
+        seeders.setAttribute("aria-label", t("search.seeders_tip", { n: count }));
+        sub.appendChild(seeders);
+      }
       var extra = L.searchMeta(hit, ctx.lang());
       if (extra) sub.appendChild(el("p", "search-hit-meta", extra));
 

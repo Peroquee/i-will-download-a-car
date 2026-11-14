@@ -246,6 +246,41 @@ def alpha(steps, first=TWO, **answers):
     return out
 
 
+def one_hit(**extra):
+    return {
+        "results": [hit("alpha", 1, **extra)],
+        "warnings": [],
+        "sources": ["alpha"],
+        "more": {"alpha": False},
+        "capped": {"alpha": False},
+        "total": {"alpha": None},
+    }
+
+
+@needs_node
+def test_a_torrent_hit_shows_seeders_and_zero_gets_the_warning():
+    positive = alpha([{"read": ".search-seeders"}], one_hit(kind="torrent", seeders=1234))
+    badge = positive["reads"][".search-seeders"]
+    assert badge["text"] == "▲ 1,234"
+    assert badge["attrs"]["aria-label"] == "1,234 seeders"
+    assert badge["attrs"]["title"] == "1,234 seeders"
+    assert "search-seeders-zero" not in badge["cls"]
+
+    dead = alpha([{"read": ".search-seeders"}], one_hit(kind="torrent", seeders=0))
+    badge = dead["reads"][".search-seeders"]
+    assert badge["text"] == "▲ 0"
+    assert "search-seeders-zero" in badge["cls"]
+    assert badge["attrs"]["aria-label"] == "0 seeders"
+
+
+@needs_node
+def test_a_hit_without_seeders_or_not_a_torrent_shows_no_badge():
+    none = alpha([{"count": ".search-seeders"}], one_hit(kind="torrent"))
+    assert none["counts"][".search-seeders"] == 0
+    direct = alpha([{"count": ".search-seeders"}], one_hit(kind="direct", seeders=99))
+    assert direct["counts"][".search-seeders"] == 0, "only torrents show seeders"
+
+
 @needs_node
 def test_a_row_has_no_target_list_and_no_fields_until_download_is_clicked():
     out = alpha(
