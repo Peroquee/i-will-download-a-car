@@ -154,12 +154,36 @@ def test_the_lock_runs_out_and_old_failures_are_forgotten():
 def test_a_success_clears_only_the_user_and_the_names_are_normalised():
     limiter = LoginLimiter(clock=Clock())
     user, address = limiter.keys(" Alice ", "10.0.0.1")
-    assert user == limiter.keys("alice", "10.0.0.2")[0]
+    assert user == limiter.keys("alice", "10.0.0.1")[0]
+    assert user != limiter.keys("alice", "10.0.0.2")[0], "the name brake is per address (#112)"
     for _ in range(5):
         limiter.failed(user, address)
     limiter.succeeded(user)
     assert limiter.wait(user) == 0
     assert limiter.wait(address) == 0  # 5 of 30
+
+
+def test_a_rehash_stores_the_new_hash_without_touching_any_session(db):
+    account = accounts.create_with_hash(db, "alice", fast_hash(PASSWORD), "user")
+    token = accounts.new_session(db, account.id)
+    old = accounts.find(db, "alice")[1]
+    assert passwords.needs_rehash(old)
+    assert accounts.rehash_password(db, account.id, PASSWORD, old) is True
+    fresh = accounts.find(db, "alice")[1]
+    assert fresh != old
+    assert not passwords.needs_rehash(fresh)
+    assert passwords.verify_password(PASSWORD, fresh)
+    assert accounts.session_account(db, token) is not None, "a rehash is not a password change"
+
+
+def test_a_rehash_does_not_overwrite_a_hash_that_changed_and_never_raises_for_a_weak_one(db):
+    account = accounts.create_with_hash(db, "alice", fast_hash(PASSWORD), "user")
+    old = accounts.find(db, "alice")[1]
+    accounts.set_password(db, account.id, "another long password")
+    assert accounts.rehash_password(db, account.id, PASSWORD, old) is False
+    current = accounts.find(db, "alice")[1]
+    assert accounts.rehash_password(db, account.id, "short", current) is False  # too weak to hash
+    assert accounts.find(db, "alice")[1] == current
 
 
 def test_the_address_limit_is_higher_than_the_name_limit():

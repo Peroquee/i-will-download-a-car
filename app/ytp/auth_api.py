@@ -126,7 +126,8 @@ async def login(request: Request) -> JSONResponse:
     if old:
         await asyncio.to_thread(accounts.end_session, db, old)
     if stored and passwords.needs_rehash(stored):
-        await asyncio.to_thread(accounts.set_password, db, account.id, body["password"])
+        # Today's parameters, quietly: not a password change, so no other session ends (#112).
+        await asyncio.to_thread(accounts.rehash_password, db, account.id, body["password"], stored)
     token = await asyncio.to_thread(accounts.new_session, db, account.id)
     await asyncio.to_thread(accounts.record_login, db, account.id)
     logger.info("login", extra={"account_id": account.id, "client": address})

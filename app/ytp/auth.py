@@ -13,9 +13,12 @@
   receives the account as `request.state.account`.
 * **CSRF** is the existing same-origin check (`ytp.web.SecurityMiddleware`, outermost) plus
   `SameSite=Strict`.
-* **Guessing is slowed down** (`LoginLimiter`): after 5 failures for a name or 30 for a client
-  address within 15 minutes, further tries are refused for a time that doubles with every
-  failure (at most 15 minutes), a right password included. The proxy has no rate limit. The
+* **Guessing is slowed down** (`LoginLimiter`): after 5 failures for a name *from one address* or
+  30 for a client address within 15 minutes, further tries are refused for a time that doubles
+  with every failure (at most 15 minutes), a right password included. The name brake is per
+  (name, address) on purpose (#112): a stranger's wrong tries slow down that stranger only, so
+  nobody on the LAN can lock the owner out of the admin account; the address brake still stops one
+  address that tries many names. The proxy has no rate limit. The
   client address comes from `X-Forwarded-For` only when the TCP peer is the configured reverse
   proxy (`TRUSTED_PROXY`, resolved once and cached, #76), never from just any private address:
   every container on the compose network is private and could otherwise pick its own key.
@@ -254,7 +257,8 @@ class LoginLimiter:
 
     @staticmethod
     def keys(username: str, address: str) -> tuple[str, str]:
-        return f"user:{username.strip().lower()[:64]}", f"address:{address}"
+        """(the name from this address, this address): the two things a try is counted against."""
+        return f"user:{username.strip().lower()[:64]}|{address}", f"address:{address}"
 
     def _limit(self, key: str) -> int:
         return self.limits[key.split(":", 1)[0]]
