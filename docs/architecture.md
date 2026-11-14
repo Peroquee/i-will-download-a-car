@@ -57,6 +57,7 @@ can read the VPN.
 | Job queue | `db.py`, `timeutil.py`, `jobs.py`, `job_worker.py`, `migrations/` | SQLite in WAL mode; the table `jobs` is the queue and the record of what was ever downloaded; one queue loop and one timestamp format are shared by both download workers |
 | Torrents | `magnet.py`, `clients/qbittorrent.py`, `reconciler.py`, `organizer.py` | add a magnet in the right category; when qBittorrent finishes, **hardlink** the files into the library folder and refresh Jellyfin |
 | Podcasts | `podcasts.py`, `podcast_subscriptions.py`, `podcast_jobs.py`, `podcasts_api.py`, `safefetch.py` | RSS feeds and episodes from arbitrary hosts through the VPN proxy, public addresses only ([podcasts.md](podcasts.md)); files into `Podcasts/<podcast>/` |
+| Search and direct downloads | `search/` (registry, service, adapters), `search_api.py`, `search_download.py`, `direct_jobs.py`, `torrentfile.py`, `static/search.js` | one query across the fixed, reviewed set of legal sources; the browser sends only `{source, item_id}`, the server resolves the address and checks it against the source's `allowed_hosts`; the DirectWorker fetches a plain file through the VPN proxy and files it into the normal libraries ([search.md](search.md)) |
 | YouTube | `youtube.py`, `youtube_download.py`, `youtube_jobs.py` | probe (title, channel), download with yt-dlp through gluetun's proxy, file into `Youtube/<channel>/` |
 | Subscriptions | `channels.py`, `subscriptions.py`, `feeds.py`, `subscription_poller.py` | resolve a channel once, poll its RSS feed slowly, queue only videos published after subscribing |
 | Alerts and dashboard | `alertlog.py`, `monitor.py`, `alerts_api.py`, `dashboard_api.py`, `static/dashboard.js` | an alert log written by a scheduled monitor (VPN changes seen through the watchdog's status, failed jobs, feed errors, disk space), the strip under the VPN bar and `/dashboard` ([dashboard.md](dashboard.md)) |
@@ -82,6 +83,15 @@ downloads and files it -> Jellyfin refresh.
 **A subscribed channel.** The channel id is resolved once. Every minute the poller looks at the
 channels that are due (about hourly each, spread out), reads the RSS feed through the same proxy,
 and queues videos published after the subscription as ordinary YouTube jobs.
+
+**A search result.** `POST /api/search` fans the query out to the switched-on adapters, each
+through `SafeFetcher` and its own token bucket; a source that is slow or down becomes a warning
+next to the other sources' hits. A chosen hit goes to `POST /api/search/download` with
+`{source, item_id, target, metadata}` — never an address. The adapter resolves a `DownloadPlan`,
+the route checks its kind, scheme and host against the source's `allowed_hosts`, and the job is
+handed to qBittorrent, yt-dlp or the DirectWorker exactly like a normal magnet, YouTube or
+podcast download. The DirectWorker fetches the file through the VPN proxy and files it into the
+library.
 
 **Failures are visible.** A job is `queued`, `downloading`, `organizing`, `done` or `failed`; a
 failed job carries its reason, shows in red in the job list and can be retried with one click.
