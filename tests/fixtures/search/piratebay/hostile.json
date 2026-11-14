@@ -51,6 +51,14 @@
   "added": "NaN",
   "category": "999"
  },
+ {
+  "id": "20007",
+  "name": "unicode digits",
+  "info_hash": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+  "size": "²",
+  "added": "²³",
+  "category": "201"
+ },
  "not an object",
  null,
  42
