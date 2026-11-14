@@ -2,6 +2,7 @@
 Resource    resources/common.resource
 Suite Setup       Open The App And Sign In As Admin
 Suite Teardown    Close All Browsers
+Test Teardown     The Browser Console Is Clean
 Test Setup        Open Input Page
 
 *** Test Cases ***
@@ -63,7 +64,7 @@ A Failed YouTube Lookup Says Why And Channel And Title Can Be Typed
     [Documentation]    When YouTube asks for proof of being human the page says so, keeps the form usable and
     ...    makes the job from what the person types. (The refusal is staged: a 502 for the probe.)
     [Tags]    c43
-    [Teardown]    Stop Arranging
+    [Teardown]    Finish The Case
     Stage Answer    /api/youtube/probe    502    {"detail": "YouTube wants proof", "kind": "bot_check"}    method=POST
     ${before}=    Jobs Of The Browser Session
     Go To    ${BASE_URL}/

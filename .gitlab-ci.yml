@@ -226,7 +226,7 @@ test:ui:
   # A real UI without a Docker daemon: the browser is the pinned Selenium service above, the app
   # runs in the pytest process (tests/ui/test_c60_ui_robot.py) with stand-ins for YouTube and
   # downloads. The app listens on all addresses and the browser reaches it under the job
-  # container's own address. These are the Robot suites in tests/ui/robot/ (the former c43 browser
+  # container's own address. These are the Robot suites in tests/ui/robot/ (the former Playwright c43 browser
   # checks included, #106).
   services:
     - name: $SELENIUM_IMAGE

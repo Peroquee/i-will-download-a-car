@@ -1,7 +1,7 @@
 """The compact search page (#104): the helpers of logic.js and the page's behaviour in the node DOM.
 
 The row height, the layout and the touch targets are CSS: the static tests are in test_web_ui.py and
-the browser measurement is in the c43 checks (`tests/system/browser/ui_checks.py`).
+the browser measurement is in the Robot cases `10_search` ("A Hit Row Is One Line ...", #106).
 """
 
 # ruff: noqa: E501

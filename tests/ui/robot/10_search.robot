@@ -2,6 +2,7 @@
 Resource    resources/common.resource
 Suite Setup       Open The App And Sign In As Admin
 Suite Teardown    Close All Browsers
+Test Teardown     The Browser Console Is Clean
 Test Setup        Open Search Page
 
 *** Keywords ***
@@ -81,6 +82,10 @@ Arrow Should Differ From
     [Arguments]    ${old}
     ${now}=    Arrow Transform
     Should Not Be Equal    ${now}    ${old}
+
+*** Variables ***
+# Provoked on purpose: the download case with one failing hit (see common.resource, `The Browser Console Is Clean`).
+${CONSOLE_IGNORE}    /api/search/download - Failed to load resource: the server responded with a status of 502
 
 *** Test Cases ***
 # #96, #104: the five sources are offered in a closed panel that says how many are on; a hostile title
@@ -388,7 +393,7 @@ The Disabled Source Is Greyed Out With A Reason
 # Searching and downloading need no admin (only the source switches do) (#96).
 A User Without Admin Rights Can Search And Download
     [Tags]    c43
-    [Teardown]    Log Out And Sign In As Admin
+    [Teardown]    Back To The Admin And Check The Console
     Make A Helper Account    searcher
     Log Out
     Sign In As    searcher    ${HELPER_PASSWORD}

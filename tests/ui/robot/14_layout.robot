@@ -6,7 +6,7 @@ Documentation     Layout that only a real browser can judge (moved from the c43 
 Resource          resources/common.resource
 Suite Setup       Open The App And Sign In As Admin
 Suite Teardown    Close All Browsers
-Test Teardown     Stop Arranging
+Test Teardown     Finish The Case
 
 *** Variables ***
 ${DASHBOARD_WITH_STORAGE}    {"active": [], "recent": [], "dismissed": 0, "vpn": {"current": {"state": "ok", "since": "2026-11-02T08:00:00Z"}, "history": []}, "disk": {"free_percent": 25, "free_gb": 500, "total_gb": 2000, "total_bytes": 2199023255552, "free_bytes": 549755813888, "categories": {"movies": 536870912000, "series": 0, "audiobooks": 0, "music": 0, "podcasts": 0, "youtube": 0}, "downloads": 107374182400, "other": 322122547200, "at": "2026-11-02T09:55:00Z"}, "deploy": null, "backlogs": []}

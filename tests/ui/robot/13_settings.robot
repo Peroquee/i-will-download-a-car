@@ -7,7 +7,7 @@ Resource          resources/common.resource
 Suite Setup       Open The App And Sign In As Admin
 Suite Teardown    Close All Browsers
 Test Setup        Start From The Defaults
-Test Teardown     Stop Arranging
+Test Teardown     Finish The Case
 
 *** Test Cases ***
 The Subscription Settings Window Saves Resolution And Check Interval

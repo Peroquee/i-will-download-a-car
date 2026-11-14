@@ -6,6 +6,7 @@ Documentation     Sign-in and session security in a real browser (moved from the
 Resource          resources/common.resource
 Suite Setup       Open The App
 Suite Teardown    Close All Browsers
+Test Teardown     The Browser Console Is Clean
 Test Setup        Fresh Visitor
 
 *** Keywords ***
@@ -15,6 +16,10 @@ Fresh Visitor
     Go To    ${BASE_URL}/
     Wait Until Element Is Visible    id:login-form
     Wait Until Element Is Not Visible    id:js-warning
+
+*** Variables ***
+# Provoked on purpose by the cases of this suite (see common.resource, `The Browser Console Is Clean`).
+${CONSOLE_IGNORE}    /api/auth/login - Failed to load resource: the server responded with a status of 4
 
 *** Test Cases ***
 A Visitor Sees Only The Sign In Form And Nothing Is Asked Of The App

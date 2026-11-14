@@ -2,6 +2,7 @@
 Resource    resources/common.resource
 Suite Setup       Open The App And Sign In As Admin
 Suite Teardown    Close All Browsers
+Test Teardown     The Browser Console Is Clean
 Test Setup        Open Dashboard Page
 
 *** Test Cases ***

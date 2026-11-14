@@ -1,7 +1,8 @@
 """Robot keywords for what the UI checks need beyond SeleniumLibrary (#106).
 
-The checks that used to live in `tests/system/browser/ui_checks.py` (Playwright) are Robot cases
-now. Most of what they do is plain SeleniumLibrary. This library adds the few low-level things:
+The checks that used to live in a Playwright script (the "c43" checks, removed in #106) are Robot
+cases now. Most of what they do is plain SeleniumLibrary. This library adds the few low-level
+things:
 
 * starting Chrome, locally or on a remote Selenium (the CI job: a pinned
   `selenium/standalone-chrome` service), with the browser console switched on so a case can ask

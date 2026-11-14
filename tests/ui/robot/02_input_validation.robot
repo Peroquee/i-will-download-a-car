@@ -2,9 +2,12 @@
 Resource    resources/common.resource
 Suite Setup       Open The App And Sign In As Admin
 Suite Teardown    Close All Browsers
+Test Teardown     The Browser Console Is Clean
 Test Setup        Open Input Page
 
 *** Variables ***
+# Provoked on purpose: every case here submits something the server must refuse (422).
+${CONSOLE_IGNORE}    the server responded with a status of 422
 ${MAGNET}    magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 
 *** Test Cases ***
