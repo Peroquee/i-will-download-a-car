@@ -54,6 +54,7 @@ POLICY: dict[tuple[str, str], str] = {
     ("GET", "/"): PUBLIC,
     ("GET", "/dashboard"): PUBLIC,
     ("GET", "/accounts"): PUBLIC,  # the page only; the data behind it is /api/accounts (admin)
+    ("GET", "/search"): PUBLIC,  # the page only; the search itself is for every account (#95)
     ("GET", "/health"): PUBLIC,
     ("GET", "/api/version"): PUBLIC,
     ("POST", "/reload-needed"): PUBLIC,

@@ -30,6 +30,7 @@ from tests.helpers.accounts_app import ADMIN, PASSWORD, fast_hash
 from tests.helpers.fake_qbittorrent import PASSWORD as QBIT_PASSWORD
 from tests.helpers.fake_qbittorrent import USER as QBIT_USER
 from tests.helpers.fake_qbittorrent import FakeQbittorrent
+from tests.helpers.fake_search import FakeAdapter, context, fake_registry, result, spec_for
 from tests.helpers.net import free_port
 from ytp import accounts, alertlog, subscriptions
 from ytp import jobs as job_store
@@ -40,6 +41,8 @@ from ytp.podcast_subscriptions import add as add_podcast_subscription
 from ytp.podcasts import PodcastFeedClient
 from ytp.reconciler import Reconciler
 from ytp.safefetch import Fetched
+from ytp.search.base import DownloadPlan
+from ytp.search.service import SearchService
 from ytp.youtube import VideoInfo
 
 pytestmark = [
@@ -86,6 +89,74 @@ class StandInProbe:
 class NoDownload:
     def download(self, *args, **kwargs):
         raise RuntimeError("the UI test downloads nothing")
+
+
+VIDEO_URL = "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
+MAGNET = "magnet:?xt=urn:btih:" + "a" * 40 + "&dn=Big%20Buck%20Bunny"
+
+
+def search_service(app) -> SearchService:
+    """The fake sources of the search suite (#95/#96): three hits and one source that times out.
+
+    Nothing here uses the network (tests/helpers/fake_search.py); the torrent hit resolves to a
+    magnet that the fake qBittorrent receives.
+    """
+    archive = FakeAdapter(
+        spec_for(
+            "archive",
+            label="Archive",
+            kinds=("torrent", "direct", "youtube"),
+            allowed_hosts=("archive.example",),
+        ),
+        results=[
+            result(
+                "archive",
+                "hostile1",
+                title="<img src=x onerror=alert(1)>",
+                page_url="https://archive.example/item/hostile1",
+                size_bytes=1234,
+                licence="",
+                kind="direct",
+                suggested_target="movies",
+                suggested_metadata={"title": "Hostile", "year": 2024},
+            ),
+            result(
+                "archive",
+                "magnet1",
+                title="Big Buck Bunny",
+                page_url="https://archive.example/item/magnet1",
+                size_bytes=1234,
+                licence="CC BY 3.0",
+                kind="torrent",
+                suggested_target="movies",
+                suggested_metadata={"title": "Big Buck Bunny", "year": 2008},
+            ),
+            result(
+                "archive",
+                "video1",
+                title="Blender Open Movie",
+                page_url="https://evil.example/item/video1",
+                duration_s=635,
+                licence="CC BY 4.0",
+                kind="youtube",
+                suggested_target="video",
+                suggested_metadata={"title": "Blender Open Movie", "channel": "Blender"},
+            ),
+        ],
+    )
+    archive.plans = {
+        "magnet1": DownloadPlan("torrent", MAGNET, "Big Buck Bunny"),
+        "video1": DownloadPlan("youtube", VIDEO_URL, "Blender Open Movie"),
+    }
+    slow = FakeAdapter(spec_for("slow", label="Slow"), delay=5.0)
+    off = FakeAdapter(spec_for("off", label="Off", enabled_by_default=False))
+    return SearchService(
+        fake_registry(archive, slow, off),
+        app.state.settings,
+        lambda: app.state.db,
+        context(),
+        source_timeout=0.8,
+    )
 
 
 def _now() -> str:
@@ -181,6 +252,7 @@ def base_url(tmp_path_factory: pytest.TempPathFactory):
     app.state.youtube = StandInProbe()
     app.state.channels = ChannelResolver(app.state.youtube)
     app.state.youtube_worker.downloader = NoDownload()
+    app.state.search = search_service(app)
     app.state.watchdog_status = OkWatchdog()
     app.state.internet = OkInternet()
     app.state.podcast_feeds = PodcastFeedClient(StubFeedFetcher())

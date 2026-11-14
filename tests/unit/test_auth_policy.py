@@ -74,6 +74,7 @@ def test_the_public_routes_are_the_page_its_files_and_the_login():
         ("GET", "/"),
         ("GET", "/dashboard"),
         ("GET", "/accounts"),
+        ("GET", "/search"),
         ("GET", "/health"),
         ("GET", "/api/version"),
         ("POST", "/reload-needed"),

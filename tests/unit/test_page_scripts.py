@@ -52,6 +52,7 @@ ANSWERS = {
         "choices": [0, 2160, 1440, 1080, 720, 480, 360],
         "can_choose": True,
     },
+    "/api/search/sources": {"sources": []},
     "/api/dashboard": {
         "active": [],
         "recent": [],
@@ -102,6 +103,8 @@ def page(path="/", hash_="", language="en-US", steps=None, answers=None) -> dict
         ("/dashboard", "", "en-GB"),
         ("/dashboard", "#vpn", "de"),
         ("/dashboard", "#alert-7", "en"),
+        ("/search", "", "en"),
+        ("/search", "", "de-DE"),
     ],
 )
 def test_the_scripts_run_to_the_end_without_an_error(path, hash_, language):
@@ -117,6 +120,14 @@ def test_the_page_asks_the_server_for_what_it_shows():
         assert ["GET", path] in fetched
     assert ["GET", "/api/dashboard"] not in fetched
     assert ["GET", "/api/dashboard"] in page("/dashboard")["fetched"]
+
+
+@needs_node
+def test_the_search_page_asks_for_its_sources_only_there():
+    assert ["GET", "/api/search/sources"] not in page("/")["fetched"]
+    search = page("/search")
+    assert ["GET", "/api/search/sources"] in search["fetched"]
+    assert search["errors"] == [], search["errors"]
 
 
 @needs_node

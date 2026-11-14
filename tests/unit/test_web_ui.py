@@ -26,6 +26,7 @@ CSS = (STATIC_DIR / "app.css").read_text(encoding="utf-8")
 APP_JS = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
 AUTH_JS = (STATIC_DIR / "auth.js").read_text(encoding="utf-8")
 LOGIC_JS = (STATIC_DIR / "logic.js").read_text(encoding="utf-8")
+SEARCH_JS = (STATIC_DIR / "search.js").read_text(encoding="utf-8")
 MAGNET = "magnet:?xt=urn:btih:" + "a" * 40
 
 
@@ -52,7 +53,7 @@ def test_the_form_is_served_at_the_root(client):
 
 
 @pytest.mark.parametrize(
-    "name", ["app.css", "app.js", "logic.js", "favicon.svg", "favicon-alert.svg"]
+    "name", ["app.css", "app.js", "logic.js", "search.js", "favicon.svg", "favicon-alert.svg"]
 )
 def test_the_static_files_are_served(client, name):
     response = client.get(f"/static/{name}")
@@ -226,7 +227,9 @@ def test_cross_site_decision_table(headers, expected):
 
 @pytest.mark.security
 def test_nothing_is_loaded_from_another_site():
-    for name, text in {"html": HTML, "css": CSS, "app.js": APP_JS, "logic.js": LOGIC_JS}.items():
+    for name, text in {
+        "html": HTML, "css": CSS, "app.js": APP_JS, "logic.js": LOGIC_JS, "search.js": SEARCH_JS,
+    }.items():  # fmt: skip
         assert not re.search(r"""(?:src|href)\s*=\s*["']?(?:https?:)?//""", text), name
         assert "@import" not in text, name
         assert not re.search(r"url\(\s*[\"']?(?:https?:)?//", text), name
@@ -242,8 +245,9 @@ def test_no_inline_code_so_the_policy_can_forbid_it():
     assert not re.search(r"\son(?:click|load|submit|change|input|error)\s*=", HTML, re.IGNORECASE)
     assert " style=" not in HTML
     assert "<style" not in HTML
-    assert "eval(" not in APP_JS + LOGIC_JS
+    assert "eval(" not in APP_JS + LOGIC_JS + SEARCH_JS
     assert "innerHTML" not in APP_JS, "text is always set with textContent"
+    assert "innerHTML" not in SEARCH_JS, "server text is always set with textContent (#95)"
 
 
 def test_the_page_is_mobile_friendly_and_declares_utf_8():
@@ -478,6 +482,13 @@ def test_every_key_used_in_the_page_and_the_script_exists():
     t = translations(HTML)["en"]
     used = set(re.findall(r'data-i18n(?:-placeholder|-label)?="([\w.-]+)"', HTML))
     used |= {k for k in re.findall(r'\bt\("([\w.]+)"', APP_JS) if not k.endswith(".")}
+    used |= {k for k in re.findall(r'\bt\("([\w.]+)"', SEARCH_JS) if not k.endswith(".")}
+    # The metadata editor's labels come from Logic.searchFields (the same keys the form uses).
+    used |= {
+        "field.title", "field.year", "field.show", "field.season", "field.episode",
+        "field.author", "field.book", "field.artist", "field.album", "yt.channel", "yt.title",
+        "type.movies", "type.series", "type.audiobooks", "type.music", "yt.target_video",
+    }  # fmt: skip
     used |= {
         f"vpn.{s}"
         for s in ("ok", "down", "blind", "starting", "unknown", "mismatch", "stale", "reconnecting")
@@ -998,7 +1009,7 @@ def test_the_logo_and_the_navigation_are_a_sidebar_and_the_page_descriptions_are
 
 def test_every_navigation_item_has_a_decorative_icon():
     nav = re.search(r'<nav id="topnav".*?</nav>', HTML, re.S).group(0)
-    assert nav.count('class="nav-icon"') == 5
+    assert nav.count('class="nav-icon"') == 6
     for icon in re.findall(r'<svg class="nav-icon"[^>]*>', nav):
         assert 'aria-hidden="true"' in icon
 
@@ -1579,6 +1590,7 @@ def test_speed_is_empty_when_nothing_moves():
     ("path", "view"),
     [("/dashboard", "dashboard"), ("/dashboard/", "dashboard"), ("/", "input"),
      ("/accounts", "accounts"), ("/accounts/", "accounts"), ("/accountsx", "input"),
+     ("/search", "search"), ("/search/", "search"), ("/searchx", "input"),
      ("/dashboardx", "input"), ("", "input"), (None, "input")],
 )  # fmt: skip
 def test_the_path_decides_the_view(path, view):
@@ -1589,10 +1601,206 @@ def test_the_path_decides_the_view(path, view):
 @pytest.mark.parametrize(
     ("path", "hash_", "view"),
     [("/", "#subscriptions", "subscriptions"), ("/", "", "input"), ("/", "#other", "input"),
-     ("/dashboard", "#subscriptions", "dashboard"), ("/accounts", "#subscriptions", "accounts")],
+     ("/dashboard", "#subscriptions", "dashboard"), ("/accounts", "#subscriptions", "accounts"),
+     ("/search", "#subscriptions", "search")],
 )  # fmt: skip
 def test_the_subscriptions_hash_is_a_view_of_its_own(path, hash_, view):
     assert run_node(f"L.pageView({json.dumps(path)}, {json.dumps(hash_)})") == view
+
+
+# --- the search page (#95) ----------------------------------------------------------------
+
+
+def test_the_search_page_is_served_at_search(client):
+    response = client.get("/search")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-cache"
+    assert re.search(r'src="/static/search\.js\?v=[0-9a-f]{12}"', response.text)
+
+
+def test_the_navigation_has_a_search_entry():
+    nav = re.search(r'<nav id="topnav".*?</nav>', HTML, re.S).group(0)
+    tag = re.search(r'<a id="nav-search"[^>]*>.*?</a>', nav, re.S)
+    assert tag, "no search entry in the navigation"
+    assert 'href="/search"' in tag.group(0)
+    assert 'data-i18n="nav.search"' in tag.group(0)
+
+
+def test_the_search_section_is_a_view_with_the_required_parts():
+    start = HTML.index('<section id="search"')
+    section = HTML[start : HTML.index("</section>", start)]
+    assert 'data-view="search"' in section
+    assert "data-auth-only" in section
+    field = re.search(r'<input id="search-query"[^>]*>', section)
+    assert field, "no search field"
+    assert 'minlength="2"' in field.group(0)
+    assert 'maxlength="120"' in field.group(0)
+    assert 'id="search-status"' in section
+    assert 'aria-live="polite"' in section
+    assert re.search(r'<ol id="search-results"[^>]*aria-busy="false"', section), "results list"
+    assert 'id="search-warnings"' in section
+    assert 'id="search-sources"' in section
+
+
+def test_the_search_script_is_served_and_follows_the_same_rules(client):
+    assert client.get("/static/search.js").status_code == 200
+    assert 'src="/static/search.js"' in HTML
+    assert HTML.index("search.js") < HTML.index("/static/app.js")
+    assert HTML.index("dashboard.js") < HTML.index("search.js")
+    assert "innerHTML" not in SEARCH_JS, "server text is always set with textContent"
+    assert "eval(" not in SEARCH_JS
+    assert not re.search(r"""(?:src|href)\s*=\s*["']?(?:https?:)?//""", SEARCH_JS)
+    assert not re.search(r"fetch\(\s*[\"']https?:", SEARCH_JS)
+
+
+def test_the_ids_the_search_script_uses_exist_in_the_page():
+    used = set(re.findall(r'\$\("([\w-]+)"\)', SEARCH_JS))
+    present = set(re.findall(r'\bid="([\w-]+)"', HTML))
+    assert used <= present, sorted(used - present)
+
+
+def test_every_key_the_search_uses_exists_in_both_languages():
+    t = translations(HTML)
+    used = {k for k in re.findall(r'\bt\("([\w.]+)"', SEARCH_JS) if not k.endswith(".")}
+    # The fields of the metadata editor and the target choices come from explicit tables.
+    used |= {
+        "field.title", "field.year", "field.show", "field.season", "field.episode",
+        "field.author", "field.book", "field.artist", "field.album", "yt.channel", "yt.title",
+        "type.movies", "type.series", "type.audiobooks", "type.music", "yt.target_video",
+    }  # fmt: skip
+    for lang in ("de", "en"):
+        assert not {key for key in used if key not in t[lang]}, lang
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("url", "hosts", "expected"),
+    [
+        ("https://archive.example/item/1", ["archive.example"],
+         "https://archive.example/item/1"),
+        ("https://cdn.archive.example/x", ["archive.example"], "https://cdn.archive.example/x"),
+        ("https://ARCHIVE.EXAMPLE/x", ["Archive.Example"], "https://ARCHIVE.EXAMPLE/x"),
+        ("https://archive.example:8443/x", ["archive.example"], "https://archive.example:8443/x"),
+        ("http://archive.example/x", ["archive.example"], None),
+        ("https://evil.example/x", ["archive.example"], None),
+        ("https://archive.example.evil.example/x", ["archive.example"], None),
+        ("https://user:pw@archive.example/x", ["archive.example"], None),
+        ("javascript:alert(1)", ["archive.example"], None),
+        ("", ["archive.example"], None),
+        ("https://archive.example/x", [], None),
+    ],
+)  # fmt: skip
+def test_a_result_link_only_on_https_and_an_allowed_host(url, hosts, expected):
+    assert run_node(f"L.searchLink({json.dumps(url)}, {json.dumps(hosts)})") == expected
+
+
+@needs_node
+def test_the_search_payload_carries_the_source_and_item_id_never_a_url():
+    hit = {
+        "source": "archive",
+        "item_id": "m1",
+        "title": "Big Buck Bunny",
+        "page_url": "https://archive.example/m1",
+        "suggested_metadata": {"title": "Big Buck Bunny", "year": 2008},
+    }
+    payload = run_node(
+        f"L.searchPayload({json.dumps(hit)}, 'movies', {json.dumps({'title': 'X', 'year': '1999'})})"
+    )
+    assert payload == {
+        "source": "archive",
+        "item_id": "m1",
+        "target": "movies",
+        "metadata": {"title": "X", "year": 1999},
+    }
+    assert "url" not in payload
+    assert "page_url" not in payload
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("hit", "target", "values", "expected"),
+    [
+        ({"kind": "torrent"}, "movies", {"title": "X"}, {"title": "X"}),
+        ({"kind": "torrent"}, "series", {"title": "Show", "season": "1-3", "episode": ""},
+         {"title": "Show", "season": "1-3"}),
+        ({"kind": "direct"}, "series", {"title": "Show", "season": "2", "episode": "4"},
+         {"title": "Show", "season": 2, "episode": 4}),
+        ({"kind": "torrent"}, "audiobooks", {"author": "A", "title": "B"},
+         {"author": "A", "title": "B"}),
+        ({"kind": "direct"}, "music", {"artist": "A", "album": "B"},
+         {"artist": "A", "album": "B"}),
+        ({"kind": "youtube"}, "music", {"channel": "A", "title": "Track", "album": "B"},
+         {"channel": "A", "title": "Track", "album": "B"}),
+        ({"kind": "direct"}, "video", {"channel": "C", "title": "T"},
+         {"channel": "C", "title": "T"}),
+        ({"kind": "direct"}, "video", {"channel": "", "title": "T"}, {"title": "T"}),
+    ],
+)  # fmt: skip
+def test_the_search_metadata_fits_the_target(hit, target, values, expected):
+    assert (
+        run_node(f"L.searchMetadata({json.dumps(hit)}, {json.dumps(target)}, {json.dumps(values)})")
+        == expected
+    )
+
+
+@needs_node
+def test_the_search_required_fields_and_targets_follow_the_plan_kind():
+    assert run_node("L.searchRequired({kind:'torrent'}, 'movies')") == ["title", "year"]
+    assert run_node("L.searchRequired({kind:'torrent'}, 'series')") == ["title", "season"]
+    assert run_node("L.searchRequired({kind:'direct'}, 'series')") == [
+        "title",
+        "season",
+        "episode",
+    ]
+    assert run_node("L.searchRequired({kind:'torrent'}, 'audiobooks')") == ["author", "title"]
+    assert run_node("L.searchRequired({kind:'direct'}, 'music')") == ["artist", "album"]
+    assert run_node("L.searchRequired({kind:'youtube'}, 'music')") == ["channel", "title"]
+    assert run_node("L.searchRequired({kind:'direct'}, 'video')") == ["channel", "title"]
+    assert run_node("L.searchTargets('torrent')") == [
+        "movies",
+        "series",
+        "audiobooks",
+        "music",
+    ]
+    assert run_node("L.searchTargets('youtube')") == ["video", "music"]
+    assert run_node("L.searchTargets('direct')") == [
+        "movies",
+        "series",
+        "audiobooks",
+        "music",
+        "video",
+    ]
+    assert run_node("L.SEARCH_TARGETS") == [
+        "movies",
+        "series",
+        "audiobooks",
+        "music",
+        "video",
+    ]
+
+
+@needs_node
+def test_a_direct_series_needs_exactly_one_numeric_season_and_an_episode():
+    ok = {"title": "Show", "season": "2", "episode": "4"}
+    assert run_node(f"L.searchProblem({{kind:'direct'}}, 'series', {json.dumps(ok)})") is None
+    for bad in (
+        {"title": "Show", "season": "1-3", "episode": "4"},
+        {"title": "Show", "season": "2", "episode": "0"},
+        {"title": "Show", "season": "", "episode": "4"},
+    ):
+        assert (
+            run_node(f"L.searchProblem({{kind:'direct'}}, 'series', {json.dumps(bad)})") is not None
+        )
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("seconds", "expected"),
+    [(635, "10:35"), (5, "0:05"), (3600, "1:00:00"), (3661, "1:01:01"),
+     (-1, None), (None, None), ("60", None)],
+)  # fmt: skip
+def test_a_duration_is_shown_as_hours_minutes_and_seconds(seconds, expected):
+    assert run_node(f"L.searchDuration({json.dumps(seconds)})") == expected
 
 
 @needs_node
