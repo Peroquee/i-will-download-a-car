@@ -408,7 +408,7 @@ A User Without Admin Rights Can Search And Download
 A Hit Row Is One Line At Most A Third Taller Than Its Checkbox
     [Documentation]    #104: on a computer a row is at most 1.3 times as tall as its checkbox; the title is one
     ...    line, Download stays visible, and the target list and the fields appear only after a click and
-    ...    go away again; a source is a card with a 1 px border.
+    ...    go away again; a source is a plain section with one separator line (#109).
     [Tags]    c43
     Search For Bunny
     FOR    ${index}    IN RANGE    1    4
@@ -434,8 +434,12 @@ A Hit Row Is One Line At Most A Third Taller Than Its Checkbox
     ${closed}=    Bounding Box    ${row}
     ${box}=    Bounding Box    ${row}//input[contains(@class,'search-select')]
     Should Be True    ${closed}[height] <= ${box}[height] * 1.3    msg=The closed row is ${closed}[height] px high.
-    ${border}=    Border Width    id:search-group-archive
-    Should Be Equal As Numbers    ${border}    1    msg=A source card has a ${border} px border.
+    # A source is a plain section: one separator line, no frame (#104, #109).
+    ${edges}=    Execute Javascript
+    ...    var s = getComputedStyle(document.getElementById('search-group-archive'));
+    ...    return [s.borderTopWidth, s.borderLeftWidth, s.borderRightWidth, s.borderRadius, s.boxShadow];
+    Should Be Equal    ${edges}    ${{ ["1px", "0px", "0px", "0px", "none"] }}
+    ...    msg=A source is not a plain section with one separator line: ${edges}
 
 On A Phone A Hit Row Keeps 44px Targets And Does Not Scroll Sideways
     [Documentation]    #104: the compact row is for a computer; on a phone the checkbox and Download are real 44 px
