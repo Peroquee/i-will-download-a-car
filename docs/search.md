@@ -33,12 +33,13 @@ An admin's on/off switch per source is kept in the database (`app_state`, key
 
 ## The sources
 
-The registry is empty until the first adapters land (#92 Internet Archive, #93 MediathekView,
-#94 YouTube, off by default; later #98 LibriVox and #99 Wikimedia Commons). This table is
-filled with every merged adapter.
+The registry holds #92 Internet Archive; #93 MediathekView and #94 YouTube follow (YouTube off
+by default; later #98 LibriVox and #99 Wikimedia Commons). This table is filled with every
+merged adapter.
 
 | Name | What | Legal basis | Download kind |
 |---|---|---|---|
+| `internet_archive` | Internet Archive (`archive.org`): films and audio from its JSON API | The uploader's licence in `metadata.licenseurl`/`rights` is shown with each hit; items without a CC/public-domain statement are marked "Lizenz unbekannt" | torrent, direct |
 
 ## How a search runs
 

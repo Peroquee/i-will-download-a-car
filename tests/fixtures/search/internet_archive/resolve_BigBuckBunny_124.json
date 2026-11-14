@@ -1,0 +1,525 @@
+{
+  "alternate_locations": {
+    "servers": [
+      {
+        "dir": "/0/items/BigBuckBunny_124",
+        "server": "dn710604.ca.archive.org"
+      }
+    ],
+    "workable": [
+      {
+        "dir": "/0/items/BigBuckBunny_124",
+        "server": "dn710604.ca.archive.org"
+      }
+    ]
+  },
+  "created": 1791674146,
+  "d1": "dn801201.us.archive.org",
+  "dir": "/0/items/BigBuckBunny_124",
+  "files": [
+    {
+      "crc32": "c60eed79",
+      "format": "Thumbnail",
+      "md5": "67d0d51232f73d746297dc9535cbd9fd",
+      "mtime": "1417582417",
+      "name": "BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000001.jpg",
+      "original": "Content/big_buck_bunny_720p_surround.avi",
+      "sha1": "84f5a797165fda06dd36ddf805c052213cc2e8a4",
+      "size": "10377",
+      "source": "derivative"
+    },
+    {
+      "crc32": "34dda7f6",
+      "format": "Thumbnail",
+      "md5": "503604303f234b2c31e328492e9c6def",
+      "mtime": "1417582438",
+      "name": "BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000045.jpg",
+      "original": "Content/big_buck_bunny_720p_surround.avi",
+      "sha1": "77a174e45aa7ec294b05aa3b3eeed90533cc7979",
+      "size": "7069",
+      "source": "derivative"
+    },
+    {
+      "crc32": "49fb7cbb",
+      "format": "Thumbnail",
+      "md5": "2ae77c71a9cb54b2672ec94ffb0f9460",
+      "mtime": "1417582457",
+      "name": "BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000075.jpg",
+      "original": "Content/big_buck_bunny_720p_surround.avi",
+      "sha1": "154e1b20bd7b9c15068ac2e73908967cdc971b2c",
+      "size": "7407",
+      "source": "derivative"
+    },
+    {
+      "crc32": "98773661",
+      "format": "Thumbnail",
+      "md5": "5cc16243923495cffa8ad4c96b06a747",
+      "mtime": "1417582478",
+      "name": "BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000105.jpg",
+      "original": "Content/big_buck_bunny_720p_surround.avi",
+      "sha1": "35cb05dff977fbb89e01483bce2b172155178d8b",
+      "size": "5400",
+      "source": "derivative"
+    },
+    {
+      "crc32": "bea559d9",
+      "format": "Thumbnail",
+      "md5": "0cc311b43490951517fc4149ab9389a9",
+      "mtime": "1417582498",
+      "name": "BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000135.jpg",
+      "original": "Content/big_buck_bunny_720p_surround.avi",
+      "sha1": "5fbefc602102d9f757591aaf6f672e58a94a737d",
+      "size": "9202",
+      "source": "derivative"
+    },
+    {
+      "crc32": "80496712",
+      "format": "Thumbnail",
+      "md5": "069b318c6e9b076e0ad78eb62a05fabc",
+      "mtime": "1417582516",
+      "name": "BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000165.jpg",
+      "original": "Content/big_buck_bunny_720p_surround.avi",
+      "sha1": "8688e61dcb4eb2d7adb033811344ab0462365e3d",
+      "size": "9375",
+      "source": "derivative"
+    },
+    {
+      "crc32": "1bab9900",
+      "format": "Thumbnail",
+      "md5": "8db5cf454ce2e702168e992e3762a4fe",
+      "mtime": "1417582537",
+      "name": "BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000195.jpg",
+      "original": "Content/big_buck_bunny_720p_surround.avi",
+      "sha1": "a2e4808820afd23a0d2fe7119a444bfc8541e4a1",
+      "size": "5888",
+      "source": "derivative"
+    },
+    {
+      "crc32": "32493e40",
+      "format": "Thumbnail",
+      "md5": "39b6073c56c24e54704bd54a969d4eb2",
+      "mtime": "1417582556",
+      "name": "BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000225.jpg",
+      "original": "Content/big_buck_bunny_720p_surround.avi",
+      "sha1": "691a553c94dea11dfd8b357a5e7cde123bb5c8ab",
+      "size": "8934",
+      "source": "derivative"
+    },
+    {
+      "crc32": "ad59b54f",
+      "format": "Thumbnail",
+      "md5": "ef7914f52dfd047b0be16cb868a52bd6",
+      "mtime": "1417582576",
+      "name": "BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000255.jpg",
+      "original": "Content/big_buck_bunny_720p_surround.avi",
+      "sha1": "a4e6727c5bf336f720f893a7b8c3e52a011556f3",
+      "size": "9213",
+      "source": "derivative"
+    },
+    {
+      "crc32": "35e34abb",
+      "format": "Thumbnail",
+      "md5": "d0c0e6e060376f7d549ac0fd8505510c",
+      "mtime": "1417582595",
+      "name": "BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000285.jpg",
+      "original": "Content/big_buck_bunny_720p_surround.avi",
+      "sha1": "d4bf98fa45824270273f0fbb7f25adb0923483a1",
+      "size": "5485",
+      "source": "derivative"
+    },
+    {
+      "crc32": "78fffb7a",
+      "format": "Thumbnail",
+      "md5": "4aab1faa2fab442505272e1955be31cc",
+      "mtime": "1417582614",
+      "name": "BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000315.jpg",
+      "original": "Content/big_buck_bunny_720p_surround.avi",
+      "sha1": "a2e41dd3d541562b13b2618ea4c192ad07dfd8e4",
+      "size": "4517",
+      "source": "derivative"
+    },
+    {
+      "crc32": "6a3f66f1",
+      "format": "Thumbnail",
+      "md5": "cefc508089b7d74ba7a5132cd559c427",
+      "mtime": "1417582633",
+      "name": "BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000345.jpg",
+      "original": "Content/big_buck_bunny_720p_surround.avi",
+      "sha1": "fd5879d7c5d4cc951c02d2d089a21fb1ba6e6109",
+      "size": "8525",
+      "source": "derivative"
+    },
+    {
+      "crc32": "0a787bb7",
+      "format": "Thumbnail",
+      "md5": "872bd7344e20b303f061602e66a8962b",
+      "mtime": "1417582653",
+      "name": "BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000375.jpg",
+      "original": "Content/big_buck_bunny_720p_surround.avi",
+      "sha1": "e7ba9d270e3196cb270adf26ef542f0413c7f3bc",
+      "size": "5249",
+      "source": "derivative"
+    },
+    {
+      "crc32": "4933d2c8",
+      "format": "Thumbnail",
+      "md5": "6051c186803e5e2523a7e58b5a6af550",
+      "mtime": "1417582672",
+      "name": "BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000405.jpg",
+      "original": "Content/big_buck_bunny_720p_surround.avi",
+      "sha1": "c721acc7b07c3551e2639f79f9ec527b7be91558",
+      "size": "8635",
+      "source": "derivative"
+    },
+    {
+      "crc32": "18a299db",
+      "format": "Thumbnail",
+      "md5": "02a2c52252781c309ecadcecb73ea187",
+      "mtime": "1417582692",
+      "name": "BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000435.jpg",
+      "original": "Content/big_buck_bunny_720p_surround.avi",
+      "sha1": "a147c4520f66c831138b7efd539d7b12f6d2a09e",
+      "size": "4595",
+      "source": "derivative"
+    },
+    {
+      "crc32": "459106e2",
+      "format": "Thumbnail",
+      "md5": "083a1930474809581a0e406da1810f94",
+      "mtime": "1417582712",
+      "name": "BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000465.jpg",
+      "original": "Content/big_buck_bunny_720p_surround.avi",
+      "sha1": "0805e2734ef0ef5756371044ef6c9c51a20b82a6",
+      "size": "6398",
+      "source": "derivative"
+    },
+    {
+      "crc32": "f587b9f4",
+      "format": "Thumbnail",
+      "md5": "e79ed492f41d029c520d8c0892b4b35d",
+      "mtime": "1417582731",
+      "name": "BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000495.jpg",
+      "original": "Content/big_buck_bunny_720p_surround.avi",
+      "sha1": "47d2ff7ee40773b266ae2a4841ef7cf7cf6bd0c1",
+      "size": "2907",
+      "source": "derivative"
+    },
+    {
+      "crc32": "1ef950d4",
+      "format": "Thumbnail",
+      "md5": "99beb6724ca6eb28432135346eb6b2ef",
+      "mtime": "1417582749",
+      "name": "BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000525.jpg",
+      "original": "Content/big_buck_bunny_720p_surround.avi",
+      "sha1": "f48c2247f600ffecc05ceb3ddbff8ebf23af4693",
+      "size": "4489",
+      "source": "derivative"
+    },
+    {
+      "crc32": "80246087",
+      "format": "Thumbnail",
+      "md5": "e2b853c80dd42d67fb6a77146aebca18",
+      "mtime": "1417582769",
+      "name": "BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000555.jpg",
+      "original": "Content/big_buck_bunny_720p_surround.avi",
+      "sha1": "5aa3e0a37e813f2a3eacd987c77a831deed385ad",
+      "size": "6154",
+      "source": "derivative"
+    },
+    {
+      "crc32": "df545dae",
+      "format": "Thumbnail",
+      "md5": "35b358e9c0d6320901bf049fc0a321e7",
+      "mtime": "1417582789",
+      "name": "BigBuckBunny_124.thumbs/Content/big_buck_bunny_720p_surround_000585.jpg",
+      "original": "Content/big_buck_bunny_720p_surround.avi",
+      "sha1": "c9f918cb2ef558a5ddee27e31e05e8dad1a2821c",
+      "size": "3795",
+      "source": "derivative"
+    },
+    {
+      "btih": "b63eaa9720ee797667ef58ea35ef7d81ab5d1c16",
+      "crc32": "0d148c8b",
+      "format": "Archive BitTorrent",
+      "md5": "a4bbcdfd91445501dd5add160a6befb9",
+      "mtime": "1791673791",
+      "name": "BigBuckBunny_124_archive.torrent",
+      "sha1": "d029de35bbd778b52a6226a0866a10a5308e2988",
+      "size": "20179",
+      "source": "metadata"
+    },
+    {
+      "format": "Metadata",
+      "md5": "688cc1dfaa4c5f37401b2a5ce0245014",
+      "name": "BigBuckBunny_124_files.xml",
+      "source": "original",
+      "summation": "md5"
+    },
+    {
+      "crc32": "3fa49897",
+      "format": "Metadata",
+      "md5": "d586f46683154548e289a5f5a19970fb",
+      "mtime": "1791673784",
+      "name": "BigBuckBunny_124_meta.xml",
+      "sha1": "efbfe6c79986e55a19ffc63aabb9fde206db4b1b",
+      "size": "1514",
+      "source": "original"
+    },
+    {
+      "crc32": "d78e704f",
+      "format": "Metadata",
+      "md5": "e988be6378986ac1b272f42d568b9056",
+      "mtime": "1791673785",
+      "name": "BigBuckBunny_124_reviews.xml",
+      "sha1": "c0759eb25705a72ca14b6632cdd9e726f4d8371e",
+      "size": "3697",
+      "source": "original"
+    },
+    {
+      "crc32": "ee637ff3",
+      "format": "Cinepack",
+      "height": "720",
+      "length": "596.46",
+      "md5": "0da8fe124595f5b206d64cb1400bbefc",
+      "mtime": "1417616731",
+      "name": "Content/big_buck_bunny_720p_surround.avi",
+      "original": "blender_foundation_-_big_buck_bunny_720p.torrent",
+      "sha1": "13ed14cef757cd7797345cb76b30c3d83caf2513",
+      "size": "332243668",
+      "source": "derivative",
+      "width": "1280"
+    },
+    {
+      "crc32": "fe92a874",
+      "format": "Animated GIF",
+      "md5": "9107eca2948bcc89cc0944377bad0acb",
+      "mtime": "1417582406",
+      "name": "Content/big_buck_bunny_720p_surround.gif",
+      "original": "Content/big_buck_bunny_720p_surround.avi",
+      "sha1": "08eccf31d6258d45c16edd15e2fd13ac25aea68a",
+      "size": "276424",
+      "source": "derivative"
+    },
+    {
+      "crc32": "1609e1bf",
+      "format": "h.264",
+      "height": "360",
+      "length": "596.5",
+      "md5": "aa031fc2040afe00241b390dbfda2e4f",
+      "mtime": "1417584441",
+      "name": "Content/big_buck_bunny_720p_surround.mp4",
+      "original": "Content/big_buck_bunny_720p_surround.avi",
+      "sha1": "3bdcef855ca17af11e96b8f8dbaeb4d3e54b996a",
+      "size": "61878609",
+      "source": "derivative",
+      "width": "640"
+    },
+    {
+      "crc32": "87861b76",
+      "format": "Ogg Video",
+      "height": "300",
+      "length": "596.48",
+      "md5": "7fbe1e5a686b131c17c64e1c7af7e7fd",
+      "mtime": "1417585850",
+      "name": "Content/big_buck_bunny_720p_surround.ogv",
+      "original": "Content/big_buck_bunny_720p_surround.avi",
+      "sha1": "a4b16adc157716943ef76181651896ee24636178",
+      "size": "46935223",
+      "source": "derivative",
+      "width": "533"
+    },
+    {
+      "crc32": "7719475f",
+      "format": "Text",
+      "md5": "fc2724b11537f7fc99ef5f04d26e5c93",
+      "mtime": "1417616391",
+      "name": "Description.txt",
+      "original": "blender_foundation_-_big_buck_bunny_720p.torrent",
+      "sha1": "453d1f5153a02a4f438e57a30aaad717ee62ed4f",
+      "size": "590",
+      "source": "derivative"
+    },
+    {
+      "crc32": "c6f281de",
+      "format": "Text",
+      "md5": "6d6640b7f594f3d143f007d26557e9e2",
+      "mtime": "1417616391",
+      "name": "LegalTorrents.txt",
+      "original": "blender_foundation_-_big_buck_bunny_720p.torrent",
+      "sha1": "a8087ac3f3062d438d305c1dfcb59c45a0db273e",
+      "size": "669",
+      "source": "derivative"
+    },
+    {
+      "crc32": "f41471f6",
+      "format": "Text",
+      "md5": "453899553c8e474b37214ec926c8536f",
+      "mtime": "1417616391",
+      "name": "License.txt",
+      "original": "blender_foundation_-_big_buck_bunny_720p.torrent",
+      "sha1": "40b25694c83e6f8a0a271d0f204e99f430ead983",
+      "size": "86",
+      "source": "derivative"
+    },
+    {
+      "crc32": "b0fdea1d",
+      "format": "Item Tile",
+      "md5": "cacc7d0c8e07ecba64de18fa3442bb64",
+      "mtime": "1779046952",
+      "name": "__ia_thumb.jpg",
+      "rotation": "0",
+      "sha1": "85141d098f1a6ce20599929c439692d69ab167d4",
+      "size": "8416",
+      "source": "original"
+    },
+    {
+      "crc32": "abd40894",
+      "format": "BitTorrent",
+      "md5": "4b8040a49915fe90809df41b4702a3fa",
+      "mtime": "1309553829",
+      "name": "blender_foundation_-_big_buck_bunny_720p.torrent",
+      "sha1": "10f85043db9e1cab61baa8088463cc56c3e52d47",
+      "size": "51283",
+      "source": "original"
+    },
+    {
+      "crc32": "74ea0dba",
+      "format": "BitTorrentContents",
+      "md5": "8c09191549a3fc4608db1d0ce34fe72c",
+      "mtime": "1309554544",
+      "name": "blender_foundation_-_big_buck_bunny_720p_torrent.tlg",
+      "original": "blender_foundation_-_big_buck_bunny_720p.torrent",
+      "sha1": "995756122ef2d770c3995d8d3ed3a190bdd32f01",
+      "size": "194",
+      "source": "derivative"
+    },
+    {
+      "crc32": "5b73a951",
+      "format": "BitTorrentContents",
+      "md5": "a2075a958487e1783204af982a6e9fda",
+      "mtime": "1417616750",
+      "name": "blender_foundation_-_big_buck_bunny_720p_torrent.txt",
+      "original": "blender_foundation_-_big_buck_bunny_720p.torrent",
+      "sha1": "3062d890dbf4b71274a49437b748029afd9f9755",
+      "size": "195",
+      "source": "derivative"
+    }
+  ],
+  "files_count": 35,
+  "item_last_updated": 1791673791,
+  "item_size": 441554361,
+  "metadata": {
+    "addeddate": "2011-07-01 21:03:22",
+    "backup_location": "ia903701_6",
+    "collection": [
+      "clear-bits",
+      "open-film-trust"
+    ],
+    "description": "Big Buck Bunny is a comedy about a well-tempered rabbit \"Big Buck\", who finds his day spoiled by the rude actions of the forest bullies, three rodents. In the typical 1950ies cartoon tradition Big Buck then prepares for the rodents a comical revenge.\nThe creative team for the movie were brought together by the Blender Institute from all over the world, including the USA, Denmark, Italy, Germany, the Netherlands, Belgium and Australia. The music has been composed by Jan Morgenstern, who also provided the sound track for the previous Blender production, \"Elephant's Dream\". ",
+    "identifier": "BigBuckBunny_124",
+    "identifier-torrent-infohash": "0E876CE2A1A504F849CA72A5E2BC07347B3BC957",
+    "identifier-torrent-name": "Blender_Foundation_-_Big_Buck_Bunny_720p",
+    "licenseurl": "http://creativecommons.org/licenses/by/3.0/",
+    "mediatype": "movies",
+    "publicdate": "2011-07-01 21:10:23",
+    "sound": "silent",
+    "source": [
+      "blender_foundation_-_big_buck_bunny_720p.torrent",
+      "torrent:urn:sha1:0e876ce2a1a504f849ca72a5e2bc07347b3bc957"
+    ],
+    "subject": "Big Buck; Blender",
+    "title": "Big Buck Bunny",
+    "uploader": "jake@archive.org"
+  },
+  "reviews": [
+    {
+      "createdate": "2021-05-20 20:11:17",
+      "reviewbody": "best movie ever. Better than the best movie ever.",
+      "reviewdate": "2021-05-20 20:11:17",
+      "reviewer": "Tony YT",
+      "reviewer_itemname": "@tony_yt",
+      "reviewtitle": "review",
+      "stars": "5"
+    },
+    {
+      "createdate": "2022-04-14 04:22:05",
+      "reviewbody": "Chungus! chungus 2? chungus, chungus/chungus. Chungus.",
+      "reviewdate": "2022-04-14 04:22:05",
+      "reviewer": "testiclesaucer",
+      "reviewer_itemname": "@testiclesaucer",
+      "reviewtitle": "chungus",
+      "stars": "5"
+    },
+    {
+      "createdate": "2022-06-10 07:06:37",
+      "reviewbody": "Thank you for uploading...Awesome  movie ..Love it ♥️💗",
+      "reviewdate": "2022-06-10 07:06:37",
+      "reviewer": "Brooke1776",
+      "reviewer_itemname": "@brooke1776",
+      "reviewtitle": "GREAT WORK",
+      "stars": "5"
+    },
+    {
+      "createdate": "2023-10-18 23:52:17",
+      "reviewbody": "This movie is so adorable 🤩",
+      "reviewdate": "2023-10-18 23:52:17",
+      "reviewer": "Joey de Lange323",
+      "reviewer_itemname": "@joey_de_lange323",
+      "reviewtitle": "Bug Buck Bunny",
+      "stars": "5"
+    },
+    {
+      "createdate": "2024-03-17 07:38:53",
+      "reviewbody": "I remember when I got my first mp3 player, this was the only movie I had on it. I loved watching this film through the tiny screen on plane rides and whenever I was bored. The storyline is still stuck in my head to this day",
+      "reviewdate": "2024-03-17 07:38:53",
+      "reviewer": "Kai Shibe",
+      "reviewer_itemname": "@kai_shibe",
+      "reviewtitle": "BigBuckBunny",
+      "stars": "5"
+    },
+    {
+      "createdate": "2024-04-16 16:24:29",
+      "reviewbody": "Experience the future of cleaning with Neabot vacuum. This intelligent device combines powerful suction with advanced navigation technology, ensuring every corner of your home is spotless. With app connectivity, scheduling cleaning sessions is effortless. Say goodbye to tedious chores and hello to a cleaner home. Discover Neabot vacuum at <a href=\"https://neabotpet.com/\" rel=\"ugc nofollow\"> neabot</a> and revolutionize your cleaning routine today!",
+      "reviewdate": "2024-04-16 16:24:29",
+      "reviewer": "Alexander8753",
+      "reviewer_itemname": "@alexander8753",
+      "reviewtitle": "Neabot vacuum",
+      "stars": "5"
+    },
+    {
+      "createdate": "2025-09-20 08:26:10",
+      "reviewbody": "You can also watch & download movies free link here: https://archive.org/details/ical-capcut-remastered",
+      "reviewdate": "2025-09-20 08:26:10",
+      "reviewer": "MovReviewer",
+      "reviewer_itemname": "@movreviewer",
+      "reviewtitle": "Cool! Watch more here",
+      "stars": "5"
+    },
+    {
+      "createdate": "2026-05-17 19:42:25",
+      "reviewbody": "I haven't watch this in ages! I still love it thank you!!!",
+      "reviewdate": "2026-05-17 19:42:25",
+      "reviewer": "LydiaA9321",
+      "reviewer_itemname": "@lydiaa9321",
+      "reviewtitle": "My review",
+      "stars": "5"
+    }
+  ],
+  "server": "dn801201.us.archive.org",
+  "simplelists": {
+    "solo_manifest": {
+      "solo_manifest_dn801201": {
+        "sys_changed_by": {
+          "source": "task",
+          "task_id": "5444598730"
+        },
+        "sys_last_changed": "2026-06-16 22:10:07.694172"
+      }
+    }
+  },
+  "solo": true,
+  "uniq": 406331111,
+  "workable_servers": [
+    "dn801201.us.archive.org"
+  ]
+}
