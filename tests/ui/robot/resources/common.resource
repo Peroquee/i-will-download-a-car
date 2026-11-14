@@ -132,6 +132,7 @@ Open Subscriptions Page
     Wait Until Element Is Visible    id:subscriptions
 
 Open Settings Page
+    Ensure Signed In As Admin
     Click Element    id:nav-settings
     Wait Until Element Is Visible    id:settings
 

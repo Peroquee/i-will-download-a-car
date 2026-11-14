@@ -79,6 +79,7 @@ The Smart Mode Toggle Persists
     Wait Until Keyword Succeeds    10s    0.5s    Element Should Contain    id:sd-smart-result    Smart mode was saved.
     Reload Page
     Wait Until Element Is Visible    id:sd-mode
+    Wait Until Keyword Succeeds    10s    0.5s    List Selection Should Be    id:sd-mode    Fixed: interval and check time
     ${value}=    Get Selected List Value    id:sd-mode
     Should Be Equal    ${value}    fixed
     Select From List By Value    id:sd-mode    smart
