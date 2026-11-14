@@ -261,6 +261,7 @@ def the_navigation_groups_expand_and_collapse(ctx):
     expect(page.locator("#nav-dashboard-sub")).to_be_visible()
     expect(page.locator("#nav-dashboard-toggle")).to_have_attribute("aria-expanded", "true")
     expect(page.locator("#dash-tab-overview")).to_have_attribute("aria-current", "page")
+    page.goto(BASE + "/")  # leave the shared page on the form for the checks after this one
 
 
 @check
@@ -276,11 +277,13 @@ def a_deep_link_expands_its_navigation_group_and_the_tab_rows_are_gone(ctx):
     expect(page.locator("#settings-tab-experimental")).to_have_attribute("aria-current", "page")
     expect(page.locator("#dash-tabs")).to_have_count(0)
     expect(page.locator("#settings-tabs")).to_have_count(0)
+    page.goto(BASE + "/")  # leave the shared page on the form for the checks after this one
 
 
 @check
 def a_youtube_link_becomes_a_job(ctx):
     page = ctx.page
+    page.goto(BASE + "/")
     page.fill("#link", LINK)
     expect(page.locator("#f-yt-title")).not_to_have_value("", timeout=20000)
     page.click("#submit")
@@ -295,6 +298,7 @@ def a_youtube_link_becomes_a_job(ctx):
 @check
 def the_dashboard_tab_opens_the_dashboard(ctx):
     page = ctx.page
+    page.goto(BASE + "/")
     page.click("#nav-dashboard")
     expect(page).to_have_url(re.compile(r"/dashboard$"))
     expect(page.locator("#dashboard")).to_be_visible()
