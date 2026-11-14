@@ -1803,6 +1803,87 @@ def test_a_duration_is_shown_as_hours_minutes_and_seconds(seconds, expected):
     assert run_node(f"L.searchDuration({json.dumps(seconds)})") == expected
 
 
+def test_the_search_section_offers_bulk_selection():
+    start = HTML.index('<section id="search"')
+    section = HTML[start : HTML.index("</section>", start)]
+    assert 'id="search-bulk"' in section
+    assert 'id="search-select-all"' in section
+    assert 'id="search-select-none"' in section
+    assert 'id="search-selection-count"' in section
+    assert 'aria-live="polite"' in re.search(
+        r'<p id="search-selection-count"[^>]*>', section
+    ).group(0)
+    assert 'id="search-bulk-target"' in section
+    assert 'id="search-bulk-fields"' in section
+    assert 'id="search-bulk-download"' in section
+    assert 'id="search-bulk-result"' in section
+
+
+def test_the_bulk_selection_keeps_the_touch_targets():
+    rule = re.search(r"\.search-hit-select \{[^}]*\}", CSS).group(0)
+    assert "min-width: 44px" in rule
+    assert "min-height: 44px" in rule
+    controls = re.search(
+        r"\.search button, \.search select, \.search input\[type=\"text\"\],\s*"
+        r"\.search \.search-hit-link \{[^}]*\}",
+        CSS,
+        re.S,
+    ).group(0)
+    assert "min-height: 44px" in controls
+
+
+@needs_node
+def test_the_common_targets_of_a_selection_are_the_ones_every_hit_can_take():
+    hits = [
+        {"kind": "direct", "source": "a", "item_id": "1"},
+        {"kind": "torrent", "source": "a", "item_id": "2"},
+        {"kind": "youtube", "source": "b", "item_id": "3"},
+    ]
+    assert run_node(f"L.searchCommonTargets({json.dumps(hits)})") == ["music"]
+    assert run_node("L.searchCommonTargets([])") == []
+    assert run_node("L.searchCommonTargets([{kind:'youtube'}])") == ["video", "music"]
+
+
+@needs_node
+def test_the_shared_fields_leave_the_per_hit_fields_alone():
+    torrent_and_direct = [{"kind": "torrent"}, {"kind": "direct"}]
+    assert run_node(f"L.searchSharedFields({json.dumps(torrent_and_direct)}, 'series')") == [
+        "title"
+    ]
+    assert run_node(f"L.searchSharedFields({json.dumps(torrent_and_direct)}, 'music')") == [
+        "artist",
+        "album",
+    ]
+    mixed_music = [{"kind": "youtube"}, {"kind": "direct"}]
+    assert run_node(f"L.searchSharedFields({json.dumps(mixed_music)}, 'music')") == ["album"]
+
+
+@needs_node
+def test_a_selection_key_is_the_source_and_the_item_id():
+    assert run_node("L.searchSelectionKey({source:'a', item_id:'1'})") == "a\u00001"
+    first = run_node("L.searchSelectionKey({source:'a', item_id:'1'})")
+    second = run_node("L.searchSelectionKey({source:'b', item_id:'1'})")
+    assert first != second
+
+
+@needs_node
+def test_the_selection_summary_counts_what_happened_and_names_the_reason():
+    expression = (
+        "L.searchSummary({queued: 2, duplicate: 0, failed: 1, reason: 'gone'}, "
+        "(key, vars) => key + ':' + (vars ? vars.n : ''))"
+    )
+    assert run_node(expression) == "search.bulk_queued:2, search.bulk_failed:1 (gone)"
+    expression = (
+        "L.searchSummary({queued: 0, duplicate: 2, failed: 0}, (key, vars) => key + ':' + vars.n)"
+    )
+    assert run_node(expression) == "search.bulk_duplicate:2"
+    expression = (
+        "L.searchSummary({queued: 0, duplicate: 1, failed: 0}, (key, vars) => key + ':' + vars.n)"
+    )
+    assert run_node(expression) == "search.bulk_duplicate_one:1"
+    assert run_node("L.searchSummary({}, () => 'x')") == ""
+
+
 @needs_node
 @pytest.mark.parametrize(
     ("hash_", "expected"),

@@ -118,7 +118,12 @@ def search_service(app) -> SearchService:
                 licence="",
                 kind="direct",
                 suggested_target="movies",
-                suggested_metadata={"title": "Hostile", "year": 2024},
+                suggested_metadata={
+                    "title": "Hostile",
+                    "year": 2024,
+                    "artist": "Artist",
+                    "album": "Album",
+                },
             ),
             result(
                 "archive",
@@ -129,7 +134,12 @@ def search_service(app) -> SearchService:
                 licence="CC BY 3.0",
                 kind="torrent",
                 suggested_target="movies",
-                suggested_metadata={"title": "Big Buck Bunny", "year": 2008},
+                suggested_metadata={
+                    "title": "Big Buck Bunny",
+                    "year": 2008,
+                    "artist": "Artist",
+                    "album": "Album",
+                },
             ),
             result(
                 "archive",
@@ -140,7 +150,11 @@ def search_service(app) -> SearchService:
                 licence="CC BY 4.0",
                 kind="youtube",
                 suggested_target="video",
-                suggested_metadata={"title": "Blender Open Movie", "channel": "Blender"},
+                suggested_metadata={
+                    "title": "Blender Open Movie",
+                    "channel": "Blender",
+                    "album": "Album",
+                },
             ),
         ],
     )

@@ -619,6 +619,72 @@
     return (hours ? hours + ":" : "") + mm + ":" + ss;
   }
 
+  /* A selection key for a hit: a source and item id are unique in one result list. */
+  function searchSelectionKey(hit) {
+    return String(hit && hit.source != null ? hit.source : "") + "\u0000" +
+      String(hit && hit.item_id != null ? hit.item_id : "");
+  }
+
+  /* The targets every selected hit can take. Empty when the kinds do not overlap. */
+  function searchCommonTargets(hits) {
+    if (!Array.isArray(hits) || !hits.length) return [];
+    var common = searchTargets(hits[0].kind);
+    for (var i = 1; i < hits.length; i += 1) {
+      var targets = searchTargets(hits[i].kind);
+      common = common.filter(function (target) {
+        return targets.indexOf(target) >= 0;
+      });
+    }
+    return common;
+  }
+
+  /* Which metadata of a target may be entered once for the whole selection. The per-hit
+     fields stay on the hit: a series' season/episode and a hit's own title are never shared.
+     Only fields every selected hit really has are listed, in this order. */
+  var SEARCH_SHARED_FIELDS = {
+    movies: ["title", "year"],
+    series: ["title"],
+    audiobooks: ["author", "title"],
+    music: ["artist", "channel", "album"],
+    video: ["channel", "title"],
+  };
+
+  function searchSharedFields(hits, target) {
+    if (!Array.isArray(hits) || !hits.length) return [];
+    var shared = SEARCH_SHARED_FIELDS[target] || [];
+    var common = null;
+    hits.forEach(function (hit) {
+      var keys = searchFields(hit, target).map(function (field) { return field[0]; });
+      common = common === null ? keys : common.filter(function (key) {
+        return keys.indexOf(key) >= 0;
+      });
+    });
+    return shared.filter(function (key) { return (common || []).indexOf(key) >= 0; });
+  }
+
+  /* "2 queued, 1 duplicate(s), 1 failed (reason)": only the counts that happened, then the
+     first failure's reason. `format` is the page's translation function. */
+  function searchSummary(counts, format) {
+    counts = counts || {};
+    var parts = [];
+    if (typeof counts.queued === "number" && counts.queued > 0) {
+      parts.push(format("search.bulk_queued", { n: counts.queued }));
+    }
+    if (typeof counts.duplicate === "number" && counts.duplicate > 0) {
+      parts.push(format(
+        counts.duplicate === 1 ? "search.bulk_duplicate_one" : "search.bulk_duplicate",
+        { n: counts.duplicate }
+      ));
+    }
+    if (typeof counts.failed === "number" && counts.failed > 0) {
+      parts.push(format("search.bulk_failed", { n: counts.failed }));
+    }
+    if (!parts.length) return "";
+    var text = parts.join(", ");
+    if (counts.failed && counts.reason) text += " (" + counts.reason + ")";
+    return text;
+  }
+
   return {
     formatBytes: formatBytes,
     formatSpeed: formatSpeed,
@@ -659,6 +725,10 @@
     searchMetadata: searchMetadata,
     searchPayload: searchPayload,
     searchDuration: searchDuration,
+    searchSelectionKey: searchSelectionKey,
+    searchCommonTargets: searchCommonTargets,
+    searchSharedFields: searchSharedFields,
+    searchSummary: searchSummary,
     MIN_YEAR: MIN_YEAR,
     MAX_NUMBER: MAX_NUMBER,
   };

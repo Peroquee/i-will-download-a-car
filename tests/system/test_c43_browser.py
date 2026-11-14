@@ -14,7 +14,9 @@ the resolution and the check interval, and saves the server defaults. Since #80 
 check mode in that window and saves the smart-mode numbers on the accounts page. Since #95/#96 it
 also drives the search page with fake sources (#96): a hostile title stays text, a source that
 times out warns next to the hits, a disallowed host gets no link, and a YouTube or torrent hit
-becomes a job (the fake qBittorrent receives the magnet). Not part of the pipeline: the image is
+becomes a job (the fake qBittorrent receives the magnet). Since #100 it ticks three hits, downloads
+them together with one shared target and one failing hit, and checks the summary and the two jobs.
+Not part of the pipeline: the image is
 large; run it on the VM. `YTP_PLAYWRIGHT_IMAGE` overrides the image (Python
 and the browsers); the matching `playwright` package is installed with pip inside the container
 (`YTP_PLAYWRIGHT_VERSION`).
@@ -119,7 +121,12 @@ def search_service(app):
                 licence="",
                 kind="direct",
                 suggested_target="movies",
-                suggested_metadata={"title": "Hostile", "year": 2024},
+                suggested_metadata={
+                    "title": "Hostile",
+                    "year": 2024,
+                    "artist": "Artist",
+                    "album": "Album",
+                },
             ),
             result(
                 "archive",
@@ -130,7 +137,12 @@ def search_service(app):
                 licence="CC BY 3.0",
                 kind="torrent",
                 suggested_target="movies",
-                suggested_metadata={"title": "Big Buck Bunny", "year": 2008},
+                suggested_metadata={
+                    "title": "Big Buck Bunny",
+                    "year": 2008,
+                    "artist": "Artist",
+                    "album": "Album",
+                },
             ),
             result(
                 "archive",
@@ -141,7 +153,11 @@ def search_service(app):
                 licence="CC BY 4.0",
                 kind="youtube",
                 suggested_target="video",
-                suggested_metadata={"title": "Blender Open Movie", "channel": "Blender"},
+                suggested_metadata={
+                    "title": "Blender Open Movie",
+                    "channel": "Blender",
+                    "album": "Album",
+                },
             ),
         ],
     )

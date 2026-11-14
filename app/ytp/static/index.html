@@ -321,6 +321,23 @@
           <button type="submit" class="primary" id="search-submit" data-i18n="search.submit"></button>
         </div>
         <p id="search-status" class="result search-status" role="status" aria-live="polite" tabindex="-1"></p>
+        <div id="search-bulk" class="search-bulk" hidden>
+          <div class="search-bulk-head">
+            <button type="button" id="search-select-all" class="ghost" data-i18n="search.select_all"></button>
+            <button type="button" id="search-select-none" class="ghost" data-i18n="search.select_none"></button>
+            <p id="search-selection-count" class="search-selection-count" role="status" aria-live="polite"></p>
+          </div>
+          <div id="search-bulk-options" class="search-bulk-options" hidden>
+            <div id="search-bulk-target-row" class="search-hit-controls">
+              <label class="field" for="search-bulk-target" data-i18n="search.target"></label>
+              <select id="search-bulk-target" class="search-target"></select>
+            </div>
+            <div id="search-bulk-fields" class="search-bulk-fields"></div>
+            <button type="button" id="search-bulk-download" class="primary"></button>
+            <p id="search-bulk-result" class="result search-bulk-result" role="status"
+               aria-live="polite" tabindex="-1"></p>
+          </div>
+        </div>
         <ul id="search-warnings" class="search-warnings" role="alert" hidden></ul>
         <ol id="search-results" class="search-results" aria-live="polite" aria-busy="false"></ol>
       </form>
@@ -1087,6 +1104,20 @@
     "search.queued": "in Warteschlange (Job #{id})",
     "search.download_failed": "Der Download hat nicht geklappt.",
     "search.load_sources_failed": "Die Quellen konnten nicht geladen werden.",
+    "search.select_all": "Alle auswählen",
+    "search.select_none": "Auswahl aufheben",
+    "search.select_hit": "Treffer auswählen: {title}",
+    "search.selected_count": "{n} ausgewählt",
+    "search.download_selected": "Ausgewählte herunterladen ({n})",
+    "search.bulk_optional": "Leer = pro Treffer",
+    "search.bulk_no_common": "Die ausgewählten Treffer haben kein gemeinsames Ziel.",
+    "search.bulk_working": "Auswahl wird heruntergeladen …",
+    "search.bulk_queued": "{n} in Warteschlange",
+    "search.bulk_duplicate": "{n} Duplikate",
+    "search.bulk_duplicate_one": "{n} Duplikat",
+    "search.bulk_failed": "{n} fehlgeschlagen",
+    "search.bulk_missing": "Bitte ergänzen: {title}",
+    "search.bulk_apply": "Übernehmen",
     "login.title": "Anmelden",
     "login.user": "Name",
     "login.password": "Passwort",
@@ -1686,6 +1717,20 @@
     "search.queued": "queued (job #{id})",
     "search.download_failed": "The download did not work.",
     "search.load_sources_failed": "The sources could not be loaded.",
+    "search.select_all": "Select all",
+    "search.select_none": "Clear selection",
+    "search.select_hit": "Select result: {title}",
+    "search.selected_count": "{n} selected",
+    "search.download_selected": "Download selected ({n})",
+    "search.bulk_optional": "Empty = per result",
+    "search.bulk_no_common": "The selected results have no common target.",
+    "search.bulk_working": "Downloading the selection …",
+    "search.bulk_queued": "{n} queued",
+    "search.bulk_duplicate": "{n} duplicates",
+    "search.bulk_duplicate_one": "{n} duplicate",
+    "search.bulk_failed": "{n} failed",
+    "search.bulk_missing": "Please complete: {title}",
+    "search.bulk_apply": "Apply",
     "login.title": "Sign in",
     "login.user": "Name",
     "login.password": "Password",
