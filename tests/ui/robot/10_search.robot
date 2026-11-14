@@ -117,7 +117,7 @@ Mediathek Episodes Without Numbers Are Numbered Before They Are Sent
     Click Button    id:search-bulk-download
     Wait Until Keyword Succeeds    5s    0.5s
     ...    Element Should Contain    id:search-bulk-result    Every Mediathek episode needs a number
-    Element Should Contain    id:search-bulk-result    Das Finale
+    Element Should Contain    id:search-bulk-result    Der Anfang
     Click Button    xpath=//button[contains(@class,'search-cancel')]
     Wait Until Keyword Succeeds    5s    0.5s    Element Should Be Enabled    id:search-bulk-download
     Click Button    id:search-bulk-number-apply

@@ -761,7 +761,7 @@ def unnumbered_mediathek_episodes_are_numbered_in_date_order_and_shown_before_se
     page.click("#search-bulk-download")
     result = page.locator("#search-bulk-result")
     expect(result).to_contain_text("Every Mediathek episode needs a number")
-    expect(result).to_contain_text("Das Finale")
+    expect(result).to_contain_text("Der Anfang")
     page.click(".search-cancel")
     expect(page.locator("#search-bulk-download")).to_be_enabled()
     expect(page.locator("#search-bulk-number-apply")).to_be_enabled()
