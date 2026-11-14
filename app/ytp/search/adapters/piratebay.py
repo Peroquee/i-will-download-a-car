@@ -251,15 +251,17 @@ def _suggestion(name: str, category: str, fallback: str) -> tuple[str, dict[str,
     title = sanitize_name(_clean_title(name), fallback)
     metadata: dict[str, Any] = {"title": title}
     if target in ("movies", "series"):
-        year = _year(name)
-        if year is not None:
-            metadata["year"] = year
         episode = EPISODE_RE.search(SEPARATORS.sub(" ", name))
         if episode is not None:
             target = "series"
             metadata["season"] = [int(episode.group(1))]
-            if episode.group(2):
-                metadata["episode"] = int(episode.group(2))
+            number = int(episode.group(2)) if episode.group(2) else 0
+            if number >= 1:  # the form refuses episode 0; such a hit stays a season pack
+                metadata["episode"] = number
+        if target == "movies":  # the series form has no year field
+            year = _year(name)
+            if year is not None:
+                metadata["year"] = year
     elif target in ("music", "audiobooks"):
         left, sep, right = SEPARATORS.sub(" ", name).partition(" - ")
         who = sanitize_name(" ".join(left.split()), "") if sep else ""

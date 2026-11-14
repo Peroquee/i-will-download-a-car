@@ -246,6 +246,29 @@ def test_the_prefilled_metadata_never_breaks_the_forms_own_rules(fixture):
         parse_metadata(fields)
 
 
+@pytest.mark.parametrize(
+    ("name", "category", "expected"),
+    [
+        # A series has no year field: the year in the release name must not be suggested.
+        (
+            "The.Office.US.2005.S01E01.1080p",
+            "208",
+            {"title": "The Office US", "season": [1], "episode": 1},
+        ),
+        # A movie category with an episode in the name is a series, still without a year.
+        ("Show.2005.S01E01.1080p", "201", {"title": "Show", "season": [1], "episode": 1}),
+        # E00 is not an episode number the form accepts: the hit stays a season pack.
+        ("Show.S00E00.1080p", "208", {"title": "Show", "season": [0]}),
+        ("Show.S01E00.1080p", "205", {"title": "Show", "season": [1]}),
+    ],
+)
+def test_a_series_suggestion_is_metadata_the_form_accepts(name, category, expected):
+    target, metadata = tpb._suggestion(name, category, "1")
+    assert target == "series"
+    assert metadata == expected
+    parse_metadata({**metadata, "type": target})
+
+
 def test_a_hostile_answer_is_skipped_or_kept_as_plain_text():
     hits = adapter_for(FixtureFetcher("hostile.json")).search("x", 25, deadline())
     assert [h.item_id for h in hits] == ["20001", "20006"]
