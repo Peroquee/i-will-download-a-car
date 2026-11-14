@@ -1,0 +1,192 @@
+{
+  "books": [
+    {
+      "id": "990001",
+      "title": "<script>alert(\"x\")</script> Böses Buch & <b>mehr</b>",
+      "url_librivox": "https://evil.example/book/990001",
+      "url_iarchive": "https://evil.example/details/evil_item",
+      "totaltimesecs": "999999999999999999999999999999",
+      "authors": [
+        {
+          "first_name": "<b onclick=alert(1)>Evil</b>",
+          "last_name": "Author/Two"
+        }
+      ],
+      "sections": []
+    },
+    {
+      "id": "990002",
+      "title": "ÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜ",
+      "url_librivox": "https://librivox.org/test-book/",
+      "url_iarchive": "https://www.archive.org/details/test_book_librivox",
+      "totaltimesecs": "3600",
+      "authors": [
+        {
+          "id": "1",
+          "first_name": "Jane",
+          "last_name": "Doe"
+        }
+      ],
+      "sections": []
+    },
+    {
+      "id": null,
+      "title": "Ohne Kennung",
+      "url_librivox": "https://librivox.org/test-book/",
+      "url_iarchive": "https://www.archive.org/details/test_book_librivox",
+      "totaltimesecs": "3600",
+      "authors": [
+        {
+          "id": "1",
+          "first_name": "Jane",
+          "last_name": "Doe"
+        }
+      ],
+      "sections": []
+    },
+    {
+      "id": "../../etc/passwd",
+      "title": "Unsaubere Kennung",
+      "url_librivox": "https://librivox.org/test-book/",
+      "url_iarchive": "https://www.archive.org/details/test_book_librivox",
+      "totaltimesecs": "3600",
+      "authors": [
+        {
+          "id": "1",
+          "first_name": "Jane",
+          "last_name": "Doe"
+        }
+      ],
+      "sections": []
+    },
+    "this is not a book",
+    5,
+    null,
+    {
+      "id": "990003",
+      "title": "Seltsame Felder",
+      "url_librivox": "",
+      "url_iarchive": "",
+      "totaltimesecs": "nope",
+      "authors": [
+        {
+          "first_name": 42,
+          "last_name": null
+        },
+        "not an author"
+      ],
+      "sections": []
+    },
+    {
+      "id": "990004",
+      "title": "Ein einziges Kapitel",
+      "url_librivox": "https://librivox.org/test-book/",
+      "url_iarchive": "",
+      "totaltimesecs": "3600",
+      "authors": [
+        {
+          "id": "1",
+          "first_name": "Jane",
+          "last_name": "Doe"
+        }
+      ],
+      "sections": [
+        {
+          "section_number": "1",
+          "listen_url": "https://www.archive.org/download/one_chapter/one_chapter.mp3"
+        }
+      ]
+    },
+    {
+      "id": "990005",
+      "title": "Fremder Dateihost",
+      "url_librivox": "https://librivox.org/test-book/",
+      "url_iarchive": "",
+      "totaltimesecs": "3600",
+      "authors": [
+        {
+          "id": "1",
+          "first_name": "Jane",
+          "last_name": "Doe"
+        }
+      ],
+      "sections": [
+        {
+          "listen_url": "https://evil.example/one.mp3"
+        }
+      ]
+    },
+    {
+      "id": "990006",
+      "title": "Viele Kapitel ohne Archiv",
+      "url_librivox": "https://librivox.org/test-book/",
+      "url_iarchive": "",
+      "totaltimesecs": "3600",
+      "authors": [
+        {
+          "id": "1",
+          "first_name": "Jane",
+          "last_name": "Doe"
+        }
+      ],
+      "sections": [
+        {
+          "listen_url": "https://www.archive.org/download/many/a.mp3"
+        },
+        {
+          "listen_url": "https://www.archive.org/download/many/b.mp3"
+        }
+      ]
+    },
+    {
+      "id": "990007",
+      "title": "Nur die Zip-Adresse",
+      "url_librivox": "https://librivox.org/test-book/",
+      "url_iarchive": "",
+      "totaltimesecs": "3600",
+      "authors": [
+        {
+          "id": "1",
+          "first_name": "Jane",
+          "last_name": "Doe"
+        }
+      ],
+      "sections": [],
+      "url_zip_file": "https://archive.org/compress/zip_only_book/formats=64KBPS MP3&file=/zip_only_book.zip"
+    },
+    {
+      "id": "990008",
+      "title": "Pfad mit Rückweg",
+      "url_librivox": "https://librivox.org/test-book/",
+      "url_iarchive": "https://archive.org/details/../../etc/passwd",
+      "totaltimesecs": "3600",
+      "authors": [
+        {
+          "id": "1",
+          "first_name": "Jane",
+          "last_name": "Doe"
+        }
+      ],
+      "sections": []
+    },
+    {
+      "id": "990009",
+      "title": "Unverschlüsselte Datei",
+      "url_librivox": "https://librivox.org/test-book/",
+      "url_iarchive": "",
+      "totaltimesecs": "3600",
+      "authors": [
+        {
+          "id": "1",
+          "first_name": "Jane",
+          "last_name": "Doe"
+        }
+      ],
+      "sections": [
+        {
+          "listen_url": "http://archive.org/download/plain/a.mp3"
+        }
+      ]
+    }
+  ]
+}

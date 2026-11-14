@@ -1,0 +1,438 @@
+{
+  "books": [
+    {
+      "id": "314",
+      "title": "Adventures of Sherlock Holmes",
+      "description": "The Adventures of Sherlock Holmes is a collection of twelve stories by Arthur Conan Doyle, featuring his famous detective. They were originally published in the Strand Magazine from July 1891 to June 1892. The title character was named after famous American poet Oliver Wendell Holmes, Sr. (Summary from Wikipedia)",
+      "url_text_source": "https://www.gutenberg.org/etext/1661",
+      "language": "English",
+      "copyright_year": "1892",
+      "num_sections": "12",
+      "url_rss": "https://librivox.org/rss/314",
+      "url_zip_file": "https://archive.org/compress/adventures_holmes/formats=64KBPS MP3&file=/adventures_holmes.zip",
+      "url_project": "https://en.wikipedia.org/wiki/The_Adventures_of_Sherlock_Holmes",
+      "url_librivox": "https://librivox.org/the-adventures-of-sherlock-holmes/",
+      "url_other": "",
+      "totaltime": "10:17:59",
+      "totaltimesecs": 37079,
+      "authors": [
+        {
+          "id": "467",
+          "first_name": "Sir Arthur Conan",
+          "last_name": "Doyle",
+          "dob": "1859",
+          "dod": "1930"
+        }
+      ],
+      "url_iarchive": "https://www.archive.org/details/adventures_holmes",
+      "sections": [
+        {
+          "id": "125094",
+          "section_number": "1",
+          "title": "A Scandal in Bohemia",
+          "listen_url": "https://www.archive.org/download/adventures_holmes/adventureholmes_01_doyle_64kb.mp3",
+          "language": "English",
+          "playtime": "3906",
+          "file_name": null,
+          "readers": [
+            {
+              "reader_id": "492",
+              "display_name": "TBOL3"
+            }
+          ]
+        },
+        {
+          "id": "125095",
+          "section_number": "2",
+          "title": "The Red-Headed League",
+          "listen_url": "https://www.archive.org/download/adventures_holmes/adventureholmes_02_doyle_64kb.mp3",
+          "language": "English",
+          "playtime": "3546",
+          "file_name": null,
+          "readers": [
+            {
+              "reader_id": "19",
+              "display_name": "Kara Shallenberg (1969-2023)"
+            }
+          ]
+        },
+        {
+          "id": "125096",
+          "section_number": "3",
+          "title": "A Case of Identity",
+          "listen_url": "https://www.archive.org/download/adventures_holmes/adventureholmes_03_doyle_64kb.mp3",
+          "language": "English",
+          "playtime": "2719",
+          "file_name": null,
+          "readers": [
+            {
+              "reader_id": "64",
+              "display_name": "Robin Cotter"
+            }
+          ]
+        },
+        {
+          "id": "125097",
+          "section_number": "4",
+          "title": "The Boscombe Valley Mystery",
+          "listen_url": "https://www.archive.org/download/adventures_holmes/adventureholmes_04_doyle_64kb.mp3",
+          "language": "English",
+          "playtime": "3180",
+          "file_name": null,
+          "readers": [
+            {
+              "reader_id": "474",
+              "display_name": "Zachary Brewster-Geisz"
+            }
+          ]
+        },
+        {
+          "id": "125098",
+          "section_number": "5",
+          "title": "The Five Orange Pips",
+          "listen_url": "https://www.archive.org/download/adventures_holmes/adventureholmes_05_doyle_64kb.mp3",
+          "language": "English",
+          "playtime": "2479",
+          "file_name": null,
+          "readers": [
+            {
+              "reader_id": "56",
+              "display_name": "Kirsten Ferreri"
+            }
+          ]
+        },
+        {
+          "id": "125099",
+          "section_number": "6",
+          "title": "The Man with the Twisted Lip",
+          "listen_url": "https://www.archive.org/download/adventures_holmes/adventureholmes_06_doyle_64kb.mp3",
+          "language": "English",
+          "playtime": "3095",
+          "file_name": null,
+          "readers": [
+            {
+              "reader_id": "606",
+              "display_name": "Julian Jamison"
+            }
+          ]
+        },
+        {
+          "id": "125100",
+          "section_number": "7",
+          "title": "The Adventure of the Blue Carbuncle",
+          "listen_url": "https://www.archive.org/download/adventures_holmes/adventureholmes_07_doyle_64kb.mp3",
+          "language": "English",
+          "playtime": "2493",
+          "file_name": null,
+          "readers": [
+            {
+              "reader_id": "984",
+              "display_name": "J A Carter"
+            }
+          ]
+        },
+        {
+          "id": "125101",
+          "section_number": "8",
+          "title": "The Adventure of the Speckled Band",
+          "listen_url": "https://www.archive.org/download/adventures_holmes/adventureholmes_08_doyle_64kb.mp3",
+          "language": "English",
+          "playtime": "3257",
+          "file_name": null,
+          "readers": [
+            {
+              "reader_id": "56",
+              "display_name": "Kirsten Ferreri"
+            }
+          ]
+        },
+        {
+          "id": "125102",
+          "section_number": "9",
+          "title": "The Adventure of the Engineer's Thumb",
+          "listen_url": "https://www.archive.org/download/adventures_holmes/adventureholmes_09_doyle_64kb.mp3",
+          "language": "English",
+          "playtime": "2523",
+          "file_name": null,
+          "readers": [
+            {
+              "reader_id": "207",
+              "display_name": "Kevin McAsh"
+            }
+          ]
+        },
+        {
+          "id": "125103",
+          "section_number": "10",
+          "title": "The Adventure of the Noble Bachelor ",
+          "listen_url": "https://www.archive.org/download/adventures_holmes/adventureholmes_10_doyle_64kb.mp3",
+          "language": "English",
+          "playtime": "2692",
+          "file_name": null,
+          "readers": [
+            {
+              "reader_id": "688",
+              "display_name": "J. M. Smallheer"
+            }
+          ]
+        },
+        {
+          "id": "125104",
+          "section_number": "11",
+          "title": "The Adventure of the Beryl Coronet",
+          "listen_url": "https://www.archive.org/download/adventures_holmes/adventureholmes_11_doyle_64kb.mp3",
+          "language": "English",
+          "playtime": "3625",
+          "file_name": null,
+          "readers": [
+            {
+              "reader_id": "20",
+              "display_name": "Gesine"
+            }
+          ]
+        },
+        {
+          "id": "125105",
+          "section_number": "12",
+          "title": "The Adventure of the Copper Beeches",
+          "listen_url": "https://www.archive.org/download/adventures_holmes/adventureholmes_12_doyle_64kb.mp3",
+          "language": "English",
+          "playtime": "3564",
+          "file_name": null,
+          "readers": [
+            {
+              "reader_id": "1066",
+              "display_name": "Laurie Anne Walden"
+            }
+          ]
+        }
+      ],
+      "genres": [
+        {
+          "id": "22",
+          "name": "Detective Fiction"
+        }
+      ],
+      "translators": []
+    },
+    {
+      "id": "22681",
+      "title": "Adventures of Sherlock Holmes",
+      "description": "",
+      "url_text_source": "www.gutenberg.org/ebooks/48320",
+      "language": "English",
+      "copyright_year": null,
+      "num_sections": "12",
+      "url_rss": "https://librivox.org/rss/22681",
+      "url_zip_file": "",
+      "url_project": "",
+      "url_librivox": "",
+      "url_other": "",
+      "totaltime": "",
+      "totaltimesecs": 0,
+      "authors": [
+        {
+          "id": "467",
+          "first_name": "Sir Arthur Conan",
+          "last_name": "Doyle",
+          "dob": "1859",
+          "dod": "1930"
+        }
+      ],
+      "url_iarchive": "",
+      "sections": [
+        {
+          "id": "704643",
+          "section_number": "1",
+          "title": "A Scandal in Bohemia",
+          "listen_url": null,
+          "language": "English",
+          "playtime": "0",
+          "file_name": null,
+          "readers": [
+            {
+              "reader_id": "20633",
+              "display_name": "Leena Manohar"
+            }
+          ]
+        },
+        {
+          "id": "704644",
+          "section_number": "2",
+          "title": "The Red-Headed League",
+          "listen_url": null,
+          "language": "English",
+          "playtime": "0",
+          "file_name": null,
+          "readers": [
+            {
+              "reader_id": "20633",
+              "display_name": "Leena Manohar"
+            }
+          ]
+        },
+        {
+          "id": "704645",
+          "section_number": "3",
+          "title": "A Case of Identity",
+          "listen_url": null,
+          "language": "English",
+          "playtime": "0",
+          "file_name": null,
+          "readers": [
+            {
+              "reader_id": "20633",
+              "display_name": "Leena Manohar"
+            }
+          ]
+        },
+        {
+          "id": "704646",
+          "section_number": "4",
+          "title": "The Boscombe Valley Mystery",
+          "listen_url": null,
+          "language": "English",
+          "playtime": "0",
+          "file_name": null,
+          "readers": [
+            {
+              "reader_id": "20633",
+              "display_name": "Leena Manohar"
+            }
+          ]
+        },
+        {
+          "id": "704647",
+          "section_number": "5",
+          "title": "The Five Orange Pips",
+          "listen_url": null,
+          "language": "English",
+          "playtime": "0",
+          "file_name": null,
+          "readers": [
+            {
+              "reader_id": "20633",
+              "display_name": "Leena Manohar"
+            }
+          ]
+        },
+        {
+          "id": "704648",
+          "section_number": "6",
+          "title": "The Man With The Twisted Lip",
+          "listen_url": null,
+          "language": "English",
+          "playtime": "0",
+          "file_name": null,
+          "readers": [
+            {
+              "reader_id": "20633",
+              "display_name": "Leena Manohar"
+            }
+          ]
+        },
+        {
+          "id": "704649",
+          "section_number": "7",
+          "title": "The Adventure Of The Blue Carbuncle",
+          "listen_url": null,
+          "language": "English",
+          "playtime": "0",
+          "file_name": null,
+          "readers": [
+            {
+              "reader_id": "20633",
+              "display_name": "Leena Manohar"
+            }
+          ]
+        },
+        {
+          "id": "704650",
+          "section_number": "8",
+          "title": "The Adventure Of The Speckled Band",
+          "listen_url": null,
+          "language": "English",
+          "playtime": "0",
+          "file_name": null,
+          "readers": [
+            {
+              "reader_id": "20633",
+              "display_name": "Leena Manohar"
+            }
+          ]
+        },
+        {
+          "id": "704651",
+          "section_number": "9",
+          "title": "The Adventure Of The Engineer's Thumb",
+          "listen_url": null,
+          "language": "English",
+          "playtime": "0",
+          "file_name": null,
+          "readers": [
+            {
+              "reader_id": "20633",
+              "display_name": "Leena Manohar"
+            }
+          ]
+        },
+        {
+          "id": "704652",
+          "section_number": "10",
+          "title": "The Adventure Of The Noble Bachelor",
+          "listen_url": null,
+          "language": "English",
+          "playtime": "0",
+          "file_name": null,
+          "readers": [
+            {
+              "reader_id": "20633",
+              "display_name": "Leena Manohar"
+            }
+          ]
+        },
+        {
+          "id": "704653",
+          "section_number": "11",
+          "title": "The Adventure Of The Beryl Coronet",
+          "listen_url": null,
+          "language": "English",
+          "playtime": "0",
+          "file_name": null,
+          "readers": [
+            {
+              "reader_id": "20633",
+              "display_name": "Leena Manohar"
+            }
+          ]
+        },
+        {
+          "id": "704654",
+          "section_number": "12",
+          "title": "The Adventure Of The Copper Beeches",
+          "listen_url": null,
+          "language": "English",
+          "playtime": "0",
+          "file_name": null,
+          "readers": [
+            {
+              "reader_id": "20633",
+              "display_name": "Leena Manohar"
+            }
+          ]
+        }
+      ],
+      "genres": [
+        {
+          "id": "5",
+          "name": "Crime & Mystery Fiction"
+        },
+        {
+          "id": "22",
+          "name": "Detective Fiction"
+        }
+      ],
+      "translators": []
+    }
+  ]
+}
