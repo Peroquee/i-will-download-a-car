@@ -61,6 +61,36 @@ STAGE_SCRIPT = """
 """
 
 
+# What runs past the right edge of the screen. An element inside a scroll container (the phone's top
+# navigation is `overflow-x: auto`) or a clipping one that itself fits on the screen is not listed:
+# it cannot make the page scroll sideways, the user reaches it by scrolling that container.
+# `scrollWidth` is the real answer to "does the page scroll sideways"; the list names culprits.
+OVERFLOW_PROBE = """
+var width = arguments[0] || window.innerWidth;
+var wide = [];
+var clipped = function (el) {
+  for (var up = el.parentElement; up && up !== document.documentElement; up = up.parentElement) {
+    var x = getComputedStyle(up).overflowX;
+    var fits = up.getBoundingClientRect().right <= width + 1;
+    if (['auto', 'scroll', 'hidden', 'clip'].indexOf(x) !== -1 && fits) return true;
+  }
+  return false;
+};
+document.querySelectorAll('body *').forEach(function (el) {
+  var box = el.getBoundingClientRect();
+  if (box.width > 0 && box.right > width + 1 && !clipped(el)) {
+    var cls = typeof el.className === 'string' ? el.className.replace(/ /g, '.') : '';
+    var name = el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (cls ? '.' + cls : '');
+    wide.push(name + ' right=' + Math.round(box.right) + ' width=' + Math.round(box.width));
+  }
+});
+return {
+  inner: window.innerWidth, width: width,
+  scrollWidth: document.documentElement.scrollWidth, wide: wide.slice(0, 12)
+};
+"""
+
+
 def devtools(driver: Any, command: str, params: dict[str, Any] | None = None) -> Any:
     """Run a Chrome DevTools command, on a local driver and on a remote Selenium (CI)."""
     params = params or {}
@@ -152,9 +182,11 @@ class YtpBrowser:
         width: int = 1280,
         height: int = 900,
         mobile: bool = False,
+        alias: str = "",
     ) -> None:
         """Start Chrome (headless), local or on the remote Selenium at `selenium_url`.
 
+        `alias` names the browser for `Switch Browser` (a case can hold a desktop and a phone).
         `mobile` gives a phone: the given width, touch, a phone's user agent and pixel ratio. The
         browser console is on, so `Browser Console Errors` can report script errors and failed
         loads.
@@ -183,14 +215,16 @@ class YtpBrowser:
                 },
             )
         if selenium_url:
-            self.sl.create_webdriver("Remote", command_executor=selenium_url, options=options)
+            self.sl.create_webdriver(
+                "Remote", command_executor=selenium_url, options=options, alias=alias or None
+            )
         else:
             if chrome_binary:
                 options.binary_location = chrome_binary
             kwargs: dict[str, Any] = {"options": options}
             if chromedriver:
                 kwargs["service"] = Service(executable_path=chromedriver)
-            self.sl.create_webdriver("Chrome", **kwargs)
+            self.sl.create_webdriver("Chrome", alias=alias or None, **kwargs)
 
     # ------------------------------------------------------------------ what the browser holds
 
@@ -254,6 +288,18 @@ class YtpBrowser:
                 texts.append(element.text.strip())
         return texts
 
+    @keyword("Boxes Of Visible Elements")
+    def boxes_of_visible_elements(self, locator: str) -> list[dict[str, Any]]:
+        """{text, width, height} of every displayed element that `locator` finds, in page order."""
+        boxes = []
+        for element in self.sl.find_elements(locator):
+            if element.is_displayed():
+                size = element.size
+                boxes.append(
+                    {"text": element.text.strip(), "width": size["width"], "height": size["height"]}
+                )
+        return boxes
+
     @keyword("Set Field Value")
     def set_field_value(self, locator: str, value: str) -> None:
         """Set an input's value at once and tell the page (`input` and `change` events), like a
@@ -267,6 +313,28 @@ class YtpBrowser:
             "field.dispatchEvent(new Event('change', {bubbles: true}));",
             element,
             value,
+        )
+
+    @keyword("Overflow Report")
+    def overflow_report(self, width: int = 0) -> dict[str, Any]:
+        """Does the page scroll sideways? {inner, width, scrollWidth, wide}: the window's width, the
+        screen width that counts, the page's width, and the elements that run past the right
+        edge without a scroll container of their own to reach them (named for the failure message).
+
+        Give the screen's `width` for a phone: when the page is wider than the screen, a phone
+        browser widens its window (and `inner`) to fit it, so `inner` alone would never object.
+        """
+        return self.sl.driver.execute_script(OVERFLOW_PROBE, int(width))
+
+    @keyword("Border Width")
+    def border_width(self, locator: str, side: str = "top") -> float:
+        """The computed border width of an element in px (0 if it has none)."""
+        element = self.sl.find_element(locator)
+        prop = "borderTopWidth" if side == "top" else "borderBottomWidth"
+        return float(
+            self.sl.driver.execute_script(
+                f"return parseFloat(getComputedStyle(arguments[0]).{prop}) || 0", element
+            )
         )
 
     @keyword("Element Is In Viewport")
