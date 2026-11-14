@@ -674,7 +674,7 @@ SEARCH_QUERY = "bunny"
 
 def run_search(page):
     """Type the query, press Enter and wait for the three fake hits and the slow source."""
-    expect(page.locator("#search-sources input[type=checkbox]")).to_have_count(3, timeout=20000)
+    expect(page.locator("#search-sources input[type=checkbox]")).to_have_count(4, timeout=20000)
     page.fill("#search-query", SEARCH_QUERY)
     page.press("#search-query", "Enter")
     expect(page.locator("#search-results li")).to_have_count(3, timeout=20000)
@@ -686,10 +686,10 @@ def a_search_shows_the_hits_escaped_with_the_failing_source_warned(ctx):
     """#96: a hostile title stays text, a disallowed host gets no link, a timeout is a warning."""
     page = ctx.page
     page.goto(BASE + "/search")
-    expect(page.locator("#search-sources input[type=checkbox]")).to_have_count(3, timeout=20000)
-    # The disabled source is greyed out and the other two are offered.
+    expect(page.locator("#search-sources input[type=checkbox]")).to_have_count(4, timeout=20000)
+    # The disabled source is greyed out and the other three are offered.
     assert page.locator("#search-sources input:disabled").count() == 1
-    assert page.locator("#search-sources input:checked").count() == 2
+    assert page.locator("#search-sources input:checked").count() == 3
     run_search(page)
     expect(page.locator("#search-results")).to_contain_text("<img src=x onerror=alert(1)>")
     expect(page.locator("#search-results img")).to_have_count(0)
@@ -740,6 +740,50 @@ def selected_hits_are_downloaded_together_with_a_summary(ctx):
         for problem in ctx.problems
         if not ("/api/search/download" in problem and "502" in problem)
     ]
+
+
+@check
+def unnumbered_mediathek_episodes_are_numbered_in_date_order_and_shown_before_sending(ctx):
+    """#101: a season of Mediathek hits without numbers: the missing number is named, the
+    numbering fills each hit's own fields (oldest episode first), and the jobs carry E01-E03."""
+    page = ctx.page
+    page.goto(BASE + "/search")
+    expect(page.locator("#search-sources input[type=checkbox]")).to_have_count(4, timeout=20000)
+    page.uncheck("#search-sources input[value=archive]")
+    page.uncheck("#search-sources input[value=slow]")
+    page.fill("#search-query", "mediathek")
+    page.press("#search-query", "Enter")
+    expect(page.locator("#search-results li")).to_have_count(3, timeout=20000)
+    page.click("#search-select-all")
+    page.select_option("#search-bulk-target", "series")
+    expect(page.locator("#search-bulk-number")).to_be_visible()
+    # Nothing numbered yet: sending names the hit and says why, and the buttons stay usable.
+    page.click("#search-bulk-download")
+    result = page.locator("#search-bulk-result")
+    expect(result).to_contain_text("Every Mediathek episode needs a number")
+    expect(result).to_contain_text("Das Finale")
+    page.click(".search-cancel")
+    expect(page.locator("#search-bulk-download")).to_be_enabled()
+    expect(page.locator("#search-bulk-number-apply")).to_be_enabled()
+    page.click("#search-bulk-number-apply")
+    expect(page.locator("#search-bulk-result")).to_contain_text("Numbered 3 episodes (1 to 3)")
+    numbers = {}
+    for title in ("Der Anfang", "Die Mitte", "Das Finale"):
+        row = page.locator("#search-results li", has_text=title)
+        expect(row.locator(".search-hit-editor")).to_be_visible()
+        expect(row.locator(".search-hit-editor label").nth(2)).to_have_text("Episode (number)")
+        numbers[title] = row.locator(".search-hit-editor input").nth(2).input_value()
+    assert numbers == {"Der Anfang": "1", "Die Mitte": "2", "Das Finale": "3"}, numbers
+    page.click("#search-bulk-download")
+    expect(page.locator("#search-bulk-result")).to_contain_text("3 queued", timeout=20000)
+    assert page.locator("#search-results .search-hit-result", has_text="job #").count() == 3
+    jobs = page.request.get(BASE + "/api/jobs").json()["jobs"]
+    labels = sorted(job["label"] for job in jobs if job["type"] == "direct")
+    assert labels == [
+        "Direct - Die Serie S01E01",
+        "Direct - Die Serie S01E02",
+        "Direct - Die Serie S01E03",
+    ], labels
 
 
 @check

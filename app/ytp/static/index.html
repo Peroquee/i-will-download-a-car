@@ -333,6 +333,20 @@
               <select id="search-bulk-target" class="search-target"></select>
             </div>
             <div id="search-bulk-fields" class="search-bulk-fields"></div>
+            <div id="search-bulk-number" class="search-bulk-number" hidden>
+              <p class="note" data-i18n="search.number_hint"></p>
+              <div class="search-bulk-fields">
+                <div class="search-bulk-field">
+                  <label class="field" for="search-bulk-number-start" data-i18n="search.number_start"></label>
+                  <input id="search-bulk-number-start" type="text" inputmode="numeric" maxlength="4" value="1" autocomplete="off">
+                </div>
+                <div class="search-bulk-field">
+                  <label class="field" for="search-bulk-number-season" data-i18n="search.number_season"></label>
+                  <input id="search-bulk-number-season" type="text" inputmode="numeric" maxlength="4" value="1" autocomplete="off">
+                </div>
+              </div>
+              <button type="button" id="search-bulk-number-apply" class="ghost" data-i18n="search.number_apply"></button>
+            </div>
             <button type="button" id="search-bulk-download" class="primary"></button>
           </div>
           <p id="search-bulk-result" class="result search-bulk-result" role="status"
@@ -814,6 +828,7 @@
     "field.season": "Staffel",
     "field.season_note": "Eine Staffel (2), ein Bereich (1-3) oder eine Liste (1,2,5).",
     "field.episode": "Folge (leer bei ganzer Staffel)",
+    "field.episode_number": "Folge (Nummer)",
     "field.pack": "Ganze Staffel (Season-Pack)",
     "field.high_priority": "Hohe Priorität",
     "field.author": "Autor",
@@ -1087,7 +1102,7 @@
     "search.no_source": "Bitte mindestens eine Quelle wählen.",
     "search.no_sources": "Keine Quelle verfügbar.",
     "search.season_single": "Für einen direkten Download bitte genau eine Staffel als Zahl angeben (0–9999).",
-    "search.episode_number": "Bitte eine Folgennummer angeben (1–9999).",
+    "search.episode_number": "Bitte eine Folgennummer angeben (1–9999). Jede Mediathek-Folge braucht eine Nummer.",
     "search.duplicate": "Bereits vorhanden: Job #{id}, Ziel {target}, Status {status}.",
     "search.searching": "Suche läuft …",
     "search.hits": "{n} Treffer",
@@ -1118,6 +1133,15 @@
     "search.bulk_failed": "{n} fehlgeschlagen",
     "search.bulk_missing": "Bitte ergänzen: {title}",
     "search.bulk_apply": "Übernehmen",
+    "search.bulk_missing_episode": "Folge fehlt: {title}. Jede Mediathek-Folge braucht eine Nummer.",
+    "search.number_hint": "Mediathek-Folgen brauchen eine Nummer. Die Nummern folgen dem Sendedatum, die älteste Folge zuerst. Sie erscheinen in den Feldern der Treffer und lassen sich dort ändern, bevor etwas gesendet wird. Vorhandene Nummern bleiben.",
+    "search.number_start": "Erste Folgennummer",
+    "search.number_season": "Staffel für Folgen ohne Staffel",
+    "search.number_apply": "Fehlende Folgen durchnummerieren",
+    "search.number_done": "{n} Folgen nummeriert ({first} bis {last}). Bitte in den Feldern der Treffer prüfen, dann herunterladen.",
+    "search.number_bad_start": "Bitte als erste Nummer eine Zahl von 1 bis 9999 angeben.",
+    "search.number_bad_season": "Bitte als Staffel eine Zahl von 0 bis 9999 angeben.",
+    "search.number_range": "Mit dieser Startnummer würden Folgen über 9999 entstehen. Bitte eine kleinere Startnummer wählen.",
     "login.title": "Anmelden",
     "login.user": "Name",
     "login.password": "Passwort",
@@ -1427,6 +1451,7 @@
     "field.season": "Season",
     "field.season_note": "One season (2), a range (1-3) or a list (1,2,5).",
     "field.episode": "Episode (empty for a whole season)",
+    "field.episode_number": "Episode (number)",
     "field.pack": "Whole season (season pack)",
     "field.high_priority": "High priority",
     "field.author": "Author",
@@ -1700,7 +1725,7 @@
     "search.no_source": "Please choose at least one source.",
     "search.no_sources": "No source available.",
     "search.season_single": "For a direct download, enter exactly one season as a number (0–9999).",
-    "search.episode_number": "Please enter an episode number (1–9999).",
+    "search.episode_number": "Please enter an episode number (1–9999). Every Mediathek episode needs a number.",
     "search.duplicate": "Already present: job #{id}, target {target}, status {status}.",
     "search.searching": "Searching …",
     "search.hits": "{n} hits",
@@ -1731,6 +1756,15 @@
     "search.bulk_failed": "{n} failed",
     "search.bulk_missing": "Please complete: {title}",
     "search.bulk_apply": "Apply",
+    "search.bulk_missing_episode": "Episode missing: {title}. Every Mediathek episode needs a number.",
+    "search.number_hint": "Mediathek episodes need a number. The numbers follow the broadcast date, the oldest episode first. They appear in the fields of the results, where you can change them before anything is sent. Numbers that are already there stay.",
+    "search.number_start": "First episode number",
+    "search.number_season": "Season for episodes without one",
+    "search.number_apply": "Number the missing episodes",
+    "search.number_done": "Numbered {n} episodes ({first} to {last}). Check them in the fields of the results, then download.",
+    "search.number_bad_start": "Please enter a number from 1 to 9999 as the first number.",
+    "search.number_bad_season": "Please enter a number from 0 to 9999 as the season.",
+    "search.number_range": "This start number would produce episodes above 9999. Please choose a smaller one.",
     "login.title": "Sign in",
     "login.user": "Name",
     "login.password": "Password",

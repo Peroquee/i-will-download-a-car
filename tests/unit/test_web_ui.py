@@ -1665,6 +1665,8 @@ def test_every_key_the_search_uses_exists_in_both_languages():
     # The fields of the metadata editor and the target choices come from explicit tables.
     used |= {
         "field.title", "field.year", "field.show", "field.season", "field.episode",
+        "field.episode_number", "search.episode_number", "search.number_bad_start",
+        "search.number_bad_season", "search.number_range", "search.bulk_missing_episode",
         "field.author", "field.book", "field.artist", "field.album", "yt.channel", "yt.title",
         "type.movies", "type.series", "type.audiobooks", "type.music", "yt.target_video",
     }  # fmt: skip
@@ -1791,6 +1793,122 @@ def test_a_direct_series_needs_exactly_one_numeric_season_and_an_episode():
         assert (
             run_node(f"L.searchProblem({{kind:'direct'}}, 'series', {json.dumps(bad)})") is not None
         )
+
+
+@needs_node
+def test_a_direct_series_labels_its_episode_as_a_number_and_a_torrent_series_does_not():
+    """#101: a direct download is one episode, so the field never says "empty = whole season"."""
+    labels = run_node("L.searchFields({kind:'direct'}, 'series').map(f => f[1])")
+    assert labels == ["field.show", "field.season", "field.episode_number"]
+    torrent = run_node("L.searchFields({kind:'torrent'}, 'series').map(f => f[1])")
+    assert torrent == ["field.show", "field.season", "field.episode"]
+    t = translations(HTML)
+    assert t["de"]["field.episode_number"] == "Folge (Nummer)"
+    assert t["en"]["field.episode_number"] == "Episode (number)"
+    assert t["de"]["field.episode"] == "Folge (leer bei ganzer Staffel)", "the torrent label stays"
+    assert t["en"]["field.episode"] == "Episode (empty for a whole season)"
+    for lang in ("de", "en"):
+        assert "Mediathek" in t[lang]["search.episode_number"]
+        assert "Mediathek" in t[lang]["search.bulk_missing_episode"]
+        assert "{title}" in t[lang]["search.bulk_missing_episode"]
+
+
+def numbering(entries, start="1", season="1"):
+    return run_node(
+        f"L.searchNumbering({json.dumps(entries)}, {json.dumps(start)}, {json.dumps(season)})"
+    )
+
+
+def entry(key, published=None, season="", episode=""):
+    return {"key": key, "published": published, "season": season, "episode": episode}
+
+
+@needs_node
+def test_the_missing_episodes_are_numbered_in_broadcast_order_from_the_start_number():
+    entries = [entry("c", 300), entry("a", 100), entry("b", 200)]
+    result = numbering(entries)
+    assert result["problem"] is None
+    assert result["numbers"] == {
+        "a": {"season": "1", "episode": "1"},
+        "b": {"season": "1", "episode": "2"},
+        "c": {"season": "1", "episode": "3"},
+    }
+    shifted = numbering(entries, start="5", season="2")["numbers"]
+    assert {key: (v["season"], v["episode"]) for key, v in shifted.items()} == {
+        "a": ("2", "5"),
+        "b": ("2", "6"),
+        "c": ("2", "7"),
+    }
+
+
+@needs_node
+def test_an_episode_that_is_already_there_is_never_changed_and_its_number_is_skipped():
+    entries = [
+        entry("old", 100),
+        entry("known", 150, season="1", episode="2"),
+        entry("typed", 175, season="4", episode="9"),
+        entry("new", 200),
+    ]
+    numbers = numbering(entries)["numbers"]
+    assert set(numbers) == {"old", "new"}, "only the hits without an episode are numbered"
+    # 2 is taken by "known" (season 1): the numbering goes 1, 3. "typed" is in season 4: no clash.
+    assert numbers["old"]["episode"] == "1"
+    assert numbers["new"]["episode"] == "3"
+
+
+@needs_node
+def test_a_season_that_is_already_there_is_kept_and_an_empty_or_odd_one_gets_the_shared_season():
+    entries = [entry("a", 1, season="3"), entry("b", 2), entry("c", 3, season="1-3")]
+    numbers = numbering(entries, season="7")["numbers"]
+    assert numbers["a"]["season"] == "3"
+    assert numbers["b"]["season"] == "7"
+    assert numbers["c"]["season"] == "7"
+    # The same number in two seasons is no clash.
+    other = numbering([entry("x", 1, season="1", episode="1"), entry("y", 2, season="2")])
+    assert other["numbers"]["y"] == {"season": "2", "episode": "1"}
+
+
+@needs_node
+def test_hits_without_a_broadcast_time_come_last_and_equal_times_keep_their_order():
+    entries = [
+        entry("undated1"),
+        entry("late", 500),
+        entry("tie1", 100),
+        entry("tie2", 100),
+        entry("undated2"),
+    ]
+    numbers = numbering(entries)["numbers"]
+    order = sorted(numbers, key=lambda key: int(numbers[key]["episode"]))
+    assert order == ["tie1", "tie2", "late", "undated1", "undated2"]
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("start", "season", "problem"),
+    [
+        ("", "1", "search.number_bad_start"),
+        ("0", "1", "search.number_bad_start"),
+        ("-1", "1", "search.number_bad_start"),
+        ("x", "1", "search.number_bad_start"),
+        ("1.5", "1", "search.number_bad_start"),
+        ("10000", "1", "search.number_bad_start"),
+        ("1", "", "search.number_bad_season"),
+        ("1", "x", "search.number_bad_season"),
+        ("1", "10000", "search.number_bad_season"),
+        ("9999", "1", "search.number_range"),  # two hits need 9999 and 10000
+    ],
+)
+def test_a_bad_start_number_or_season_numbers_nothing(start, season, problem):
+    result = numbering([entry("a", 1), entry("b", 2)], start=start, season=season)
+    assert result == {"numbers": {}, "problem": problem}
+
+
+@needs_node
+def test_nothing_to_number_is_an_empty_answer_and_a_season_of_zero_is_allowed():
+    assert numbering([entry("a", 1, episode="1")]) == {"numbers": {}, "problem": None}
+    assert numbering([]) == {"numbers": {}, "problem": None}
+    zero = numbering([entry("a", 1)], season="0")["numbers"]
+    assert zero == {"a": {"season": "0", "episode": "1"}}
 
 
 @needs_node

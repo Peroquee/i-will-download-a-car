@@ -30,7 +30,14 @@ from tests.helpers.accounts_app import ADMIN, PASSWORD, fast_hash
 from tests.helpers.fake_qbittorrent import PASSWORD as QBIT_PASSWORD
 from tests.helpers.fake_qbittorrent import USER as QBIT_USER
 from tests.helpers.fake_qbittorrent import FakeQbittorrent
-from tests.helpers.fake_search import FakeAdapter, context, fake_registry, result, spec_for
+from tests.helpers.fake_search import (
+    FakeAdapter,
+    context,
+    fake_registry,
+    mediathek_adapter,
+    result,
+    spec_for,
+)
 from tests.helpers.net import free_port
 from ytp import accounts, alertlog, subscriptions
 from ytp import jobs as job_store
@@ -165,7 +172,7 @@ def search_service(app) -> SearchService:
     slow = FakeAdapter(spec_for("slow", label="Slow"), delay=5.0)
     off = FakeAdapter(spec_for("off", label="Off", enabled_by_default=False))
     return SearchService(
-        fake_registry(archive, slow, off),
+        fake_registry(archive, slow, off, mediathek_adapter()),
         app.state.settings,
         lambda: app.state.db,
         context(),
@@ -267,6 +274,8 @@ def base_url(tmp_path_factory: pytest.TempPathFactory):
     app.state.channels = ChannelResolver(app.state.youtube)
     app.state.youtube_worker.downloader = NoDownload()
     app.state.search = search_service(app)
+    # The fake Mediathek episodes are queued but never fetched (#101).
+    app.state.direct_worker.run_one = lambda: False
     app.state.watchdog_status = OkWatchdog()
     app.state.internet = OkInternet()
     app.state.podcast_feeds = PodcastFeedClient(StubFeedFetcher())

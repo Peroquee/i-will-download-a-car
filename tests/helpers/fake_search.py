@@ -91,3 +91,52 @@ def fake_registry(*adapters: FakeAdapter) -> tuple[RegisteredSource, ...]:
 
 def context() -> AdapterContext:
     return AdapterContext(settings=None, fetcher=None)
+
+
+MEDIATHEK_QUERY = "mediathek"
+
+
+class FakeMediathek(FakeAdapter):
+    """A stand-in for MediathekView (#101): three episodes of one series, none of them numbered,
+    listed newest first as the real API does. It answers only the query "mediathek" (and nothing
+    for any other), so the other search tests keep their three hits; a download plan exists for
+    each, and nothing is fetched (the test apps do not run the direct worker)."""
+
+    def search(self, query: str, limit: int, deadline: float) -> list[SearchResult]:
+        if MEDIATHEK_QUERY not in query.lower():
+            return []
+        return super().search(query, limit, deadline)
+
+
+def mediathek_adapter() -> FakeMediathek:
+    episodes = (("e3", "Das Finale", 300), ("e2", "Die Mitte", 200), ("e1", "Der Anfang", 100))
+    adapter = FakeMediathek(
+        spec_for(
+            "mediathek",
+            label="Mediathek",
+            kinds=("direct",),
+            allowed_hosts=("mediathek.example",),
+            default_target="series",
+        ),
+        results=[
+            result(
+                "mediathek",
+                item_id,
+                title=title,
+                page_url="",
+                licence="Frei angebotene Sendung",
+                kind="direct",
+                suggested_target="series",
+                suggested_metadata={"title": "Die Serie"},
+                published=published,
+            )
+            for item_id, title, published in episodes
+        ],
+    )
+    adapter.plans = {
+        item_id: DownloadPlan(
+            "direct", f"https://mediathek.example/{item_id}.mp4", title, extension_hint="mp4"
+        )
+        for item_id, title, _ in episodes
+    }
+    return adapter

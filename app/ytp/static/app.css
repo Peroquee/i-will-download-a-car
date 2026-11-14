@@ -606,6 +606,9 @@ body:not([data-auth="in"]) .page-head { display: none; }
   grid-template-columns: repeat(auto-fit, minmax(14em, 1fr)); }
 .search-bulk-field { display: grid; gap: 4px; margin: 0; min-width: 0; }
 .search-bulk-field input[type="text"] { min-height: 44px; }
+.search-bulk-number { display: grid; gap: 8px; justify-items: start; }
+.search-bulk-number[hidden] { display: none; }
+.search-bulk-number .search-bulk-fields { width: 100%; }
 .search-bulk-result:focus { outline: none; box-shadow: 0 0 0 3px var(--gold-soft); border-radius: 4px; }
 .search button, .search select, .search input[type="text"],
 .search .search-hit-link { min-height: 44px; }

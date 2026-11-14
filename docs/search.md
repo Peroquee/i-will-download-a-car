@@ -45,6 +45,19 @@ navigation) and needs the same login as everything else.
    prefilled metadata fields (title/year, author/title, artist/album, season/episode or channel).
    Confirming queues a job and shows its number; if the same result is already queued, the page
    shows that job instead of queueing a second one.
+   A direct download is exactly one episode, so for the target *series* its field reads
+   *Folge (Nummer)* and an empty one is refused (only a torrent may name a whole season). The
+   MediathekView adapter fills season and episode from the title where it says them (`S01E03`,
+   `S05/E02`, `Staffel 2, Folge 5`, `Folge 3`, `Teil 3`, `(3/8)`; season 1 when only the episode
+   is named, nothing when no pattern matches).
+   **Numbering a season (#101):** when several direct hits are ticked with the target *series* and
+   some have no episode number, *Fehlende Folgen durchnummerieren* appears. It numbers those hits
+   by broadcast date, oldest first, from the chosen first number, in the chosen season. The
+   numbers show up in each hit's own fields and can be changed there; nothing is sent until
+   *Ausgewählte herunterladen* is pressed. A number that is already there (from the title or typed)
+   is never changed, and numbers that other hits of the season hold are skipped. If an episode is
+   still missing when sending, the message names the hit and says that Mediathek episodes need a
+   number. The job list tells the episodes apart (`Direct - <show> S01E03`).
 5. The rest runs like every other download: a torrent goes to qBittorrent behind the killswitch, a
    YouTube video to yt-dlp, a direct file to the DirectWorker. The job list shows progress and a
    failure shows its reason. The result is filed into the normal Jellyfin library.

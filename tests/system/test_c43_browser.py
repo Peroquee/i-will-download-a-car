@@ -37,7 +37,14 @@ import uvicorn
 from tests.helpers import docker
 from tests.helpers.accounts_app import ADMIN, PASSWORD, fast_hash
 from tests.helpers.fake_qbittorrent import FakeQbittorrent, qbit_env
-from tests.helpers.fake_search import FakeAdapter, context, fake_registry, result, spec_for
+from tests.helpers.fake_search import (
+    FakeAdapter,
+    context,
+    fake_registry,
+    mediathek_adapter,
+    result,
+    spec_for,
+)
 from tests.helpers.net import free_port
 from ytp import subscriptions
 from ytp.config import Settings
@@ -168,7 +175,7 @@ def search_service(app):
     slow = FakeAdapter(spec_for("slow", label="Slow"), delay=5.0)
     off = FakeAdapter(spec_for("off", label="Off", enabled_by_default=False))
     return SearchService(
-        fake_registry(archive, slow, off),
+        fake_registry(archive, slow, off, mediathek_adapter()),
         app.state.settings,
         lambda: app.state.db,
         context(),
@@ -207,6 +214,8 @@ def base_url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     app.state.youtube_worker.downloader = NoDownload()
     # The search page's sources and the fake qBittorrent for a torrent hit (#96).
     app.state.search = search_service(app)
+    # The fake Mediathek episodes are queued but never fetched (#101).
+    app.state.direct_worker.run_one = lambda: False
     # one channel to open the Settings window of (#79); the admin sees every subscription
     subscriptions.add(app.state.db, "UCSMOQeBJ2RAnuFungnQOxLg", "Blender")
     yield f"http://127.0.0.1:{port}"

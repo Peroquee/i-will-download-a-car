@@ -33,6 +33,7 @@
     var bulkTarget = "";       // the shared target of the selection
     var bulkValues = {};       // target -> {field: value} entered once for the selection
     var bulkOverrides = {};    // selection key -> {field: value} the user fixed per hit
+    var bulkNumbers = {};      // selection key -> {season, episode, auto}: numbered by the page (#101)
     var bulkRunning = false;
     var bulkPrompting = false;
     var hitRuntime = {};       // selection key -> the DOM nodes of one hit
@@ -175,6 +176,7 @@
       bulkTarget = "";
       bulkValues = {};
       bulkOverrides = {};
+      bulkNumbers = {};
       hitRuntime = {};
       /* A running batch keeps its summary: a new search must not wipe it. */
       if (!bulkRunning) clearBulkResult();
@@ -233,6 +235,7 @@
         input.addEventListener("input", function () {
           values[key] = input.value;
           bulkOverrides = {};
+          refreshNumberEditors();
           if (!bulkRunning) clearBulkResult();
         });
         input.addEventListener("keydown", function (event) {
@@ -277,9 +280,11 @@
       if (targets.indexOf(bulkTarget) < 0) {
         bulkTarget = targets[0];
         bulkOverrides = {};
+        forgetNumbers();
       }
       renderBulkTarget(targets);
       renderBulkFields();
+      renderNumbering();
       var button = $("search-bulk-download");
       button.textContent = t("search.download_selected", { n: count });
       button.disabled = bulkRunning || bulkPrompting;
@@ -287,7 +292,8 @@
 
     function setBulkControlsDisabled(disabled) {
       ["search-select-all", "search-select-none", "search-bulk-target",
-       "search-bulk-download"].forEach(function (id) { $(id).disabled = disabled; });
+       "search-bulk-download", "search-bulk-number-start", "search-bulk-number-season",
+       "search-bulk-number-apply"].forEach(function (id) { $(id).disabled = disabled; });
       var boxes = $("search-results").querySelectorAll(".search-select");
       for (var i = 0; i < boxes.length; i += 1) boxes[i].disabled = disabled;
       var perHit = $("search-results").querySelectorAll(".search-download, .search-target");
@@ -298,6 +304,7 @@
 
     function onSelectionChange() {
       bulkOverrides = {};
+      forgetNumbers();
       /* The running batch's status/summary belongs to it, not to the new selection. */
       if (!bulkRunning) clearBulkResult();
       updateBulk();
@@ -356,6 +363,17 @@
       return values;
     }
 
+    /* Which text says a required field is empty. A direct series hit whose only gap is the
+       episode gets the one that says why it must be there (#101). */
+    function episodeMissing(hit, target, missing) {
+      return hit.kind === "direct" && target === "series" && missing.indexOf("episode") >= 0;
+    }
+
+    function missingKey(hit, target, missing) {
+      return missing.length === 1 && episodeMissing(hit, target, missing)
+        ? "search.episode_number" : "search.required";
+    }
+
     function errorText(reply, fallbackKey) {
       var detail = reply && reply.data ? reply.data.detail : null;
       if (typeof detail === "string" && detail) return detail;
@@ -363,7 +381,8 @@
     }
 
     /* The prefilled fields of one target. `options` adds initial values, a confirm label and
-       a cancel callback for the selection's per-hit prompt (#100). */
+       a cancel callback for the selection's per-hit prompt (#100), `onInput(inputs)` for a
+       live copy of what is typed, and `focus: false` to leave the focus where it is. */
     function buildEditor(editor, hit, target, hitId, trigger, onConfirm, options) {
       options = options || {};
       editor.textContent = "";
@@ -380,6 +399,9 @@
         input.setAttribute("maxlength", "200");
         input.setAttribute("autocomplete", "off");
         input.value = values[key] || "";
+        if (typeof options.onInput === "function") {
+          input.addEventListener("input", function () { options.onInput(inputs); });
+        }
         /* Enter in the editor means "download this", not "run the search form again". */
         input.addEventListener("keydown", function (event) {
           if (event.key === "Enter") {
@@ -412,7 +434,9 @@
       actions.appendChild(confirm);
       editor.appendChild(actions);
       editor.hidden = false;
-      if (inputs.length && typeof inputs[0].input.focus === "function") inputs[0].input.focus();
+      if (options.focus !== false && inputs.length && typeof inputs[0].input.focus === "function") {
+        inputs[0].input.focus();
+      }
     }
 
     function downloadHit(hit, target, editor, resultNode, inputs, button) {
@@ -421,7 +445,7 @@
         return !nonEmpty(values[key]);
       });
       if (missing.length) {
-        resultNode.textContent = t("search.required");
+        resultNode.textContent = t(missingKey(hit, target, missing));
         resultNode.className = "result search-hit-result bad";
         var first = inputs.filter(function (field) { return field.key === missing[0]; })[0];
         if (first && typeof first.input.focus === "function") first.input.focus();
@@ -593,6 +617,7 @@
       hitRuntime = {};
       var results = data && Array.isArray(data.results) ? data.results : [];
       results.forEach(function (hit) { list.appendChild(buildHit(hit)); });
+      refreshNumberEditors();
       renderWarnings(data && Array.isArray(data.warnings) ? data.warnings : []);
       updateBulk();
     }
@@ -615,8 +640,139 @@
       return values;
     }
 
+    /* What the hit's fields hold: the user's per-hit values or the merged ones, with the
+       numbers the page assigned (and the user may since have changed) on top. */
     function valuesForHit(hit, target) {
-      return bulkOverrides[hitKey(hit)] || mergedValues(hit, target);
+      var key = hitKey(hit);
+      var values = bulkOverrides[key] || mergedValues(hit, target);
+      var number = bulkNumbers[key];
+      if (number && target === "series") {
+        values = copyValues(values);
+        values.season = number.season;
+        values.episode = number.episode;
+      }
+      return values;
+    }
+
+    /* ------------------------------------------------ numbering the missing episodes (#101) */
+
+    function directHits() {
+      return selectedHits().filter(function (hit) { return hit.kind === "direct"; });
+    }
+
+    /* An episode field is open for numbering while a number is empty, or is still exactly the
+       one the page assigned (the user has not typed another). */
+    function needsNumber(hit) {
+      var key = hitKey(hit);
+      var number = bulkNumbers[key];
+      if (number && number.episode === number.auto) return true;
+      return !nonEmpty(valuesForHit(hit, bulkTarget).episode);
+    }
+
+    function renderNumbering() {
+      var show = bulkTarget === "series" && directHits().some(function (hit) {
+        return needsNumber(hit) || bulkNumbers[hitKey(hit)] !== undefined;
+      });
+      $("search-bulk-number").hidden = !show;
+    }
+
+    function hideNumberEditors() {
+      Object.keys(bulkNumbers).forEach(function (key) {
+        var runtime = hitRuntime[key];
+        if (runtime) {
+          runtime.editor.hidden = true;
+          runtime.editor.textContent = "";
+        }
+      });
+    }
+
+    /* The selection, the target or a new search changed: the numbers belong to the old one. */
+    function forgetNumbers() {
+      hideNumberEditors();
+      bulkNumbers = {};
+    }
+
+    /* Show the numbers in each numbered hit's own fields; typing there changes the number the
+       batch sends, so nothing is sent that the page has not shown. */
+    function refreshNumberEditors() {
+      var hits = selectedHits();
+      hits.forEach(function (hit) {
+        var key = hitKey(hit);
+        var number = bulkNumbers[key];
+        var runtime = hitRuntime[key];
+        if (!number || !runtime || bulkPrompting) return;
+        function keep(inputs) {
+          var values = valuesFromInputs(inputs);
+          bulkOverrides[key] = values;
+          number.season = values.season;
+          number.episode = values.episode;
+        }
+        buildEditor(runtime.editor, hit, bulkTarget, runtime.hitId, runtime.checkbox,
+          function (inputs) {
+            keep(inputs);
+            var values = valuesFromInputs(inputs);
+            var problem = L.searchProblem(hit, bulkTarget, values);
+            if (problem) {
+              runtime.resultNode.textContent = t(problem);
+              runtime.resultNode.className = "result search-hit-result bad";
+              return;
+            }
+            runtime.resultNode.textContent = "";
+            runtime.resultNode.className = "result search-hit-result";
+            runtime.editor.hidden = true;
+          },
+          {
+            values: valuesForHit(hit, bulkTarget),
+            confirmKey: "search.bulk_apply",
+            focus: false,
+            onInput: keep,
+            onCancel: function () {
+              delete bulkNumbers[key];
+              delete bulkOverrides[key];
+              runtime.resultNode.textContent = "";
+              runtime.resultNode.className = "result search-hit-result";
+              renderNumbering();
+            },
+          });
+      });
+    }
+
+    function applyNumbering() {
+      if (bulkRunning || bulkPrompting) return;
+      var hits = directHits();
+      var entries = hits.map(function (hit) {
+        var values = valuesForHit(hit, bulkTarget);
+        return {
+          key: hitKey(hit),
+          published: hit.published,
+          season: values.season,
+          /* A number this page assigned and nobody changed is renumbered; any other stays. */
+          episode: needsNumber(hit) ? "" : values.episode,
+        };
+      });
+      var result = L.searchNumbering(
+        entries, $("search-bulk-number-start").value, $("search-bulk-number-season").value
+      );
+      if (result.problem) {
+        setBulkStatus(result.problem, null, "bad");
+        return;
+      }
+      var keys = Object.keys(result.numbers);
+      if (!keys.length) return;
+      keys.forEach(function (key) {
+        var assigned = result.numbers[key];
+        bulkNumbers[key] = {
+          season: assigned.season, episode: assigned.episode, auto: assigned.episode
+        };
+      });
+      var episodes = keys.map(function (key) { return Number(result.numbers[key].episode); });
+      refreshNumberEditors();
+      renderNumbering();
+      setBulkStatus("search.number_done", {
+        n: keys.length,
+        first: Math.min.apply(null, episodes),
+        last: Math.max.apply(null, episodes),
+      }, "ok");
     }
 
     /* The first selected hit that still needs an answer (or has an impossible value). */
@@ -629,7 +785,12 @@
         });
         var problem = L.searchProblem(hit, target, values);
         if (missing.length || problem) {
-          return { hit: hit, values: values, problem: missing.length ? "search.required" : problem };
+          return {
+            hit: hit,
+            values: values,
+            problem: missing.length ? missingKey(hit, target, missing) : problem,
+            episode: episodeMissing(hit, target, missing) || problem === "search.episode_number",
+          };
         }
       }
       return null;
@@ -643,7 +804,11 @@
       bulkPrompting = true;
       setBulkControlsDisabled(true);
       $("search-bulk-download").disabled = true;
-      setBulkStatus("search.bulk_missing", { title: found.hit.title }, "bad");
+      setBulkStatus(
+        found.episode ? "search.bulk_missing_episode" : "search.bulk_missing",
+        { title: found.hit.title },
+        "bad"
+      );
       runtime.resultNode.textContent = t(found.problem);
       runtime.resultNode.className = "result search-hit-result bad";
       buildEditor(
@@ -659,11 +824,17 @@
           });
           var problem = L.searchProblem(found.hit, target, values);
           if (missing.length || problem) {
-            runtime.resultNode.textContent = t(missing.length ? "search.required" : problem);
+            runtime.resultNode.textContent = t(
+              missing.length ? missingKey(found.hit, target, missing) : problem
+            );
             runtime.resultNode.className = "result search-hit-result bad";
             return;
           }
           bulkOverrides[hitKey(found.hit)] = values;
+          if (bulkNumbers[hitKey(found.hit)]) {
+            bulkNumbers[hitKey(found.hit)].season = values.season;
+            bulkNumbers[hitKey(found.hit)].episode = values.episode;
+          }
           runtime.editor.hidden = true;
           runtime.resultNode.textContent = "";
           runtime.resultNode.className = "result search-hit-result";
@@ -705,6 +876,7 @@
           runtime: hitRuntime[hitKey(hit)] || null,
         };
       });
+      hideNumberEditors();
       bulkRunning = true;
       setBulkControlsDisabled(true);
       setBulkStatus("search.bulk_working", null, "");
@@ -887,10 +1059,21 @@
       captureBulkValues();
       bulkTarget = $("search-bulk-target").value;
       bulkOverrides = {};
+      forgetNumbers();
       if (!bulkRunning) clearBulkResult();
       updateBulk();
     });
     $("search-bulk-download").addEventListener("click", startBulk);
+    $("search-bulk-number-apply").addEventListener("click", applyNumbering);
+    ["search-bulk-number-start", "search-bulk-number-season"].forEach(function (id) {
+      /* Enter here numbers the episodes; it must not run the search form again. */
+      $(id).addEventListener("keydown", function (event) {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          applyNumbering();
+        }
+      });
+    });
 
     return { start: start, render: render, view: function () { return view; } };
   }
