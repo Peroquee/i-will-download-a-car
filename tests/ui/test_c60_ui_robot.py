@@ -386,15 +386,15 @@ def base_url(tmp_path_factory: pytest.TempPathFactory):
     # Two downloads the cancel cases work on (#128): one the admin owns and cancels, and one shared
     # with alice (the question names the other users; the case answers "No").
     cancel_me, _ = job_store.submit_magnet_job(
-        db, "e" * 40, json.dumps({"type": "movies", "title": "Cancel Me Magnet", "year": 2003})
+        db, "7" * 40, json.dumps({"type": "movies", "title": "Cancel Me Magnet", "year": 2003})
     )
     accounts.add_job_owner(db, cancel_me.id, admin.id)
     shared, _ = job_store.submit_magnet_job(
-        db, "f" * 40, json.dumps({"type": "movies", "title": "Shared Magnet", "year": 2004})
+        db, "8" * 40, json.dumps({"type": "movies", "title": "Shared Magnet", "year": 2004})
     )
     accounts.add_job_owner(db, shared.id, admin.id)
     accounts.add_job_owner(db, shared.id, alice.id)
-    for letter, name in (("e", "Cancel Me Magnet"), ("f", "Shared Magnet")):
+    for letter, name in (("7", "Cancel Me Magnet"), ("8", "Shared Magnet")):
         qbit.torrents.append(
             {
                 "hash": letter * 40,
@@ -536,14 +536,23 @@ def test_the_cancelled_download_of_the_robot_run_is_gone_from_qbittorrent(base_u
         row["external_id"]: row["status"]
         for row in app.state.db.query("SELECT external_id, status FROM jobs")
     }
-    assert status["e" * 40] == "cancelled"
-    assert status["f" * 40] == "queued"
+    assert status["7" * 40] == "cancelled"
+    assert status["8" * 40] == "queued"
     left = {t["hash"] for t in qbit.torrents}
-    assert "e" * 40 not in left
-    assert "f" * 40 in left
-    [call] = [c for c in qbit.calls("torrents/delete") if c.form["hashes"] == ["e" * 40]]
+    assert "7" * 40 not in left
+    assert "8" * 40 in left
+    [call] = [c for c in qbit.calls("torrents/delete") if c.form["hashes"] == ["7" * 40]]
     assert call.form["deleteFiles"] == ["true"]
-    assert app.state.db.query("SELECT 1 FROM alerts WHERE kind LIKE 'job%'") == []
+    # The seeded failed jobs raised their "job failed" alerts; the cancelled one raised none.
+    cancelled_id = app.state.db.query("SELECT id FROM jobs WHERE external_id = ?", ("7" * 40,))[0][
+        "id"
+    ]
+    alerted = [
+        json.loads(row["params"])["job_id"]
+        for row in app.state.db.query("SELECT params FROM alerts WHERE kind = 'job_failed'")
+    ]
+    assert alerted
+    assert cancelled_id not in alerted
 
 
 @pytest.mark.timeout(600)
