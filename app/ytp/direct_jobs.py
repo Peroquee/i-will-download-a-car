@@ -24,11 +24,9 @@ Rules (see #86):
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import logging
 import shutil
-import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -45,6 +43,7 @@ from pydantic import (
 )
 
 from . import jobs
+from . import workdir as workdir_module
 from .clients.jellyfin import LibraryRefresher
 from .config import Settings
 from .db import Database
@@ -254,26 +253,6 @@ class DirectWorker(QueueWorker):
         self._host_allowed = host_allowed  # (source name, host) -> may we download from it?
         self._min_free = min_free_bytes
 
-    # ------------------------------------------------------------------ the loop
-
-    def run(self, stop: threading.Event) -> None:
-        # A hard kill can leave a work folder behind for a job that is already done or failed;
-        # it would never be claimed again and could hold up to SEARCH_DIRECT_MAX_GB. At start no
-        # job is being processed, so every folder here is waste (review #91).
-        self._sweep_workdirs()
-        super().run(stop)
-
-    def _sweep_workdirs(self) -> None:
-        root = self.settings.downloads_dir / "incomplete" / self.workdir_name
-        if not root.is_dir() or root.is_symlink():
-            return
-        for child in root.iterdir():
-            if child.is_dir() and not child.is_symlink():
-                shutil.rmtree(child, ignore_errors=True)
-            else:
-                with contextlib.suppress(OSError):
-                    child.unlink()
-
     # ------------------------------------------------------------------ one job
 
     def _process(self, job: Job) -> None:
@@ -335,7 +314,7 @@ class DirectWorker(QueueWorker):
         workdir = self._workdir(workdir_key(job.external_id))
         if workdir.exists():
             shutil.rmtree(workdir)
-        workdir.mkdir(parents=True)
+        workdir_module.create(workdir)
         try:
             free = shutil.disk_usage(workdir).free
             needed = max(self._min_free, (meta.size_bytes or 0) + self._min_free)
@@ -468,8 +447,10 @@ class DirectWorker(QueueWorker):
         reached = {"quarter": 0}
         checked = {"bytes": 0}
         started = time.monotonic()
+        token = self._token(job)
 
         def hook(done: int, total: int | None) -> None:
+            token.check()  # raises JobCancelled once a cancel was asked for (#128)
             # The start check used the plan's size, which can be absent or a lie. While the bytes
             # stream in, stop before the volume is actually full (review #91).
             if done - checked["bytes"] >= FREE_SPACE_CHECK_BYTES:

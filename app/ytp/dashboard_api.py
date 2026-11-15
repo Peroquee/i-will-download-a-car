@@ -1,7 +1,8 @@
 """The dashboard's data (issue #38): GET /api/dashboard.
 
     {"active": [{id, type, kind, label, status, high_priority, queue_position, progress,
-                 done_bytes, total_bytes, speed, eta, created_at, updated_at}, ...],
+                 done_bytes, total_bytes, speed, eta, can_cancel, shared, created_at,
+                 updated_at}, ...],
      "recent": [{id, type, kind, label, status, error, note, can_retry, dismissed,
                  high_priority, created_at, updated_at}, ...],
      "dismissed": n,
@@ -25,9 +26,11 @@
 * `deploy` (#42) is the small status file the automatic update writes into the app's config
   folder (`autodeploy-status.json`: the installed version, the last result, paused or halted; no
   address and no secret), or null when automatic updates are not set up.
-* `recent`: the 20 newest done/failed jobs with the reason for a failure (and the note of a done
-  job that skipped files, #69); `can_retry` is true for
-  a failed one (the retry itself is POST /api/jobs/{id}/retry). Failed jobs the asking account
+* `can_cancel` (#128) is true for a queued or downloading job (POST /api/jobs/{id}/cancel);
+  `shared` says the job has more than one owner, so a cancel ends it for them as well.
+* `recent`: the 20 newest done/failed/cancelled jobs with the reason for a failure (and the note
+  of a done job that skipped files, #69); `can_retry` is true for a failed or cancelled one (the
+  retry itself is POST /api/jobs/{id}/retry). Failed jobs the asking account
   dismissed (POST /api/jobs/{id}/dismiss) are left out unless `?dismissed=1` is given; `dismissed`
   counts them either way (the page's "show dismissed (N)" toggle).
 * `vpn.current` is the watchdog's status reduced to what is safe to show (no address); `history`
@@ -47,7 +50,7 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from . import alertlog, jobs, podcast_backlog, storage
+from . import accounts, alertlog, jobs, podcast_backlog, storage
 from .apiutil import problem, visible_to
 from .clients.qbittorrent import Torrent
 from .jobs import Job
@@ -80,6 +83,7 @@ def active_row(
     progress: dict[int, int],
     details: dict[int, dict[str, int | None]],
     queue_position: int | None = None,
+    shared: bool = False,
 ) -> dict[str, Any]:
     row: dict[str, Any] = {
         "id": job.id,
@@ -89,6 +93,8 @@ def active_row(
         "status": job.status,
         "high_priority": job.priority > 0,
         "queue_position": queue_position,
+        "can_cancel": job.status in jobs.CANCELLABLE,
+        "shared": shared,
         "progress": None,
         "done_bytes": None,
         "total_bytes": None,
@@ -123,7 +129,7 @@ def recent_row(job: Job, dismissed: bool = False) -> dict[str, Any]:
         "status": job.status,
         "error": job.error,
         "note": job.note,
-        "can_retry": job.status == "failed",
+        "can_retry": job.status in jobs.RESTARTABLE,
         "dismissed": dismissed,
         "high_priority": job.priority > 0,
         "created_at": job.created_at,
@@ -146,6 +152,7 @@ async def dashboard(request: Request, dismissed: int = 0):
     hidden = await asyncio.to_thread(jobs.dismissed_ids, db, viewer, [j.id for j in recent])
     dismissed_total = await asyncio.to_thread(jobs.dismissed_count, db, owner, viewer)
     ranks = await asyncio.to_thread(jobs.queue_ranks, db, owner)
+    shared = await asyncio.to_thread(accounts.shared_job_ids, db, [j.id for j in active])
     torrents: dict[str, Torrent] = {}
     if any(j.status == "downloading" and j.type not in OWN_WORK for j in active):
         torrents = await asyncio.to_thread(state.torrent_progress.details)
@@ -172,7 +179,10 @@ async def dashboard(request: Request, dismissed: int = 0):
     return JSONResponse(
         {
             "backlogs": [run.as_dict() for run in backlogs],
-            "active": [active_row(j, torrents, progress, details, ranks.get(j.id)) for j in active],
+            "active": [
+                active_row(j, torrents, progress, details, ranks.get(j.id), j.id in shared)
+                for j in active
+            ],
             "recent": [recent_row(j, j.id in hidden) for j in recent],
             "dismissed": dismissed_total,
             "vpn": {"current": current, "history": history},

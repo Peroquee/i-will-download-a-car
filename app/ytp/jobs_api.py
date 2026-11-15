@@ -2,9 +2,10 @@
 
 GET /api/jobs?limit=50&status=failed
     {"jobs": [{"id", "type", "kind", "label", "status", "error", "note", "progress",
-               "can_retry", "dismissed", "high_priority", "created_at", "updated_at"}, ...],
+               "can_retry", "can_cancel", "shared", "dismissed", "high_priority", "created_at",
+               "updated_at"}, ...],
      "counts": {"queued": n, "downloading": n, "organizing": n, "done": n, "failed": n,
-                "dismissed": n}}
+                "cancelled": n, "dismissed": n}}
 
     Newest first. `kind` is the library (movies, series, audiobooks, music, youtube), `label` a
     readable name made from the stored metadata, `progress` 0-100 or null when unknown (queued,
@@ -15,16 +16,28 @@ GET /api/jobs?limit=50&status=failed
     how many those are.
 
 POST /api/jobs/{id}/retry
-    Only for a `failed` job: it goes back to `queued` and is handed over again (a torrent to
-    qBittorrent, a video to the download worker). 200 with the job summary; 404 unknown job;
-    409 not failed; 502/503 as for POST /api/magnet when qBittorrent refuses or is unavailable
-    (the job is then `failed` again with that reason).
+    Only for a `failed` or `cancelled` job: it goes back to `queued` and is handed over again (a
+    torrent to qBittorrent, a video to the download worker). 200 with the job summary; 404
+    unknown job; 409 neither failed nor cancelled; 502/503 as for POST /api/magnet when
+    qBittorrent refuses or is unavailable (the job is then `failed` again with that reason).
+
+POST /api/jobs/{id}/cancel                                                       (issue #128)
+    Stop a `queued` or `downloading` job for good: it ends `cancelled` (not `failed`: no error,
+    no alert). A running yt-dlp/ffmpeg, podcast or direct download is stopped and its half-written
+    files in the work folder are deleted; a torrent is removed from qBittorrent together with its
+    files. Nothing reaches the library. An account cancels the jobs it owns, an admin any job
+    (404 for a job the account cannot see). A job with several owners is cancelled for all of them
+    (`shared` in the job row says so). Idempotent: cancelling a `cancelled` job answers 200 again.
+    409 for `organizing` (already being filed), `done` and `failed`. 200 with the job summary.
+    If qBittorrent cannot be reached, the job is cancelled all the same and the reconciler removes
+    the torrent as soon as qBittorrent answers (it looks for 24 hours).
 
 PATCH /api/jobs/{id}/priority
     {"high_priority": bool}: switch high priority on an existing job (#85), with exactly the
     behaviour it has when the job was created with it. Only `queued` and `downloading` jobs can
-    change (409 otherwise: done, failed, organizing, or dismissed); 404 for an unknown or foreign
-    job; 422 for a body without a strict boolean. On success the job row in the list's shape.
+    change (409 otherwise: done, failed, cancelled, organizing, or dismissed); 404 for an unknown
+    or foreign job; 422 for a body without a strict boolean. On success the job row in the list's
+    shape.
 
 PATCH /api/jobs/{id}/position
     {"position": n}: move a queued job to the 1-based place `n` of the account's queue (#85,
@@ -59,12 +72,13 @@ from .clients.qbittorrent import QbitClient, QbitError, Torrent
 from .direct_jobs import JOB_TYPE as DIRECT_JOB_TYPE
 from .jobs import Job
 from .podcast_jobs import JOB_TYPE as PODCAST_JOB_TYPE
+from .reconciler import remove_cancelled_torrent
 from .search.service import UnknownSource
 from .youtube_jobs import JOB_TYPE as YOUTUBE_JOB_TYPE
 
 logger = logging.getLogger(__name__)
 
-STATUSES = ("queued", "downloading", "organizing", "done", "failed")
+STATUSES = ("queued", "downloading", "organizing", "done", "failed", "cancelled")
 # The jobs the app downloads itself (a worker thread reports their progress); the rest are
 # torrents, whose progress comes from qBittorrent.
 OWN_WORK = (YOUTUBE_JOB_TYPE, PODCAST_JOB_TYPE, DIRECT_JOB_TYPE)
@@ -206,6 +220,7 @@ def summarize(
     youtube: dict[int, int],
     dismissed: bool = False,
     queue_position: int | None = None,
+    shared: bool = False,
 ) -> dict[str, Any]:
     return {
         "id": job.id,
@@ -216,7 +231,9 @@ def summarize(
         "error": job.error,
         "note": job.note,
         "progress": job_progress(job, torrents, youtube),
-        "can_retry": job.status == "failed",
+        "can_retry": job.status in jobs.RESTARTABLE,
+        "can_cancel": job.status in jobs.CANCELLABLE,
+        "shared": shared,
         "dismissed": dismissed,
         "high_priority": job.priority > 0,
         "queue_position": queue_position,
@@ -246,6 +263,7 @@ async def list_jobs(request: Request, limit: int = DEFAULT_LIMIT, status: str | 
     counts["dismissed"] = await asyncio.to_thread(jobs.dismissed_count, db, owner, viewer)
     hidden = await asyncio.to_thread(jobs.dismissed_ids, db, viewer, [j.id for j in rows])
     ranks = await asyncio.to_thread(jobs.queue_ranks, db, owner)
+    shared = await asyncio.to_thread(accounts.shared_job_ids, db, [j.id for j in rows])
     torrents: dict[str, int] = {}
     if any(j.status == "downloading" and j.type not in OWN_WORK for j in rows):
         torrents = await asyncio.to_thread(request.app.state.torrent_progress.get)
@@ -255,7 +273,10 @@ async def list_jobs(request: Request, limit: int = DEFAULT_LIMIT, status: str | 
         if other is not None:
             youtube.update(other.progress)
     return {
-        "jobs": [summarize(j, torrents, youtube, j.id in hidden, ranks.get(j.id)) for j in rows],
+        "jobs": [
+            summarize(j, torrents, youtube, j.id in hidden, ranks.get(j.id), j.id in shared)
+            for j in rows
+        ],
         "counts": counts,
     }
 
@@ -271,8 +292,8 @@ async def retry_job(job_id: int, request: Request):
     if owner is not None and not await asyncio.to_thread(accounts.owns_job, db, job_id, owner):
         # Somebody else's job looks exactly like one that does not exist.
         return problem(404, "no such job")
-    if job.status != "failed":
-        return problem(409, "only a failed job can be retried", job.id)
+    if job.status not in jobs.RESTARTABLE:
+        return problem(409, "only a failed or cancelled job can be retried", job.id)
     metadata_json = json.dumps(job.metadata)
     # The download queues look the same from here; only the worker is different (#75).
     download_workers = {
@@ -288,7 +309,7 @@ async def retry_job(job_id: int, request: Request):
             jobs.submit_job, db, job.type, job.external_id, metadata_json
         )
         if outcome != "requeued":
-            return problem(409, "only a failed job can be retried", job.id)
+            return problem(409, "only a failed or cancelled job can be retried", job.id)
         worker.wake()
         return summarize(queued, {}, {})
     if job.type != "magnet":
@@ -317,7 +338,7 @@ async def retry_job(job_id: int, request: Request):
         jobs.submit_magnet_job, db, job.external_id, metadata_json
     )
     if outcome != "requeued":
-        return problem(409, "only a failed job can be retried", job.id)
+        return problem(409, "only a failed or cancelled job can be retried", job.id)
     category = str(job.metadata.get("type", ""))
     # The reconciler fails a job but leaves its torrent in qBittorrent (organizer errors,
     # torrent.failed, ...). Adding the magnet again would then be refused ("Fails.") and the
@@ -407,6 +428,62 @@ async def _own_job(request: Request, job_id: int):
     if owner is not None and not await asyncio.to_thread(accounts.owns_job, db, job_id, owner):
         return None, problem(404, "no such job")
     return job, None
+
+
+async def cancel_job(job_id: int, request: Request):
+    """POST /api/jobs/{id}/cancel: stop a waiting or downloading job for good (#128).
+
+    The order matters. First the database: `jobs.cancel` is a compare-and-set from queued or
+    downloading to cancelled, so a double click, or a download that ends at the same moment, has
+    exactly one winner and the worker's own transitions (to organizing, done, failed) can no longer
+    succeed. Only the winner stops the work: the worker that runs the job (its token ends yt-dlp,
+    ffmpeg or the fetch, and the work folder goes), or the torrent in qBittorrent.
+    """
+    job, failure = await _own_job(request, job_id)
+    if failure is not None:
+        return failure
+    state = request.app.state
+    db = state.db
+    if not await asyncio.to_thread(jobs.cancel, db, job_id):
+        current = await asyncio.to_thread(jobs.get_job, db, job_id)
+        if current is not None and current.status == "cancelled":
+            return summarize(current, {}, {})  # a second click: it is cancelled, which is the aim
+        return problem(409, "only a waiting or downloading job can be cancelled", job.id)
+    logger.info("job cancelled", extra={"job_id": job.id, "type": job.type})
+    if job.type == "magnet":
+        await _remove_torrent(request, job)
+    else:
+        worker = {
+            YOUTUBE_JOB_TYPE: state.youtube_worker,
+            PODCAST_JOB_TYPE: state.podcast_worker,
+            DIRECT_JOB_TYPE: state.direct_worker,
+        }.get(job.type)
+        if worker is not None:
+            await asyncio.to_thread(worker.cancel, job.id)
+    cancelled = await asyncio.to_thread(jobs.get_job, db, job_id)
+    return summarize(cancelled or job, {}, {})
+
+
+async def _remove_torrent(request: Request, job: Job) -> None:
+    """Take the cancelled job's torrent out of qBittorrent, with its files (#128).
+
+    Failing here does not undo the cancel: the reconciler finds the torrent of a recently
+    cancelled job at its next run and removes it then."""
+    qbit = request.app.state.qbit
+    if qbit is None:
+        return
+    try:
+        await asyncio.to_thread(
+            remove_cancelled_torrent,
+            qbit,
+            job.external_id,
+            request.app.state.settings.downloads_dir,
+        )
+    except QbitError as exc:
+        logger.warning(
+            "could not remove the torrent of a cancelled job now; the reconciler will",
+            extra={"job_id": job.id, "error": str(exc)},
+        )
 
 
 class PriorityRequest(BaseModel):
@@ -560,5 +637,6 @@ def register(app: FastAPI) -> None:
     app.add_api_route("/api/jobs/{job_id}/dismiss", dismiss_job, methods=["POST"])
     app.add_api_route("/api/jobs/{job_id}/dismiss", restore_job, methods=["DELETE"])
     app.add_api_route("/api/jobs/{job_id}/retry", retry_job, methods=["POST"])
+    app.add_api_route("/api/jobs/{job_id}/cancel", cancel_job, methods=["POST"])
     app.add_api_route("/api/jobs/{job_id}/priority", set_job_priority, methods=["PATCH"])
     app.add_api_route("/api/jobs/{job_id}/position", set_job_position, methods=["PATCH"])

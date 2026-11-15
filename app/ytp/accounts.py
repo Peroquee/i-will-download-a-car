@@ -415,6 +415,19 @@ def owns_job(db: Database, job_id: int, account_id: int) -> bool:
     )
 
 
+def shared_job_ids(db: Database, job_ids: list[int]) -> set[int]:
+    """Which of these jobs have more than one owner (a cancel then ends it for the others too)."""
+    if not job_ids:
+        return set()
+    marks = ", ".join("?" for _ in job_ids)
+    rows = db.query(
+        f"SELECT job_id FROM job_owners WHERE job_id IN ({marks}) "
+        "GROUP BY job_id HAVING COUNT(*) > 1",
+        tuple(job_ids),
+    )
+    return {row["job_id"] for row in rows}
+
+
 def follow(db: Database, kind: str, subscription_id: int, account_id: int) -> bool:
     """Make the account a follower; True if it was not one before. kind: channel | podcast."""
     table = FOLLOW_TABLES[kind]

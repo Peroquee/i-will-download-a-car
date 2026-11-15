@@ -9,6 +9,13 @@ A subclass sets `job_type`, `label` (the word in the log messages) and `workdir_
 subfolder of `downloads/incomplete/`), adds its own collaborators and then calls
 `super().__init__(...)`; it implements `_process` (one job) and `_progress` (the progress hook
 its downloader takes).
+
+**Cancelling (issue #128).** `cancel(job_id)` is called by the API after it stored `cancelled`. Each
+running job has a `CancelToken` (`_token(job)`); the progress hook of a subclass calls
+`token.check()` first, so the download ends with `JobCancelled` at the next chunk. `_process` must
+let that exception pass (it is not a failure) and must remove its work folder in a `finally`, as
+all three do. `run_one` ends the job's turn quietly: the status is the one the API stored, and
+`_fail` cannot overwrite it (its transition only leaves queued/downloading/organizing).
 """
 
 from __future__ import annotations
@@ -19,7 +26,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from . import jobs
+from . import jobs, workdir
+from .cancel import CancelToken, JobCancelled
 from .clients.jellyfin import LibraryRefresher
 from .config import Settings
 from .db import Database
@@ -53,14 +61,38 @@ class QueueWorker:
         self.progress: dict[int, int] = {}
         # Size, speed and ETA of the running download by job id, for the dashboard (#38).
         self.details: dict[int, dict[str, int | None]] = {}
+        # A stop request for each job that is being processed right now (#128).
+        self._tokens: dict[int, CancelToken] = {}
+        self._tokens_lock = threading.Lock()
 
     def wake(self) -> None:
         """A job was just queued: look now instead of at the next idle check."""
         self._wake.set()
 
+    def cancel(self, job_id: int) -> bool:
+        """Stop the job if this worker is processing it right now. Returns whether it was.
+
+        Called from an API thread after the job was stored as `cancelled`. A job that is only
+        queued is never claimed again; a job that is not running here is simply not found."""
+        with self._tokens_lock:
+            token = self._tokens.get(job_id)
+        if token is None:
+            return False
+        token.cancel()
+        return True
+
+    def _token(self, job: Job) -> CancelToken:
+        """The stop request of a job being processed (a fresh, unregistered one otherwise, so a
+        subclass can be driven directly in a test)."""
+        with self._tokens_lock:
+            return self._tokens.get(job.id) or CancelToken()
+
     # ------------------------------------------------------------------ the loop
 
     def run(self, stop: threading.Event) -> None:
+        # A hard kill (or a cancel in the middle of it) can leave work folders behind. At start no
+        # job is being processed, so the marked folders under incomplete/<kind>/ are waste.
+        self._sweep_workdirs()
         requeued = False
         while not stop.is_set():
             try:
@@ -82,12 +114,25 @@ class QueueWorker:
         job = jobs.claim_next_queued(self.db, self.job_type)
         if job is None:
             return False
+        token = CancelToken()
+        with self._tokens_lock:
+            self._tokens[job.id] = token
         try:
-            self._process(job)
+            # A cancel that came between the claim and the registration above found no token:
+            # the stored status is the truth, and it is read after the token is visible.
+            current = jobs.get_job(self.db, job.id)
+            if current is None or current.status == "cancelled":
+                token.cancel()
+            else:
+                self._process(job)
+        except JobCancelled:
+            logger.info("%s job cancelled", self.label, extra={"job_id": job.id})
         except Exception as exc:
             logger.exception("%s job crashed", self.label, extra={"job_id": job.id})
             self._fail(job, f"the download failed: {type(exc).__name__}")
         finally:
+            with self._tokens_lock:
+                self._tokens.pop(job.id, None)
             self.progress.pop(job.id, None)
             self.details.pop(job.id, None)
         self.processed += 1
@@ -98,14 +143,23 @@ class QueueWorker:
     def _workdir(self, key: str) -> Path:
         return self.settings.downloads_dir / "incomplete" / self.workdir_name / key
 
+    def _sweep_workdirs(self) -> None:
+        """Remove the work folders of this kind that an earlier run left (see `run`): only those
+        that carry the worker's marker (`ytp.workdir`), because downloads/incomplete/ is
+        qBittorrent's temp path too."""
+        workdir.sweep(self.settings.downloads_dir / "incomplete" / self.workdir_name)
+
     def _fail(self, job: Job, reason: str) -> None:
-        jobs.transition(
+        if not jobs.transition(
             self.db,
             job.id,
             "failed",
             expected=("queued", "downloading", "organizing"),
             error=reason,
-        )
+        ):
+            # Someone else ended the job first (a cancel, #128): its status stays as it is.
+            logger.info("%s job ended otherwise", self.label, extra={"job_id": job.id})
+            return
         logger.warning("%s job failed", self.label, extra={"job_id": job.id, "reason": reason})
 
     def _process(self, job: Job) -> None:

@@ -28,6 +28,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
 from . import accounts, jobs, podcast_subscriptions
+from . import workdir as workdir_module
 from .clients.jellyfin import LibraryRefresher
 from .config import Settings
 from .db import Database
@@ -133,7 +134,7 @@ class PodcastWorker(QueueWorker):
         workdir = self._workdir(job.external_id)
         if workdir.exists():
             shutil.rmtree(workdir)
-        workdir.mkdir(parents=True)
+        workdir_module.create(workdir)
         try:
             free = shutil.disk_usage(workdir).free
             if free < self._min_free:
@@ -208,8 +209,10 @@ class PodcastWorker(QueueWorker):
     def _progress(self, job: Job):
         reached = {"quarter": 0}
         started = time.monotonic()
+        token = self._token(job)
 
         def hook(done: int, total: int | None) -> None:
+            token.check()  # raises JobCancelled once a cancel was asked for (#128)
             if not total:
                 return
             self.progress[job.id] = min(int(done * 100 / total), 100)

@@ -93,6 +93,72 @@ A Waiting Download Can Be Moved With The Keyboard
     Wait Until Keyword Succeeds    15s    0.5s    Element Should Contain    id:queue-announcer    Now at position 2
     Wait Until Keyword Succeeds    15s    0.5s    Element Should Contain    ${row}    Position 2
 
+Only A Waiting Or Running Download Has A Cancel Button
+    [Documentation]    #128: finished and failed downloads (the Finished list) have none; every row of the
+    ...    Running and waiting list has one.
+    Click Element    id:dash-tab-jobs
+    Wait Until Element Is Visible    id:dash-jobs-view
+    Wait Until Keyword Succeeds    15s    0.5s    Element Should Contain    id:dash-recent-list    Seeder - Seeded Video
+    Page Should Not Contain Element    css:#dash-recent-list button[data-action='cancel']
+    ${rows}=    Get Element Count    css:#dash-active-list li
+    ${buttons}=    Get Element Count    css:#dash-active-list li button[data-action='cancel']
+    Should Be True    ${rows} >= 1
+    Should Be Equal As Integers    ${rows}    ${buttons}    msg=Every waiting or running download needs a Cancel button.
+
+A Download Is Only Cancelled After The Question Is Answered Yes
+    [Documentation]    #128: Cancel asks first (in the row, focus on "No"); "No" changes nothing; "Yes" ends the
+    ...    download as cancelled: it leaves the running list and is in the finished list as cancelled (not as
+    ...    failed: no reason, no Dismiss), with a way to start it again.
+    Click Element    id:dash-tab-jobs
+    Wait Until Element Is Visible    id:dash-jobs-view
+    ${row}=    Set Variable    xpath=//li[contains(@class,'job')][contains(.,'Cancel Me Magnet')]
+    ${ask}=    Set Variable    ${row}//div[contains(@class,'job-confirm')]
+    Wait Until Element Is Visible    ${row}//button[@data-action='cancel']
+    Page Should Not Contain Element    ${ask}
+    Click Button    ${row}//button[@data-action='cancel']
+    Wait Until Element Is Visible    ${ask}
+    Element Should Contain    ${ask}    Cancel this download?
+    Element Should Not Contain    ${ask}    other users
+    Element Should Be Focused    ${ask}//button[@data-action='cancel-no']
+    # "No" changes nothing, and the question survives the page's refresh until it is answered.
+    Sleep    6s
+    Element Should Be Visible    ${ask}
+    Element Should Be Focused    ${ask}//button[@data-action='cancel-no']
+    Click Button    ${ask}//button[@data-action='cancel-no']
+    Wait Until Element Is Not Visible    ${ask}
+    Element Should Be Visible    ${row}//button[@data-action='cancel']
+    Element Should Not Contain    id:dash-recent-list    Cancel Me Magnet
+    # "Yes" cancels.
+    Click Button    ${row}//button[@data-action='cancel']
+    Wait Until Element Is Visible    ${ask}
+    Click Button    ${ask}//button[@data-action='cancel-yes']
+    Wait Until Keyword Succeeds    20s    0.5s    Element Should Not Contain    id:dash-active-list    Cancel Me Magnet
+    ${done}=    Set Variable    xpath=//ul[@id='dash-recent-list']/li[contains(.,'Cancel Me Magnet')]
+    Wait Until Element Is Visible    ${done}
+    Element Should Contain    ${done}    cancelled
+    Element Should Contain    ${done}    Try again
+    Element Should Not Contain    ${done}    Dismiss
+    Element Should Not Contain    ${done}    No reason reported
+    ${class}=    Get Element Attribute    ${done}    class
+    Should Contain    ${class}    job-cancelled
+    Should Not Contain    ${class}    job-failed
+    Page Should Not Contain Element    ${done}//button[@data-action='cancel']
+
+The Question For A Shared Download Says That Others Lose It Too
+    [Documentation]    #128 (owner decision): a download several accounts own is cancelled for all of them, and the
+    ...    question says so. Answering "No" leaves it running.
+    Click Element    id:dash-tab-jobs
+    Wait Until Element Is Visible    id:dash-jobs-view
+    ${row}=    Set Variable    xpath=//li[contains(@class,'job')][contains(.,'Shared Magnet')]
+    ${ask}=    Set Variable    ${row}//div[contains(@class,'job-confirm')]
+    Wait Until Element Is Visible    ${row}//button[@data-action='cancel']
+    Click Button    ${row}//button[@data-action='cancel']
+    Wait Until Element Is Visible    ${ask}
+    Element Should Contain    ${ask}    other users
+    Click Button    ${ask}//button[@data-action='cancel-no']
+    Wait Until Element Is Not Visible    ${ask}
+    Element Should Not Contain    id:dash-recent-list    Shared Magnet
+
 The Alert Strip Marks Everything As Read
     Wait Until Element Is Visible    id:alert-strip-ack
     Click Button    id:alert-strip-ack

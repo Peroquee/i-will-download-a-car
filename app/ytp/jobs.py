@@ -20,6 +20,14 @@ MAX_NOTE_LENGTH = 500
 
 Outcome = Literal["created", "requeued", "duplicate"]
 
+# The end states a person may start again (#128): submitting the same thing again, or the retry
+# button, puts such a job back in the queue. One place to switch "cancelled jobs can be
+# restarted" on or off.
+RESTARTABLE = ("failed", "cancelled")
+# What a person may cancel: a job that waits or downloads. One that is `organizing` is already
+# being filed into the library and is let finish.
+CANCELLABLE = ("queued", "downloading")
+
 
 @dataclass(frozen=True)
 class Job:
@@ -88,11 +96,13 @@ def submit_job(
     change its priority later with `set_priority` (#85). A retried failed job keeps its priority.
 
     * "created": a new row with status `queued`.
-    * "requeued": it was there with status `failed`; it is queued again with the new metadata and
-      the old error cleared (submitting a failed download again is a retry).
-    * "duplicate": it is already in the system and not failed; nothing changes and the existing
-      job is returned. (With `retry_failed=False`, also when it failed: the channel poller must
-      not re-queue a video that failed, over and over; retrying one is the user's decision.)
+    * "requeued": it was there with status `failed` or `cancelled` (`RESTARTABLE`); it is queued
+      again with the new metadata and the old error cleared (submitting a failed or cancelled
+      download again is a retry).
+    * "duplicate": it is already in the system and not failed or cancelled; nothing changes and
+      the existing job is returned. (With `retry_failed=False`, also when it failed or was
+      cancelled: the channel poller must not re-queue a video that failed, or that somebody
+      cancelled, over and over; starting one again is the user's decision.)
     """
     stored_priority = 1 if priority else 0
     with db.transaction() as conn:
@@ -107,7 +117,7 @@ def submit_job(
         row = conn.execute(
             "SELECT * FROM jobs WHERE type = ? AND external_id = ?", (job_type, external_id)
         ).fetchone()
-        if outcome == "duplicate" and row["status"] == "failed" and retry_failed:
+        if outcome == "duplicate" and row["status"] in RESTARTABLE and retry_failed:
             conn.execute(
                 "UPDATE jobs SET status = 'queued', error = NULL, note = NULL, metadata = ?, "
                 "source = COALESCE(?, source), progress_bytes = NULL, progress_at = NULL, "
@@ -255,12 +265,35 @@ def requeue_interrupted(db: Database, job_type: str) -> int:
 
 
 def mark_failed(db: Database, job_id: int, error: str) -> None:
-    """Record why a job failed (shown to the user); the text is cut to a sane length."""
+    """Record why a job failed (shown to the user); the text is cut to a sane length.
+
+    A job that is already `done` or `cancelled` stays as it is (a cancel that came while the
+    torrent was being handed over must not turn into a failure, #128)."""
     with db.transaction() as conn:
         conn.execute(
-            "UPDATE jobs SET status = 'failed', error = ? WHERE id = ?",
+            "UPDATE jobs SET status = 'failed', error = ? "
+            "WHERE id = ? AND status IN ('queued', 'downloading', 'organizing', 'failed')",
             (error[:MAX_ERROR_LENGTH], job_id),
         )
+
+
+def cancel(db: Database, job_id: int) -> bool:
+    """Move a waiting or downloading job to `cancelled`. False if it is in another status.
+
+    The conditional UPDATE is the check: two clicks, or a download that ends at the same moment,
+    produce exactly one winner (a second call, and a call on a finished job, return False)."""
+    return transition(db, job_id, "cancelled", expected=CANCELLABLE)
+
+
+def cancelled_magnet_hashes(db: Database, since: str) -> list[str]:
+    """Infohashes of magnet jobs cancelled since `since` (a stored time): the reconciler removes
+    their torrents from qBittorrent if a cancel could not (qBittorrent was away)."""
+    rows = db.query(
+        "SELECT external_id FROM jobs WHERE type = 'magnet' AND status = 'cancelled' "
+        "AND updated_at >= ?",
+        (since,),
+    )
+    return [row["external_id"] for row in rows]
 
 
 def active_magnet_jobs(db: Database) -> list[Job]:
@@ -343,14 +376,14 @@ def recent_finished(
     viewer_id: int | None = None,
     include_dismissed: bool = True,
 ) -> list[Job]:
-    """The newest done and failed jobs, by when they last changed.
+    """The newest done, failed and cancelled jobs, by when they last changed.
 
     `viewer_id` + `include_dismissed=False`: leave out the failed jobs that account dismissed.
     """
     join, params = _visible(owner_id)
     hide, hide_params = _not_dismissed(viewer_id, include_dismissed)
     rows = db.query(
-        f"SELECT jobs.* FROM jobs{join} WHERE jobs.status IN ('done', 'failed'){hide} "
+        f"SELECT jobs.* FROM jobs{join} WHERE jobs.status IN ('done', 'failed', 'cancelled'){hide} "
         "ORDER BY jobs.updated_at DESC, jobs.id DESC LIMIT ?",
         (*params, *hide_params, limit),
     )
@@ -380,7 +413,9 @@ def status_counts(
     """
     join, params = _visible(owner_id)
     hide, hide_params = _not_dismissed(viewer_id, False)
-    counts = dict.fromkeys(("queued", "downloading", "organizing", "done", "failed"), 0)
+    counts = dict.fromkeys(
+        ("queued", "downloading", "organizing", "done", "failed", "cancelled"), 0
+    )
     for row in db.query(
         f"SELECT jobs.status AS status, COUNT(*) AS n FROM jobs{join} "
         f"WHERE 1 = 1{hide} GROUP BY jobs.status",
@@ -474,9 +509,9 @@ KEY_MAGNET_TRANSFERRING = "priority.magnet_transferring"
 def set_priority(db: Database, job_id: int, high: bool) -> bool:
     """Switch the high-priority flag of an existing job (#85).
 
-    Only a queued or downloading job may change; a finished, failed or organizing one is left
-    alone (the route answers 409). The conditional UPDATE is the check, so a status that changes
-    between the route's read and this write still loses. Returns True when a row changed.
+    Only a queued or downloading job may change; a finished, failed, cancelled or organizing one
+    is left alone (the route answers 409). The conditional UPDATE is the check, so a status that
+    changes between the route's read and this write still loses. Returns True when a row changed.
     """
     with db.transaction() as conn:
         cursor = conn.execute(

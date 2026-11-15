@@ -57,10 +57,16 @@ sub-page, and an alert link opens the Alerts sub-page.
   saves the new order (`PATCH /api/jobs/{id}/position`) and mirrors a magnet's place into
   qBittorrent's own queue when the torrent is there. A high-priority row keeps its badge and
   its toggle; priority always wins over the manual place.
+- **Cancel** (#128): a queued or downloading row has a **Cancel** button (*Abbrechen*). It asks
+  in the row ("Cancel this download? Half-finished files are deleted.", with the focus on *No*;
+  for a download shared with other accounts the question says it is cancelled for them too), and
+  only **Yes, cancel** does it (`POST /api/jobs/{id}/cancel`, see docs/app.md). The job leaves
+  this list and appears under Finished downloads as *cancelled* (not failed: no reason, no
+  alert). A row that is being filed has no button; neither has a finished one.
 - **Whole back catalogue** (#45): the podcast runs described below.
-- **Finished downloads:** the 10 newest done/failed jobs by default; **Show 50** expands to the
+- **Finished downloads:** the 10 newest done/failed/cancelled jobs by default; **Show 50** expands to the
   newest 50. A failed job shows its reason and the same **Try again** as the job list
-  (`POST /api/jobs/{id}/retry`). A failed job also has **Dismiss** (*Ausblenden*), and **Dismiss
+  (`POST /api/jobs/{id}/retry`); a cancelled job has **Try again** too. A failed job also has **Dismiss** (*Ausblenden*), and **Dismiss
   all failed** sits above the list. A dismissed job no longer counts in the red "failed: N" on
   the input page and leaves this list; **Show dismissed (N)** brings it back, with **Show again**
   per job. Dismissing is not deleting: the job stays and can still be retried, and a retry clears
