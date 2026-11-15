@@ -218,8 +218,8 @@ def test_timestamps_are_utc_iso_8601_with_milliseconds(database):
 
 
 def test_the_check_constraints_match_the_python_constants(database):
-    # 0005, 0018 and 0021 rebuilt the jobs table; its CHECK constraints live in the last one.
-    sql = (dbmod.MIGRATIONS_DIR / "0021_direct_jobs.sql").read_text(encoding="utf-8")
+    # 0005, 0018, 0021 and 0022 rebuilt the jobs table; its CHECK constraints live in the last one.
+    sql = (dbmod.MIGRATIONS_DIR / "0022_cancelled_jobs.sql").read_text(encoding="utf-8")
     for value in (*JOB_TYPES, *JOB_STATUSES):
         assert f"'{value}'" in sql
     with database.transaction() as conn:

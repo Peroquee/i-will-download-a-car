@@ -109,6 +109,7 @@ def test_the_migration_creates_app_state_without_touching_the_first_tables(datab
         "0019_smart_checks.sql",
         "0020_job_queue_position.sql",
         "0021_direct_jobs.sql",
+        "0022_cancelled_jobs.sql",
     ]
 
 

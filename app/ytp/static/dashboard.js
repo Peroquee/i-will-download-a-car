@@ -32,6 +32,8 @@
     var busy = {};               // "ack:12", "ack-all", "retry:7", "dismiss:7" while a request runs
     var priorityErrors = {};     // job id -> why switching its high priority failed (#85)
     var queueErrors = {};        // job id -> why moving it in the queue failed (#85)
+    var confirmCancel = {};      // job id -> the "really cancel?" question is open (#128)
+    var cancelErrors = {};       // job id -> why cancelling it failed (#128)
     var draggingJobId = null;    // a pointer drag is in progress: no polling re-render
 
     function el(tag, className, text) {
@@ -177,9 +179,97 @@
       if (job.status === "queued" || job.status === "downloading") {
         li.appendChild(priorityButton(job));
       }
+      /* A job that waits or downloads can be cancelled (an organizing one is being filed, #128). */
+      if (job.can_cancel) li.appendChild(cancelControls(job));
       if (priorityErrors[job.id]) li.appendChild(el("p", "job-error", priorityErrors[job.id]));
       if (queueErrors[job.id]) li.appendChild(el("p", "job-error", queueErrors[job.id]));
+      if (cancelErrors[job.id]) li.appendChild(el("p", "job-error", cancelErrors[job.id]));
       return li;
+    }
+
+    /* ------------------------------------------------------------ cancelling a download (#128) */
+
+    function focusIn(jobId, action) {
+      var row = queueRow(jobId);
+      var target = row ? row.querySelector('[data-action="' + action + '"]') : null;
+      if (target) target.focus();
+    }
+
+    /* The list is rebuilt on every refresh: a keyboard user on one of the cancel buttons stays
+       there (the row and the button are found again by the job id and the action). */
+    function rememberFocus() {
+      var node = document.activeElement;
+      var row = node && node.closest ? node.closest("li[data-job-id]") : null;
+      var action = node && node.dataset ? node.dataset.action : "";
+      if (!row || !action || row.parentNode !== $("dash-active-list")) return null;
+      return { jobId: row.dataset.jobId, action: action };
+    }
+
+    /* "Abbrechen", then a short question in the row itself (no browser dialog: it works the same
+       on a phone and keeps the keyboard where it was). "No" is where the focus goes. */
+    function cancelControls(job) {
+      var key = "cancel:" + job.id;
+      if (!confirmCancel[job.id]) {
+        var button = el("button", "ghost small cancel-job", t("jobs.cancel"));
+        button.type = "button";
+        button.dataset.action = "cancel";
+        button.disabled = !!busy[key];
+        button.setAttribute("aria-label", t("jobs.cancel") + ": " + job.label);
+        button.addEventListener("click", function () {
+          confirmCancel[job.id] = true;
+          delete cancelErrors[job.id];
+          renderDashboard();
+          focusIn(job.id, "cancel-no");
+        });
+        return button;
+      }
+      var box = el("div", "job-confirm");
+      box.setAttribute("role", "group");
+      box.setAttribute("aria-label", t("jobs.cancel") + ": " + job.label);
+      box.appendChild(el("p", "job-confirm-text",
+        t("jobs.cancel_ask") + (job.shared ? " " + t("jobs.cancel_shared") : "")));
+      var actions = el("div", "job-actions");
+      var yes = el("button", "danger small cancel-yes", t(busy[key] ? "jobs.cancelling" : "jobs.cancel_yes"));
+      yes.type = "button";
+      yes.dataset.action = "cancel-yes";
+      yes.disabled = !!busy[key];
+      yes.addEventListener("click", function () { cancelJob(job); });
+      var no = el("button", "ghost small cancel-no", t("jobs.cancel_no"));
+      no.type = "button";
+      no.dataset.action = "cancel-no";
+      no.disabled = !!busy[key];
+      no.addEventListener("click", function () {
+        delete confirmCancel[job.id];
+        renderDashboard();
+        focusIn(job.id, "cancel");
+      });
+      actions.appendChild(yes);
+      actions.appendChild(no);
+      box.appendChild(actions);
+      return box;
+    }
+
+    function cancelJob(job) {
+      var key = "cancel:" + job.id;
+      busy[key] = true;
+      renderDashboard();
+      ctx.request("POST", "/api/jobs/" + job.id + "/cancel", {}).then(function (reply) {
+        delete busy[key];
+        delete confirmCancel[job.id];
+        if (reply.status === 200) {
+          delete cancelErrors[job.id];
+        } else if (reply.status === 409) {
+          cancelErrors[job.id] = t("jobs.cancel_too_late");
+        } else {
+          cancelErrors[job.id] = t("jobs.cancel_failed");
+        }
+        return refreshDashboard();
+      }).catch(function () {
+        delete busy[key];
+        delete confirmCancel[job.id];
+        cancelErrors[job.id] = t("jobs.cancel_failed") + " " + t("result.network");
+        renderDashboard();
+      });
     }
 
     /* ------------------------------------------------------------ the waiting queue (#85) */
@@ -369,7 +459,7 @@
 
     function finishedJobs() {
       var jobs = jobsData ? jobsData.jobs.filter(function (job) {
-        return job.status === "done" || job.status === "failed";
+        return job.status === "done" || job.status === "failed" || job.status === "cancelled";
       }) : [];
       if (!showDismissed) {
         jobs = jobs.filter(function (job) { return !job.dismissed; });
@@ -521,7 +611,8 @@
 
 
     function recentRow(job) {
-      var li = el("li", "job" + (job.status === "failed" ? " job-failed" : job.status === "done" ? " job-done" : ""));
+      var li = el("li", "job" + (job.status === "failed" ? " job-failed"
+        : job.status === "done" ? " job-done" : job.status === "cancelled" ? " job-cancelled" : ""));
       var top = el("div", "job-top");
       var name = el("span", "job-name", job.label);
       if (job.high_priority) name.appendChild(el("span", "priority-badge", t("jobs.priority")));
@@ -714,9 +805,11 @@
       renderJobsSummary();
       renderAlertSummary();
       var active = $("dash-active-list");
+      var focused = rememberFocus();
       active.textContent = "";
       if (dashData) {
         dashData.active.forEach(function (job) { active.appendChild(activeRow(job)); });
+        if (focused) focusIn(focused.jobId, focused.action);
         renderBacklogs(dashData.backlogs);
         renderVpn(dashData.vpn);
         renderDeploy(dashData.deploy);

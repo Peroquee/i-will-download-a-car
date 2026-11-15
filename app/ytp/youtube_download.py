@@ -19,6 +19,9 @@ by the video id, so nothing untrusted decides a path until we build it ourselves
   address in them, which must not sit in a library Jellyfin reads. We write a small summary of
   the harmless fields instead (title, channel, duration, upload date, description, tags).
 * A failure never leaves a partial file in the library; the work folder is removed either way.
+* **Cancellable (#128):** the job's `CancelToken` stops the download at the next progress callback
+  and kills the ffmpeg that yt-dlp has running (the merge, the audio extraction), then the work
+  folder is removed like after any other end.
 * **Bounded (#70):** a download that brings no new bytes for 10 minutes, runs longer than 6
   hours, or leaves an ffmpeg helper running for 15 minutes fails with a readable reason instead
   of holding the single download worker forever.
@@ -35,6 +38,7 @@ re-encode of a lossy stream). Tags and the cover are added afterwards by `ytp.au
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import errno
 import functools
 import json
@@ -42,6 +46,7 @@ import logging
 import os
 import shutil
 import subprocess
+import threading
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -50,6 +55,7 @@ from pathlib import Path
 from typing import Any
 
 from . import youtube_cookies
+from .cancel import CancelToken, JobCancelled
 from .youtube import ProbeError, VideoRef, _SilentLogger, classify
 
 logger = logging.getLogger(__name__)
@@ -207,37 +213,61 @@ class ProgressWatchdog:
             self._forward(data)
 
 
+# The cancel token of the download running in THIS thread (#128). `_download_with_ytdlp` has the
+# fixed signature `(url, options)` that tests replace, so the token travels by context instead.
+_CANCEL: contextvars.ContextVar[CancelToken | None] = contextvars.ContextVar(
+    "ytp_download_cancel", default=None
+)
+
+
 @contextlib.contextmanager
-def popen_timeout(seconds: float) -> Iterator[None]:
-    """Give every subprocess yt-dlp starts a timeout (#70).
+def popen_timeout(seconds: float, cancel: CancelToken | None = None) -> Iterator[None]:
+    """Give every subprocess yt-dlp starts a timeout (#70) and make it stoppable (#128).
 
     yt-dlp's `Popen.run` accepts a timeout, but its ffmpeg postprocessors never pass one; a
-    hung merge would otherwise keep the single YouTube worker busy forever.
+    hung merge would otherwise keep the single YouTube worker busy forever. With a `cancel`
+    token, every process this thread starts is killed when the token is cancelled: otherwise a
+    cancelled download would wait for its merge to finish.
 
     This patches yt-dlp's class PROCESS-WIDE, and nested or concurrent use would restore the
-    wrong function. That is fine here: only the one YouTube worker thread downloads at a time.
+    wrong function. That is fine here: only the one YouTube worker thread downloads at a time
+    (a process started by another thread is left alone either way).
     """
     from yt_dlp.utils import Popen
 
     original = Popen.run.__func__
+    original_init = Popen.__init__
+    owner = threading.get_ident()
 
     @functools.wraps(original)
     def run_with_timeout(cls, *args, **kwargs):
         kwargs.setdefault("timeout", seconds)
         return original(cls, *args, **kwargs)
 
-    Popen.run = classmethod(run_with_timeout)
-    try:
-        yield
-    finally:
-        Popen.run = classmethod(original)
+    @functools.wraps(original_init)
+    def init_and_register(self, *args, **kwargs):
+        original_init(self, *args, **kwargs)
+        if cancel is not None and threading.get_ident() == owner:
+            stack.enter_context(cancel.kills(self.kill))
+
+    with contextlib.ExitStack() as stack:
+        Popen.run = classmethod(run_with_timeout)
+        Popen.__init__ = init_and_register
+        try:
+            yield
+        finally:
+            Popen.run = classmethod(original)
+            Popen.__init__ = original_init
 
 
 def _download_with_ytdlp(url: str, options: dict[str, Any]) -> dict[str, Any]:
     import yt_dlp
 
     try:
-        with popen_timeout(SUBPROCESS_TIMEOUT_SECONDS), yt_dlp.YoutubeDL(options) as ydl:
+        with (
+            popen_timeout(SUBPROCESS_TIMEOUT_SECONDS, _CANCEL.get()),
+            yt_dlp.YoutubeDL(options) as ydl,
+        ):
             info = ydl.extract_info(url, download=True)
     except yt_dlp.utils.DownloadError as exc:
         raise classify(str(exc)) from exc
@@ -316,11 +346,15 @@ class YoutubeDownloader:
         *,
         audio_only: bool = False,
         max_height: int | None = None,
+        cancel: CancelToken | None = None,
     ) -> Downloaded:
         """Download into `workdir` (created fresh). Raises ProbeError or DownloadFailed.
 
         `max_height` overrides this downloader's default for one job (0 = no limit); None means
         the configured default, so jobs created before #47 keep their behaviour.
+
+        `cancel` (#128): once the token is cancelled, whatever way the download then ends (the
+        progress hook raising, a killed ffmpeg), the call ends with `JobCancelled`.
         """
         if workdir.exists():
             shutil.rmtree(workdir)
@@ -349,27 +383,41 @@ class YoutubeDownloader:
                 audio_only=audio_only,
                 cookie_file=cookie_copy,
             )
+            marker = _CANCEL.set(cancel)
             try:
-                info = self._download(ref.url, options)
-            except ProbeError as exc:
-                if exc.kind == "age" and cookie_copy is None:
-                    # Tell the owner how to fix it; the message names no cookie content (#46).
-                    raise ProbeError(exc.kind, exc.message + AGE_COOKIE_HINT) from exc
+                try:
+                    info = self._download(ref.url, options)
+                except ProbeError as exc:
+                    if exc.kind == "age" and cookie_copy is None:
+                        # Tell the owner how to fix it; the message names no cookie content (#46).
+                        raise ProbeError(exc.kind, exc.message + AGE_COOKIE_HINT) from exc
+                    raise
+                except (DownloadFailed, JobCancelled):
+                    raise
+                except subprocess.TimeoutExpired as exc:
+                    raise DownloadFailed(
+                        "a helper program did not finish within "
+                        f"{_minutes_text(SUBPROCESS_TIMEOUT_SECONDS)}"
+                    ) from exc
+                except OSError as exc:
+                    raise DownloadFailed(
+                        f"could not write the download: {exc.strerror or exc}"
+                    ) from exc
+                except Exception as exc:  # a bug or odd failure in yt-dlp must end as a failed job
+                    if cancel is None or not cancel.cancelled:
+                        logger.exception(
+                            "yt-dlp download crashed", extra={"video_id": ref.video_id}
+                        )
+                    raise DownloadFailed(f"the download failed: {type(exc).__name__}") from exc
+            except JobCancelled:
                 raise
-            except DownloadFailed:
+            except Exception as exc:
+                if cancel is not None and cancel.cancelled:
+                    # The killed ffmpeg's error, or the cut-off download: not a failure (#128).
+                    raise JobCancelled from exc
                 raise
-            except subprocess.TimeoutExpired as exc:
-                raise DownloadFailed(
-                    "a helper program did not finish within "
-                    f"{_minutes_text(SUBPROCESS_TIMEOUT_SECONDS)}"
-                ) from exc
-            except OSError as exc:
-                raise DownloadFailed(
-                    f"could not write the download: {exc.strerror or exc}"
-                ) from exc
-            except Exception as exc:  # a bug or odd failure in yt-dlp must end as a failed job
-                logger.exception("yt-dlp download crashed", extra={"video_id": ref.video_id})
-                raise DownloadFailed(f"the download failed: {type(exc).__name__}") from exc
+            finally:
+                _CANCEL.reset(marker)
         media = _find(workdir, ref.video_id, AUDIO_EXTENSIONS if audio_only else VIDEO_EXTENSIONS)
         if media is None or media.stat().st_size == 0:
             raise DownloadFailed(

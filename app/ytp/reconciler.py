@@ -35,6 +35,12 @@ being checked or moved restarts the clock too, and so does downtime of the app o
 reach. The failed job stays retryable (#26): the retry adds the magnet link again and the clock
 starts from zero.
 
+**Cancelled torrents (issue #128).** A person can cancel a torrent job; the API removes the torrent
+and its files from qBittorrent (`remove_cancelled_torrent`). If qBittorrent was away at that
+moment, the job is `cancelled` all the same and every run looks for the torrents of jobs
+cancelled in the last `CANCEL_CLEANUP_HOURS` and removes them then, so a cancelled download does
+not keep running unseen.
+
 The organizer is passed in (`organize(job, torrent)`), so the file work of #16 plugs in without
 touching this module; a returned string becomes the job's note when it finishes `done` although
 some files were skipped (#69). Without an organizer, finished torrents are left as `downloading`
@@ -47,7 +53,7 @@ import logging
 import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from . import jobs
@@ -66,8 +72,36 @@ KEY_LAST_OK = "reconciler.last_ok"
 QUEUED_GRACE_SECONDS = 120
 # Progress is written at most this often per job (the stall limit is days, minutes do not matter).
 PROGRESS_WRITE_SECONDS = 600
+# How long after a cancel the reconciler still removes a torrent the API could not (#128).
+CANCEL_CLEANUP_HOURS = 24
 # A gap between two runs longer than this (the app or qBittorrent was away) restarts the clocks.
 GAP_SECONDS = 600
+
+
+def files_deletable(torrent: Torrent, downloads_dir: Path | None) -> bool:
+    """May qBittorrent delete this torrent's files? Only inside downloads/, never the folder
+    itself; with an unknown location (or no downloads folder configured) it does not."""
+    if downloads_dir is None:
+        return False
+    location = torrent.content_path or torrent.save_path
+    if not location:
+        return False
+    path = Path(os.path.normpath(location))
+    root = Path(os.path.normpath(downloads_dir))
+    return path != root and path.is_relative_to(root)
+
+
+def remove_cancelled_torrent(qbit: QbitClient, infohash: str, downloads_dir: Path | None) -> bool:
+    """Remove the torrent of a cancelled job from qBittorrent, with its files (#128).
+
+    The files go only when they are inside downloads/ (`files_deletable`): a torrent saved
+    elsewhere is removed from the client and its files are left. Returns False when the torrent
+    is not there (nothing to do). Raises QbitError when qBittorrent is away or refuses."""
+    found = qbit.list_torrents(hashes=[infohash.lower()])
+    if not found:
+        return False
+    qbit.delete_torrents([found[0].hash], delete_files=files_deletable(found[0], downloads_dir))
+    return True
 
 
 class OrganizeError(Exception):
@@ -89,6 +123,7 @@ class RunResult:
         default_factory=list
     )  # failed for lack of sources (subset of failed)
     requeued: list[int] = field(default_factory=list)  # leftover `organizing` taken up again
+    cancel_removed: list[str] = field(default_factory=list)  # infohashes of cancelled jobs (#128)
     skipped: str | None = None  # why nothing was done (qBittorrent away)
 
 
@@ -151,6 +186,7 @@ class Reconciler:
         self._qbit_away = self._auth_reported = False
 
         self._after_gap = self._gap_before_this_run()
+        self._remove_cancelled(torrents, result)
 
         # Anything still `organizing` now was left behind by a run that did not finish
         # (nothing organizes concurrently: jobs never overlap themselves).
@@ -262,16 +298,29 @@ class Reconciler:
             )
 
     def _inside_downloads(self, torrent: Torrent) -> bool:
-        """May qBittorrent delete this torrent's files? Only inside downloads/, never the folder
-        itself; with an unknown location (or no downloads folder configured) it does not."""
-        if self._downloads_dir is None:
-            return False
-        location = torrent.content_path or torrent.save_path
-        if not location:
-            return False
-        path = Path(os.path.normpath(location))
-        root = Path(os.path.normpath(self._downloads_dir))
-        return path != root and path.is_relative_to(root)
+        return files_deletable(torrent, self._downloads_dir)
+
+    def _remove_cancelled(self, torrents: dict[str, Torrent], result: RunResult) -> None:
+        """Remove the torrents of recently cancelled jobs that are still in qBittorrent (#128)."""
+        since = now_text(self._now() - timedelta(hours=CANCEL_CLEANUP_HOURS))
+        for infohash in jobs.cancelled_magnet_hashes(self.db, since):
+            torrent = torrents.get(infohash.lower())
+            if torrent is None:
+                continue
+            try:
+                self.qbit.delete_torrents(
+                    [torrent.hash], delete_files=self._inside_downloads(torrent)
+                )
+            except QbitError as exc:
+                logger.warning(
+                    "reconciler: could not remove the torrent of a cancelled job, will retry",
+                    extra={"infohash": infohash, "error": str(exc)},
+                )
+                continue
+            result.cancel_removed.append(infohash)
+            logger.info(
+                "reconciler: removed the torrent of a cancelled job", extra={"infohash": infohash}
+            )
 
     def _missing(self, job: Job, result: RunResult) -> None:
         if job.status == "queued":

@@ -774,7 +774,9 @@ def test_migration_0021_keeps_every_column_index_trigger_and_the_sequence_of_job
         c[0] for c in columns_before
     }
     assert "jobs_queue_order" in indexes_before
-    assert dbmod.migrate(conn, migrations) == ["0021_direct_jobs.sql"]
+    assert dbmod.migrate(conn, [m for m in migrations if m.version <= 21]) == [
+        "0021_direct_jobs.sql"
+    ]
     columns_after, indexes_after, triggers_after, sequence_after = schema()
     assert columns_after == columns_before, "0021 dropped or changed a column of jobs"
     assert set(indexes_before) <= set(indexes_after), "0021 lost an index of jobs"

@@ -192,6 +192,7 @@ class YoutubeWorker(QueueWorker):
                 max_height=(
                     None if meta.audio_only or meta.target == "podcast" else meta.max_height
                 ),
+                cancel=self._token(job),  # a cancel stops yt-dlp and its ffmpeg (#128)
             )
             if not jobs.transition(self.db, job.id, "organizing", expected=("downloading",)):
                 return  # someone else changed the job; leave it alone
@@ -313,8 +314,10 @@ class YoutubeWorker(QueueWorker):
     def _progress(self, job: Job):
         """A yt-dlp progress hook that logs each quarter once (not every chunk)."""
         reached = {"quarter": 0}
+        token = self._token(job)
 
         def hook(data: dict[str, Any]) -> None:
+            token.check()  # raises JobCancelled once a cancel was asked for (#128)
             total = data.get("total_bytes") or data.get("total_bytes_estimate")
             done = data.get("downloaded_bytes")
             if data.get("status") != "downloading" or not total or not done:

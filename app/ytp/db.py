@@ -48,7 +48,7 @@ TRANSACTION_CONTROL = re.compile(
 # The values the CHECK constraints in 0001_initial.sql allow. tests/unit/test_app_db.py proves
 # they match, so code and schema cannot drift apart.
 JOB_TYPES = ("magnet", "youtube", "podcast", "direct")
-JOB_STATUSES = ("queued", "downloading", "organizing", "done", "failed")
+JOB_STATUSES = ("queued", "downloading", "organizing", "done", "failed", "cancelled")
 
 LAYOUT_HINT = (
     "the folder must exist and be writable by the user the app runs as (PUID:PGID); "

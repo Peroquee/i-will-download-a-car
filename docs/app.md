@@ -509,7 +509,7 @@ open tab on a phone does not keep asking.
 
 Each row shows the name (movie "Title (Year)", series "Title S03E07" or "S03", audiobook
 "Author - Title", music "Artist - Album", YouTube "Channel - Title"), the status (queued,
-downloading, being filed, done, failed), the age, and for a running download a **progress bar**.
+downloading, being filed, done, failed, cancelled), the age, and for a running download a **progress bar**.
 Torrent progress comes from qBittorrent (one call, kept for 3 seconds, so several viewers do not
 multiply it; if qBittorrent cannot be asked the bar is simply missing, never an error). YouTube
 progress is kept in memory by the download worker (it is gone after a restart, and a download that
@@ -524,8 +524,8 @@ failed, with a button "Failed only" for when they have scrolled out of the 50. A
 - `GET /api/jobs?limit=50&status=failed` returns `{"jobs": [...], "counts": {...}}`; `counts` always
   covers all jobs, whatever the filter. `limit` is clamped to 1-200, an unknown `status` is a 422.
   The answer never contains the magnet link.
-- `POST /api/jobs/{id}/retry` works only for a `failed` job (409 otherwise, 404 if unknown). A
-  torrent goes to qBittorrent again; a video goes back into the download queue. If qBittorrent
+- `POST /api/jobs/{id}/retry` works only for a `failed` or `cancelled` job (409 otherwise, 404 if
+  unknown). A torrent goes to qBittorrent again; a video goes back into the download queue. If qBittorrent
   refuses or is unreachable the job is `failed` again with the new reason (502/503, as for
   `POST /api/magnet`). The route is covered by the same-origin check like every other POST.
 - `counts.failed` leaves out the failed jobs the asking account dismissed, and `counts.dismissed`
@@ -534,6 +534,43 @@ failed, with a button "Failed only" for when they have scrolled out of the 50. A
   if it is not failed, 404 if it is unknown or not theirs), `DELETE` on the same path shows it
   again, `POST /api/jobs/dismiss-failed` dismisses every failed job the account can see. Nothing is
   deleted; a retry clears the dismissal. See docs/dashboard.md.
+
+### Cancelling a download (issue #128)
+
+A job that is `queued` or `downloading` has a **Cancel** button on the dashboard (Jobs tab; after a
+short question in the row). It ends the job as `cancelled`: a status of its own, not `failed`, so
+there is no error and no alert, and the finished list shows it with **Try again** (it can be
+started again, and submitting the same video or magnet again does the same). The pollers never
+start a cancelled video or episode again by themselves.
+
+- `POST /api/jobs/{id}/cancel`: 200 with the job row; 404 for an unknown job or one the account
+  does not own (an admin may cancel any job); 409 for a job that is `organizing` (it is being filed
+  into the library and is let finish), `done` or `failed`. **Cancelling twice is fine** (the second
+  answer is 200 again). A job with several owners (two followers of one channel) is cancelled for
+  all of them; the row says `shared` and the question mentions it.
+- **The order is the safety.** First the database: `jobs.cancel` is a compare-and-set from
+  queued/downloading to cancelled, so a double click, or a download that ends at the same moment,
+  has exactly one winner, and the worker's own moves (to organizing, done, failed) can no longer
+  succeed on a cancelled job. Only the winner stops the work.
+- **Own downloads (YouTube, podcast, direct).** The worker that runs the job gets a `CancelToken`
+  (`ytp/cancel.py`). Its progress hook calls `token.check()` on every chunk, which raises
+  `JobCancelled` and ends yt-dlp or the fetch; the ffmpeg process that yt-dlp has running (the
+  merge, the audio extraction) is killed at once instead of being waited for. The work folder
+  (`downloads/incomplete/<kind>/<key>/`, with the `.part` files and the ffmpeg intermediates) is
+  removed in the worker's `finally`, as after any other end, so nothing reaches the library or
+  Jellyfin. The worker then goes on with the next job. A cancel that arrives between the claim and
+  the start is not lost (the worker reads the stored status after registering the token). At
+  start every worker sweeps its `incomplete/<kind>/` folder (symlinks are unlinked, never
+  followed), which also removes what a crash during a cancel left.
+- **Torrents.** The torrent is removed from qBittorrent with its files, but the files only when
+  they are inside `downloads/` (the rule of the "no sources" give-up, #40); a torrent saved
+  elsewhere is removed from the client and its files are left. If qBittorrent cannot be reached,
+  the job is cancelled all the same and the reconciler removes the torrent at its next run that
+  can reach qBittorrent (it looks for 24 hours after the cancel).
+- Nothing in a request names a path: what is deleted is the job's own work folder, found from the
+  job, and what qBittorrent deletes is what it lists for that torrent.
+- Migration `0022_cancelled_jobs.sql` widens the `status` CHECK by `cancelled` (a table rebuild
+  like 0018 and 0021: rows, ids, indexes, triggers and the id counter are kept).
 
 **The magnet link is kept for retries.** A retry needs the trackers, which the infohash alone does
 not have, so migration `0003_job_source` adds `jobs.source` and the magnet endpoint stores the

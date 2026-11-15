@@ -33,7 +33,9 @@ YT = {"type": "youtube", "video_id": VIDEO, "channel": "Blender", "title": "Big 
 class AlwaysFails:
     """A downloader that never reaches the network: every video fails, quickly."""
 
-    def download(self, ref, workdir, progress=None, *, audio_only=False, max_height=None):
+    def download(
+        self, ref, workdir, progress=None, *, audio_only=False, max_height=None, cancel=None
+    ):
         raise DownloadFailed("still not available")
 
 
@@ -138,6 +140,7 @@ def test_an_empty_list_has_zero_counts(client):
             "organizing": 0,
             "done": 0,
             "failed": 0,
+            "cancelled": 0,
             "dismissed": 0,
         },
     }

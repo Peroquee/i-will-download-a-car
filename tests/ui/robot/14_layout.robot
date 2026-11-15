@@ -11,6 +11,7 @@ Test Teardown     Finish The Case
 *** Variables ***
 ${DASHBOARD_WITH_STORAGE}    {"active": [], "recent": [], "dismissed": 0, "vpn": {"current": {"state": "ok", "since": "2026-11-02T08:00:00Z"}, "history": []}, "disk": {"free_percent": 25, "free_gb": 500, "total_gb": 2000, "total_bytes": 2199023255552, "free_bytes": 549755813888, "categories": {"movies": 536870912000, "series": 0, "audiobooks": 0, "music": 0, "podcasts": 0, "youtube": 0}, "downloads": 107374182400, "other": 322122547200, "at": "2026-11-02T09:55:00Z"}, "deploy": null, "backlogs": []}
 ${DASHBOARD_RUNNING}         {"active": [{"id": 9001, "label": "A running download", "status": "downloading", "kind": "youtube", "progress": 42, "done_bytes": 1000, "total_bytes": 2000, "speed": 100, "eta": 10, "high_priority": false}], "recent": [], "dismissed": 0, "vpn": {"current": {"state": "ok", "since": "2026-11-02T08:00:00Z"}, "history": []}, "disk": null, "deploy": null, "backlogs": []}
+${DASHBOARD_CANCELLABLE}     {"active": [{"id": 9001, "label": "A shared download with a rather long title that has to wrap inside the phone and not push the page sideways", "status": "downloading", "kind": "youtube", "progress": 42, "done_bytes": 1000, "total_bytes": 2000, "speed": 100, "eta": 10, "high_priority": false, "can_cancel": true, "shared": true}], "recent": [], "dismissed": 0, "vpn": {"current": {"state": "ok", "since": "2026-11-02T08:00:00Z"}, "history": []}, "disk": null, "deploy": null, "backlogs": []}
 ${DASHBOARD_IDLE}            {"active": [], "recent": [], "dismissed": 0, "vpn": {"current": {"state": "ok", "since": "2026-11-02T08:00:00Z"}, "history": []}, "disk": null, "deploy": null, "backlogs": []}
 ${FINISHED_JOBS}             {"jobs": [{"id": 9000, "label": "An old download", "status": "done", "kind": "youtube", "updated_at": "2026-11-02T08:00:00Z", "dismissed": false, "note": null, "can_retry": false, "high_priority": false}], "counts": {"queued": 0, "downloading": 0, "organizing": 0, "done": 1, "failed": 0, "dismissed": 0}}
 
@@ -114,7 +115,34 @@ Separator Lines Only Sit Between Sections
     Border Should Be None    id:youtube-fields    top
     Page Should Not Contain Element    css:hr
 
+The Cancel Question Fits A Phone
+    [Documentation]    #128: on a phone (360 px) a download's Cancel button and the question after it are big
+    ...    enough to touch, stay on the screen and make the page no wider, also for a long title and for a
+    ...    download that is shared with other users. The dashboard answer is staged.
+    [Teardown]    Close The Phone
+    Open A Phone    360    740
+    Stage Answer    /api/dashboard    200    ${DASHBOARD_CANCELLABLE}
+    Go To    ${BASE_URL}/dashboard#jobs
+    Reload Page
+    ${row}=    Set Variable    css:#dash-active-list li[data-job-id='9001']
+    Wait Until Element Is Visible    ${row} button[data-action='cancel']    timeout=15s
+    Button Is Touchable And On The Screen    ${row} button[data-action='cancel']    360
+    Page Should Not Scroll Sideways    The cancel button    360    strict=${TRUE}
+    Click Button    ${row} button[data-action='cancel']
+    Wait Until Element Is Visible    ${row} .job-confirm
+    Element Should Contain    ${row} .job-confirm    other users
+    Button Is Touchable And On The Screen    ${row} button[data-action='cancel-yes']    360
+    Button Is Touchable And On The Screen    ${row} button[data-action='cancel-no']    360
+    Page Should Not Scroll Sideways    The cancel question    360    strict=${TRUE}
+
 *** Keywords ***
+Button Is Touchable And On The Screen
+    [Arguments]    ${locator}    ${screen}
+    ${box}=    Bounding Box    ${locator}
+    Should Be True    ${box}[height] >= 44    msg=${locator} is only ${box}[height] px high.
+    Should Be True    ${box}[x] >= 0 and ${box}[x] + ${box}[width] <= ${screen}
+    ...    msg=${locator} runs past the screen: ${box}
+
 A Storage Segment Has Width
     ${boxes}=    Boxes Of Visible Elements    css:#dash-storage-bar .storage-seg
     ${wide}=    Evaluate    [b for b in ${boxes} if b['width'] > 0]

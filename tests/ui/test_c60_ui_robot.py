@@ -383,6 +383,31 @@ def base_url(tmp_path_factory: pytest.TempPathFactory):
             "save_path": str(root / "downloads"),
         }
     )
+    # Two downloads the cancel cases work on (#128): one the admin owns and cancels, and one shared
+    # with alice (the question names the other users; the case answers "No").
+    cancel_me, _ = job_store.submit_magnet_job(
+        db, "e" * 40, json.dumps({"type": "movies", "title": "Cancel Me Magnet", "year": 2003})
+    )
+    accounts.add_job_owner(db, cancel_me.id, admin.id)
+    shared, _ = job_store.submit_magnet_job(
+        db, "f" * 40, json.dumps({"type": "movies", "title": "Shared Magnet", "year": 2004})
+    )
+    accounts.add_job_owner(db, shared.id, admin.id)
+    accounts.add_job_owner(db, shared.id, alice.id)
+    for letter, name in (("e", "Cancel Me Magnet"), ("f", "Shared Magnet")):
+        qbit.torrents.append(
+            {
+                "hash": letter * 40,
+                "name": name,
+                "state": "queuedDL",
+                "progress": 0.0,
+                "size": 1000,
+                "amount_left": 1000,
+                "save_path": str(root / "downloads"),
+                "content_path": str(root / "downloads" / name),
+            }
+        )
+    MAIN_APP["qbit"] = qbit
     for free in (4, 3):
         alertlog.add(db, "disk_low", "warning", "", "", {"free_percent": free, "free_gb": free})
     alertlog.add(db, "vpn_down", "error", "Seed VPN down", "The VPN is down.")
@@ -500,6 +525,25 @@ def test_the_alert_monitor_asks_the_stand_in_watchdog_and_raises_no_alert_of_its
         app.state.monitor.check_vpn()
     kinds = [row["kind"] for row in app.state.db.query("SELECT kind FROM alerts")]
     assert "watchdog_silent" not in kinds, kinds
+
+
+def test_the_cancelled_download_of_the_robot_run_is_gone_from_qbittorrent(base_url):
+    """#128: the Robot case cancelled "Cancel Me Magnet" and declined for "Shared Magnet": the
+    first is `cancelled` (not failed) and its torrent was removed with its files, the second is
+    untouched."""
+    app, qbit = MAIN_APP["app"], MAIN_APP["qbit"]
+    status = {
+        row["external_id"]: row["status"]
+        for row in app.state.db.query("SELECT external_id, status FROM jobs")
+    }
+    assert status["e" * 40] == "cancelled"
+    assert status["f" * 40] == "queued"
+    left = {t["hash"] for t in qbit.torrents}
+    assert "e" * 40 not in left
+    assert "f" * 40 in left
+    [call] = [c for c in qbit.calls("torrents/delete") if c.form["hashes"] == ["e" * 40]]
+    assert call.form["deleteFiles"] == ["true"]
+    assert app.state.db.query("SELECT 1 FROM alerts WHERE kind LIKE 'job%'") == []
 
 
 @pytest.mark.timeout(600)
