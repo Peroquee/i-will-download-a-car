@@ -28,6 +28,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
 from . import accounts, jobs, podcast_subscriptions
+from . import workdir as workdir_module
 from .clients.jellyfin import LibraryRefresher
 from .config import Settings
 from .db import Database
@@ -133,7 +134,7 @@ class PodcastWorker(QueueWorker):
         workdir = self._workdir(job.external_id)
         if workdir.exists():
             shutil.rmtree(workdir)
-        workdir.mkdir(parents=True)
+        workdir_module.create(workdir)
         try:
             free = shutil.disk_usage(workdir).free
             if free < self._min_free:

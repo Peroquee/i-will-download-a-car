@@ -27,6 +27,7 @@ from ytp.direct_jobs import (
 )
 from ytp.safefetch import Fetched, FetchError
 from ytp.search.service import UnknownSource
+from ytp.workdir import MARKER
 
 URL = "https://cdn.example/media/episode-7.mp4"
 MP4 = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 200
@@ -427,6 +428,7 @@ def test_the_worker_removes_stale_incomplete_folders_at_start(world):
     root = world.tmp / "downloads/incomplete/direct"
     (root / "deadbeef").mkdir(parents=True)
     (root / "deadbeef/download.part").write_bytes(b"x")
+    (root / "deadbeef" / MARKER).write_bytes(b"")  # a folder this worker made (#128)
     world.worker()._sweep_workdirs()
     assert list(root.iterdir()) == []
 

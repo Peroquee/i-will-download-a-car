@@ -43,6 +43,7 @@ from pydantic import (
 )
 
 from . import jobs
+from . import workdir as workdir_module
 from .clients.jellyfin import LibraryRefresher
 from .config import Settings
 from .db import Database
@@ -313,7 +314,7 @@ class DirectWorker(QueueWorker):
         workdir = self._workdir(workdir_key(job.external_id))
         if workdir.exists():
             shutil.rmtree(workdir)
-        workdir.mkdir(parents=True)
+        workdir_module.create(workdir)
         try:
             free = shutil.disk_usage(workdir).free
             needed = max(self._min_free, (meta.size_bytes or 0) + self._min_free)

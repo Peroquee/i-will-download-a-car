@@ -20,15 +20,13 @@ all three do. `run_one` ends the job's turn quietly: the status is the one the A
 
 from __future__ import annotations
 
-import contextlib
 import logging
-import shutil
 import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from . import jobs
+from . import jobs, workdir
 from .cancel import CancelToken, JobCancelled
 from .clients.jellyfin import LibraryRefresher
 from .config import Settings
@@ -93,7 +91,7 @@ class QueueWorker:
 
     def run(self, stop: threading.Event) -> None:
         # A hard kill (or a cancel in the middle of it) can leave work folders behind. At start no
-        # job is being processed, so everything under incomplete/<kind>/ is waste.
+        # job is being processed, so the marked folders under incomplete/<kind>/ are waste.
         self._sweep_workdirs()
         requeued = False
         while not stop.is_set():
@@ -146,17 +144,10 @@ class QueueWorker:
         return self.settings.downloads_dir / "incomplete" / self.workdir_name / key
 
     def _sweep_workdirs(self) -> None:
-        """Remove every work folder of this kind (see `run`). Symlinks are unlinked, never
-        followed, and only direct children of the kind's own folder are touched."""
-        root = self.settings.downloads_dir / "incomplete" / self.workdir_name
-        if not root.is_dir() or root.is_symlink():
-            return
-        for child in root.iterdir():
-            if child.is_dir() and not child.is_symlink():
-                shutil.rmtree(child, ignore_errors=True)
-            else:
-                with contextlib.suppress(OSError):
-                    child.unlink()
+        """Remove the work folders of this kind that an earlier run left (see `run`): only those
+        that carry the worker's marker (`ytp.workdir`), because downloads/incomplete/ is
+        qBittorrent's temp path too."""
+        workdir.sweep(self.settings.downloads_dir / "incomplete" / self.workdir_name)
 
     def _fail(self, job: Job, reason: str) -> None:
         if not jobs.transition(

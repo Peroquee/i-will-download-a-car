@@ -560,8 +560,11 @@ start a cancelled video or episode again by themselves.
   removed in the worker's `finally`, as after any other end, so nothing reaches the library or
   Jellyfin. The worker then goes on with the next job. A cancel that arrives between the claim and
   the start is not lost (the worker reads the stored status after registering the token). At
-  start every worker sweeps its `incomplete/<kind>/` folder (symlinks are unlinked, never
-  followed), which also removes what a crash during a cancel left.
+  start every worker sweeps the work folders an earlier run left (which also covers a crash
+  during a cancel). `downloads/incomplete/` is qBittorrent's temp path too, so only a folder that
+  holds the marker file `.ytp-workdir`, written when the worker made it (`ytp/workdir.py`), is
+  removed; a torrent's files in a folder called `youtube`, a loose file or a link are left alone
+  (folders from before this version have no marker and stay until someone removes them).
 - **Torrents.** The torrent is removed from qBittorrent with its files, but the files only when
   they are inside `downloads/` (the rule of the "no sources" give-up, #40); a torrent saved
   elsewhere is removed from the client and its files are left. If qBittorrent cannot be reached,

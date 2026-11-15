@@ -18,7 +18,8 @@ from tests.unit.test_podcast_jobs import World as PodcastWorld
 from tests.unit.test_youtube_download import ID, INFO, World
 from ytp import jobs
 from ytp.cancel import CancelToken, JobCancelled
-from ytp.safefetch import Fetched
+from ytp.safefetch import Fetched, FetchError
+from ytp.workdir import MARKER
 from ytp.youtube import ProbeError, VideoRef
 from ytp.youtube_download import _CANCEL, YoutubeDownloader, _download_with_ytdlp, popen_timeout
 
@@ -365,19 +366,78 @@ def test_the_token_raises_in_the_hook_only_after_the_cancel():
         token.check()
 
 
-def test_a_start_removes_work_folders_a_crash_left_and_follows_no_symlink(tmp_path):
+def test_a_start_removes_only_the_work_folders_the_worker_made(tmp_path):
+    """downloads/incomplete/ is qBittorrent's temp path too: a torrent whose root folder is called
+    `youtube` (or `podcasts`, `direct`) keeps its half-finished files across an app start."""
     world = World(tmp_path)
     root = world.data / "downloads" / "incomplete" / "youtube"
-    (root / "leftover").mkdir(parents=True)
-    (root / "leftover" / "x.part").write_bytes(b"half")
+    mine = root / "leftover"
+    mine.mkdir(parents=True)
+    (mine / "x.part").write_bytes(b"half")
+    (mine / MARKER).write_bytes(b"")  # what the worker wrote when it made the folder
+    torrent = root / "Some Torrent"
+    torrent.mkdir()
+    (torrent / "movie.mkv.!qB").write_bytes(b"half")
+    (root / "loose.txt").write_text("a person put this here")
     outside = tmp_path / "outside"
     outside.mkdir()
     (outside / "precious.txt").write_text("keep")
+    (outside / MARKER).write_bytes(b"")  # even a marked target is not followed through a link
     (root / "link").symlink_to(outside, target_is_directory=True)
+    (root / "marker-link").mkdir()
+    (outside / "elsewhere").write_text("keep")
+    (root / "marker-link" / MARKER).symlink_to(outside / "elsewhere")  # a link, not a file
     worker = world.worker()
     stop = threading.Event()
     stop.set()
     worker.run(stop)  # the sweep is the first thing it does
-    assert list(root.iterdir()) == []
+    assert sorted(p.name for p in root.iterdir()) == [
+        "Some Torrent",
+        "link",
+        "loose.txt",
+        "marker-link",
+    ]
+    assert (torrent / "movie.mkv.!qB").read_bytes() == b"half"
     assert (outside / "precious.txt").read_text() == "keep"
+    assert (outside / "elsewhere").read_text() == "keep"
     world.db.close()
+
+
+def test_every_worker_marks_the_work_folder_it_makes(tmp_path):
+    """The sweep can only find what carries the marker, so each worker must write it."""
+    seen: dict[str, bool] = {}
+
+    def youtube(url, options):
+        home = Path(options["paths"]["home"])
+        seen["youtube"] = (home / MARKER).is_file()
+        raise ProbeError("other", "stop here")
+
+    world = World(tmp_path / "y")
+    world.submit()
+    world.worker(download=youtube).run_one()
+    world.db.close()
+
+    class Looking(PodcastFetcher):
+        def download(self, url, destination, **kw):
+            seen["podcast"] = (destination.parent / MARKER).is_file()
+            raise FetchError("network", "stop here")
+
+    (tmp_path / "p").mkdir()
+    podcasts = PodcastWorld(tmp_path / "p")
+    podcasts.fetcher = podcasts.feeds.fetcher = Looking()
+    podcasts.queue()
+    podcasts.worker().run_one()
+    podcasts.db.close()
+
+    class LookingDirect(DirectFetcher):
+        def download(self, url, destination, **kw):
+            seen["direct"] = (destination.parent / MARKER).is_file()
+            raise FetchError("network", "stop here")
+
+    (tmp_path / "d").mkdir()
+    direct = DirectWorld(tmp_path / "d")
+    direct.fetcher = LookingDirect()
+    direct.queue()
+    direct.worker().run_one()
+    direct.db.close()
+    assert seen == {"youtube": True, "podcast": True, "direct": True}

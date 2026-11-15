@@ -54,6 +54,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from . import workdir as workdir_module
 from . import youtube_cookies
 from .cancel import CancelToken, JobCancelled
 from .youtube import ProbeError, VideoRef, _SilentLogger, classify
@@ -358,7 +359,7 @@ class YoutubeDownloader:
         """
         if workdir.exists():
             shutil.rmtree(workdir)
-        workdir.mkdir(parents=True)
+        workdir_module.create(workdir)
         free = shutil.disk_usage(workdir).free
         if free < self._min_free:
             raise DownloadFailed(
