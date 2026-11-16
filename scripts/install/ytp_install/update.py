@@ -10,12 +10,12 @@ In this order, and it stops at the first failure with the old version still runn
 4. the VPN file is rendered again (server addresses rotate);
 4b. an installation from before the accounts (#44) gets its first admin: the password is asked once
    (the web login's name is kept) and written as a scrypt hash (`scripts/app/set_admin.py`);
-5. `docker compose up -d --build`, then `docker compose up -d --force-recreate proxy` so a
-   changed `proxy/Caddyfile` is loaded (Caddy runs with `admin off` and the file is bind-mounted,
-   so `up --build` alone leaves the old container running), and the wait until every service is
-   healthy;
-5b. `verify_proxy.py --app-only` proves the app port passes the app through and sends no Basic
-   authentication challenge; it needs no qBittorrent login;
+5. `bring_stack_up` (shared with autodeploy, #110): `docker compose up -d --build`, then
+   `docker compose up -d --force-recreate proxy` so a changed `proxy/Caddyfile` is loaded
+   (Caddy runs with `admin off` and the file is bind-mounted, so `up --build` alone leaves the
+   old container running), the wait until every service is healthy, and `verify_proxy.py
+   --app-only` (the app port passes the app through and sends no Basic authentication challenge;
+   it needs no qBittorrent login);
 6. qBittorrent's categories and the Web UI settings of the proxy are applied again through its
    API (a qBittorrent.conf from before the proxy lacks them; this needs no stop of qBittorrent);
 7. the host checks.
@@ -24,9 +24,11 @@ In this order, and it stops at the first failure with the old version still runn
 from __future__ import annotations
 
 import os
+import sys
 
 from . import answers as ans
 from .envfile import apply_settings, missing_settings, parse_env, write_env
+from .stack import StackError, bring_stack_up
 from .steps import (
     LATER_SETTINGS,
     PLACEHOLDER,
@@ -35,7 +37,6 @@ from .steps import (
     admin_hash_set,
     set_admin,
     step_qbit,
-    wait_healthy,
 )
 
 
@@ -113,27 +114,25 @@ def run_update(ctx: Context, state, conv) -> int:
     try:
         sync_env_defaults(ctx)
         ensure_admin(ctx, conv)
-        if (
-            parse_env(ctx.env_path.read_text(encoding="utf-8")).get("VPN_SERVICE_PROVIDER")
-            == "custom"
-            and (ctx.root / "config" / "expressvpn.ovpn").exists()
-        ):
-            runner.run([ctx.script("vpn", "render_ovpn.py")])
-        if not runner.run(["docker", "compose", "up", "-d", "--build"], stream=True).ok:
+        try:
+            report = bring_stack_up(
+                ctx.root,
+                lambda argv, **kwargs: runner.run(argv, **kwargs),
+                say,
+                python=sys.executable,
+                host=ctx.answers.lan_address,
+                wait_seconds=ctx.wait_seconds,
+                sleep=ctx.sleep,
+                dry_run=ctx.dry_run,
+            )
+        except StackError as error:
+            raise StepError("step.start.hint", error.detail) from error
+        if not report.proxy_ok:
             raise StepError("step.start.hint")
-        # The Caddyfile is bind-mounted and Caddy runs with its admin API off: `up --build` does
-        # not recreate the proxy, so a changed file would never be loaded. The proxy is
-        # stateless; always recreating it costs about two seconds (issue #105).
-        if not runner.run(
-            ["docker", "compose", "up", "-d", "--force-recreate", "proxy"], stream=True
-        ).ok:
-            raise StepError("step.start.hint")
-        wait_healthy(ctx)
-        verify = [ctx.script("proxy", "verify_proxy.py"), "--env-file", ".env", "--app-only"]
-        if ctx.answers.lan_address and ctx.answers.lan_address != "0.0.0.0":
-            verify += ["--host", ctx.answers.lan_address]
-        if not runner.run(verify, stream=True).ok:
-            raise StepError("step.checks.hint")
+        if not report.healthy:
+            raise StepError("step.start.hint", ", ".join(report.unhealthy))
+        if report.verify_ok is False:
+            raise StepError("step.checks.hint", report.verify_detail)
         if ctx.answers.qbit_password:
             # categories and the Web UI settings of the proxy, through its API (idempotent)
             step_qbit(ctx)

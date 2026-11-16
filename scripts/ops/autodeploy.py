@@ -91,6 +91,7 @@ from ytp_install.envfile import (  # noqa: E402
     parse_env,
     write_env,
 )
+from ytp_install.stack import StackError, StackReport, bring_stack_up  # noqa: E402
 from ytp_install.steps import PLACEHOLDER, parse_compose_ps, unhealthy_services  # noqa: E402
 
 from ytp import alertlog  # noqa: E402
@@ -98,7 +99,6 @@ from ytp import alertlog  # noqa: E402
 UNIT_NAME = "youtube-premium-autodeploy"
 DEFAULT_BRANCH = "main"
 DEFAULT_HEALTH_WAIT = 600
-POLL_SECONDS = 5
 FAILED_DB_DAYS = 14
 KEEP_HISTORY = 10
 MIGRATIONS_DIR = "app/ytp/migrations"
@@ -450,39 +450,38 @@ def stack_unhealthy(cfg: Config, env: Env) -> list[str]:
     return unhealthy_services(parse_compose_ps(result.stdout))
 
 
-def wait_healthy(cfg: Config, env: Env) -> bool:
-    waited = 0
-    while True:
-        if not stack_unhealthy(cfg, env):
-            return True
-        if waited >= cfg.health_wait:
-            return False
-        env.sleep(POLL_SECONDS)
-        waited += POLL_SECONDS
+def compose_up(cfg: Config, env: Env) -> StackReport:
+    """Bring the stack to the checked-out version (shared with `./install.sh --update`, #110).
 
+    Starts compose, recreates the proxy (a changed Caddyfile is a bind mount that `up` does not
+    notice, #105), waits until every service is healthy and runs `verify_proxy.py --app-only`.
+    The proxy recreate and the verify are reported; only a stack that does not start or does not
+    become healthy fails this run (and is rolled back by the caller).
+    """
+    values = parse_env((cfg.root / ".env").read_text(encoding="utf-8"))
+    host = values.get("PROXY_BIND", "")
 
-def compose_up(cfg: Config, env: Env) -> None:
-    env_text = (cfg.root / ".env").read_text(encoding="utf-8")
-    custom = parse_env(env_text).get("VPN_SERVICE_PROVIDER") == "custom"
-    if custom and (cfg.root / "config" / "expressvpn.ovpn").exists():
-        env.shell.run([env.python, str(cfg.root / "scripts/vpn/render_ovpn.py")], cwd=cfg.root)
-    result = env.shell.run(["docker", "compose", "up", "-d", "--build"], cwd=cfg.root, timeout=3600)
-    if not result.ok:
-        tail = (result.stderr or result.stdout).strip().splitlines()[-1:] or ["?"]
-        raise DeployError(f"docker compose up failed: {tail[0][:200]}")
-    # Caddy runs with `admin off` and proxy/ is a bind mount: `up --build` does not notice a
-    # changed Caddyfile (compose only compares the service definition), so the proxy is recreated
-    # every time, like `./install.sh --update` does (#105). It is stateless; this costs about two
-    # seconds. A rollback goes through here too, so it loads the old Caddyfile again.
-    proxy = env.shell.run(
-        ["docker", "compose", "up", "-d", "--force-recreate", "proxy"], cwd=cfg.root, timeout=900
-    )
-    if not proxy.ok:
-        # Not fatal: a proxy that is down makes the stack unhealthy, which the wait that follows
-        # catches (and rolls back); one that still runs keeps serving, only with its old rules. A
-        # failure here must not halt the app.
-        tail = (proxy.stderr or proxy.stdout).strip().splitlines()[-1:] or ["?"]
-        env.say(f"the proxy could not be recreated (old Caddyfile?): {tail[0][:200]}")
+    def run(argv, *, stream=False, timeout=None, readonly=False):
+        return env.shell.run(argv, cwd=cfg.root, timeout=timeout)
+
+    try:
+        report = bring_stack_up(
+            cfg.root,
+            run,
+            env.say,
+            python=env.python,
+            host=host,
+            wait_seconds=cfg.health_wait,
+            sleep=env.sleep,
+        )
+    except StackError as error:
+        detail = f": {error.detail}" if error.detail else ""
+        raise DeployError(f"{error}{detail}") from error
+    if report.proxy_ok and not report.verify_ok and report.verify_detail:
+        env.say(f"verify_proxy --app-only reported a problem: {report.verify_detail}")
+    if not report.healthy:
+        raise DeployError("the stack did not become healthy: " + ", ".join(report.unhealthy))
+    return report
 
 
 def apply_env_defaults(cfg: Config, env: Env) -> list[str]:
@@ -600,15 +599,14 @@ def deploy(cfg: Config, env: Env, state: dict[str, Any], prev: str, sha: str) ->
     state["snapshot_old_migrations"] = sorted(old_migrations)
     save_state(cfg, env, state)
 
-    # 3. Build, start, wait.
+    # 3. Build, start, wait, verify.
     problem = ""
+    stack: StackReport | None = None
     try:
         added = apply_env_defaults(cfg, env)
         if added:
             env.say("new settings with defaults added to .env: " + ", ".join(added))
-        compose_up(cfg, env)
-        if not wait_healthy(cfg, env):
-            problem = "the stack did not become healthy: " + ", ".join(stack_unhealthy(cfg, env))
+        stack = compose_up(cfg, env)
     except (DeployError, OSError) as error:
         problem = str(error)
     if problem:
@@ -637,6 +635,13 @@ def deploy(cfg: Config, env: Env, state: dict[str, Any], prev: str, sha: str) ->
             cfg, "update_checks", "warning", "The host checks report problems after the update",
             f"The stack is healthy after the update to {short}, but the host checks complain.",
             {"sha": short}, key=f"deploy:checks:{sha}",
+        )  # fmt: skip
+    if stack is not None and stack.verify_ok is False:
+        notify(
+            cfg, "update_checks", "warning", "verify_proxy reports a problem after the update",
+            f"The stack is healthy after the update to {short}, but verify_proxy.py --app-only "
+            "reports a problem: " + (stack.verify_detail or "no detail"),
+            {"sha": short}, key=f"deploy:verify:{sha}",
         )  # fmt: skip
     prune_failed_databases(cfg, env)
     env.say(f"updated to {short}")
@@ -692,8 +697,6 @@ def rollback(
         if not reset.ok:
             raise DeployError("git could not go back to the previous version")
         compose_up(cfg, env)
-        if not wait_healthy(cfg, env):
-            raise DeployError("the previous version did not become healthy either")
     except (DeployError, OSError) as error:
         return halt(cfg, env, state, prev, sha, f"{problem}; and the rollback failed: {error}")
     state.update(failed_sha=sha, halted=False)
