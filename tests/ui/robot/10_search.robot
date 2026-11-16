@@ -414,19 +414,20 @@ A User Without Admin Rights Can Search And Download
     ...    Element Should Contain    ${row}//p[contains(@class,'search-hit-result')]    job #
     The Result Names A Job Of Type    ${row}    magnet
 
-A Hit Row Is One Line At Most A Third Taller Than Its Checkbox
-    [Documentation]    #104: on a computer a row is at most 1.3 times as tall as its checkbox; the title is one
-    ...    line, Download stays visible, and the target list and the fields appear only after a click and
-    ...    go away again; a source is a plain section with one separator line (#109).
+A Hit Row Is One Line At Most As Tall As Its Download Button
+    [Documentation]    #104, #129: on a computer a row is one line: at most as tall as its Download button (the
+    ...    ordinary 32 px primary button since #129, no longer a smaller one of its own) plus the separator
+    ...    line; the title is one line, Download stays visible, and the target list and the fields appear
+    ...    only after a click and go away again; a source is a plain section with one separator line (#109).
     [Tags]    c43
     Search For Bunny
     FOR    ${index}    IN RANGE    1    4
         ${row}=    Set Variable    xpath=(//li[contains(@class,'search-hit')])[${index}]
         ${row_box}=    Bounding Box    ${row}
-        ${box_box}=    Bounding Box    ${row}//input[contains(@class,'search-select')]
+        ${button_box}=    Bounding Box    ${row}//button[contains(@class,'search-download')]
         ${title_box}=    Bounding Box    ${row}//*[contains(@class,'search-hit-title')]
-        Should Be True    ${row_box}[height] <= ${box_box}[height] * 1.3
-        ...    msg=Row ${index} is ${row_box}[height] px high, its checkbox ${box_box}[height] px.
+        Should Be True    ${row_box}[height] <= ${button_box}[height] + 2
+        ...    msg=Row ${index} is ${row_box}[height] px high, its Download button ${button_box}[height] px.
         Should Be True    ${title_box}[height] < 24    msg=The title of row ${index} wraps (${title_box}[height] px).
         Element Should Be Visible    ${row}//button[contains(@class,'search-download')]
         Page Should Not Contain Element    ${row}//select[contains(@class,'search-target')]
@@ -441,8 +442,8 @@ A Hit Row Is One Line At Most A Third Taller Than Its Checkbox
     Wait Until Element Is Not Visible    ${row}//select[contains(@class,'search-target')]
     Element Attribute Value Should Be    ${row}//button[contains(@class,'search-download')]    aria-expanded    false
     ${closed}=    Bounding Box    ${row}
-    ${box}=    Bounding Box    ${row}//input[contains(@class,'search-select')]
-    Should Be True    ${closed}[height] <= ${box}[height] * 1.3    msg=The closed row is ${closed}[height] px high.
+    ${button}=    Bounding Box    ${row}//button[contains(@class,'search-download')]
+    Should Be True    ${closed}[height] <= ${button}[height] + 2    msg=The closed row is ${closed}[height] px high.
     # A source is a plain section: one separator line, no frame (#104, #109).
     ${edges}=    Execute Javascript
     ...    var s = getComputedStyle(document.getElementById('search-group-archive'));

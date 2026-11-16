@@ -10,9 +10,12 @@ Documentation     The guard of docs/design.md (#129): every screen of the app, o
 ...               look a place in docs/design.md (with a reason in the merge request).
 Library           String
 Resource          resources/common.resource
-Suite Setup       Open The App And Sign In As Admin
+Suite Setup       Start The Design Guard
 Suite Teardown    Close All Browsers
 Test Teardown     Finish The Case
+
+*** Variables ***
+${DASHBOARD_PRIO_ON}    {"active": [{"id": 9003, "label": "A download with high priority", "status": "queued", "kind": "youtube", "queue_position": 1, "high_priority": true, "can_cancel": true, "shared": false}], "recent": [], "dismissed": 0, "vpn": {"current": {"state": "ok", "since": "2026-11-02T08:00:00Z"}, "history": []}, "disk": null, "deploy": null, "backlogs": []}
 
 *** Test Cases ***
 Every Page Follows The Design On A Computer
@@ -62,6 +65,10 @@ The Open Questions And Windows Follow The Design On A Phone
     Open Every Question And Window    phone
 
 *** Keywords ***
+Start The Design Guard
+    Open The App And Sign In As Admin
+    Forget Design Heights
+
 Screen Follows The Design
     [Arguments]    ${kind}    ${name}    ${path}    ${ready}
     Go To    ${BASE_URL}${path}
@@ -87,6 +94,13 @@ Open Every Question And Window
     Click Button    ${row}//button[@data-action='cancel']
     Wait Until Element Is Visible    ${row}//div[contains(@class,'job-confirm')]
     Audit The Screen    ${kind}    cancel-question
+    # A download with the high priority switched on (the chosen look).
+    Stage Answer    /api/dashboard    200    ${DASHBOARD_PRIO_ON}
+    Go To    ${BASE_URL}/dashboard#jobs
+    Reload Page
+    Wait Until Element Is Visible    css:#dash-active-list li[data-job-id='9003'] button.priority-toggle[aria-pressed='true']    timeout=15s
+    Audit The Screen    ${kind}    dashboard-priority-on
+    Forget Staged Answers
     # The two-step removal of a subscription.
     Go To    ${BASE_URL}/#subscriptions
     Reload Page
@@ -105,6 +119,22 @@ Open Every Question And Window
     Audit The Screen    ${kind}    subscription-settings-window
     Press Keys    NONE    ESCAPE
     Wait Until Element Is Not Visible    id:sub-settings
+    # The search with its options open.
+    Go To    ${BASE_URL}/search
+    Reload Page
+    Wait Until Element Is Visible    id:search-options-toggle    timeout=15s
+    Click Button    id:search-options-toggle
+    Wait Until Element Is Visible    id:search-options-panel
+    Audit The Screen    ${kind}    search-options-open
+    # The results, and a hit's editor with its target list (the type of the download).
+    Input Text    id:search-query    bunny
+    Press Key    id:search-query    \\13
+    Wait Until Keyword Succeeds    20s    0.5s    Element Should Be Visible    css:li.search-hit
+    Audit The Screen    ${kind}    search-results
+    ${hit}=    Set Variable    xpath=(//li[contains(@class,'search-hit')])[1]
+    Click Button    ${hit}//button[contains(@class,'search-download')]
+    Wait Until Element Is Visible    ${hit}//select[contains(@class,'search-target')]
+    Audit The Screen    ${kind}    search-hit-editor
     # The how-to guide.
     Go To    ${BASE_URL}/
     Reload Page
@@ -130,7 +160,7 @@ Audit The Screen
     [Documentation]    Save the picture, then fail with every rule the screen breaks.
     [Arguments]    ${kind}    ${name}
     Capture Page Screenshot    screenshots/${kind}-${name}.png
-    ${violations}=    Design Violations    ${kind}
+    ${violations}=    Design Violations    ${kind}    ${name}
     ${count}=    Get Length    ${violations}
     ${text}=    Evaluate    "\\n".join($violations)
     Log    ${kind} ${name}: ${count} violations${\n}${text}
