@@ -104,6 +104,14 @@ navigation highlight (`.nav-item`, `.nav-sub-item`), the storage bar with its sw
 badge, windows (`dialog`) and the code chip inside the how-to window. The list is `framed` in
 `design_rules.json`; adding to it is a design decision.
 
+## Focus
+
+A real control (button, field, select, link, the mode switch) shows the gold keyboard focus ring.
+Text the script focuses so a screen reader reads it (the status line of the search, `tabindex="-1"`)
+shows **no ring**: it is no control, and a ring after every search looks like a frame. One rule in
+`app.css` covers every such target; do not add a ring per element. The guard fails (`focusring`)
+when the focused element of a screen is no control and has an outline or a shadow ring.
+
 ## Spacing and type
 
 - Space between buttons of a line: 8 px (`.row-actions`). Between rows: 10 px padding above and
@@ -124,6 +132,7 @@ the how-to window):
   or rounded corners together with a border or a background;
 - **variant**: a visible button whose computed look is none of the variants above, or is a
   variant that is reserved (`only`) for other buttons;
+- **focusring**: the focused element is no control but shows a focus ring;
 - **oneline**: the buttons of a download row (`#dash-active-list`, `#dash-recent-list`) are not in
   one line. (The rows of the subscriptions and the users may wrap on a narrow phone; they have
   four buttons.)

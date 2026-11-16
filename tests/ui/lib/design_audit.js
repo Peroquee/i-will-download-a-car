@@ -8,6 +8,8 @@
  *            border or a background of its own;
  *   variant  a visible button whose computed style (height, padding, font, radius, colours) is
  *            none of `allowed.buttons` (the variants of docs/design.md for this screen kind);
+ *   focusring the element that has the focus is no control (a status line the script focused) and
+ *            shows an outline or a shadow ring;
  *   wrap     the buttons of a `.row-actions` line are not in one line.
  *
  * Nothing here is app specific except the selectors in `allowed`: the list lives in
@@ -131,6 +133,18 @@
       }
     });
   });
+
+  /* The focus the script moved to a text (a status line) shows no ring: only real controls do. */
+  var focused = document.activeElement;
+  if (focused && focused !== document.body && visible(focused) &&
+      !focused.matches("button, input, select, textarea, a, summary, [contenteditable]")) {
+    var focus = getComputedStyle(focused);
+    var outlined = focus.outlineStyle !== "none" && px(focus.outlineWidth) > 0;
+    if (outlined || focus.boxShadow !== "none") {
+      found.push("focusring: " + describe(focused) + " is no control but shows a focus ring (" +
+        (outlined ? "outline " + focus.outline : "shadow " + focus.boxShadow) + ")");
+    }
+  }
 
   allowed.oneLine.forEach(function (selector) {
     Array.prototype.forEach.call(document.querySelectorAll(selector), function (row) {

@@ -2779,3 +2779,20 @@ def test_the_mode_switch_is_as_high_as_a_button_on_a_phone_and_on_a_computer():
     chosen = css_rule(".segmented input:checked + label")
     assert "var(--button)" in chosen
     assert "var(--gold" not in chosen
+
+
+# --- no focus ring on a status line the script focuses (#129) ------------------------------------
+
+
+def test_a_status_line_the_script_focuses_shows_no_ring_but_controls_keep_theirs():
+    # One rule for every tabindex="-1" target that is no control ...
+    found = re.search(r'\[tabindex="-1"\]:not\(button\)[^{]*\{([^}]*)\}', CSS)
+    assert found, "the rule for focus targets that are no control"
+    assert "outline: none" in found.group(1)
+    assert "box-shadow: none" in found.group(1)
+    # ... and no ring of their own on the search's status lines.
+    assert ".search-status:focus" not in CSS
+    assert ".search-bulk-result:focus" not in CSS
+    # The controls keep the gold keyboard ring.
+    assert "button:focus-visible" in CSS
+    assert 'tabindex="-1"' in HTML
