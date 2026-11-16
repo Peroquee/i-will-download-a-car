@@ -720,14 +720,27 @@ body:not([data-auth="in"]) .page-head { display: none; }
 .search-source-disabled, .search-source-disabled .search-source-label { opacity: 0.6; }
 .search-results { margin: 14px 0 0; display: grid; gap: 16px; }
 .search-group { display: grid; min-width: 0; border-top: 1px solid var(--line); }
-.search-group-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px;
+/* The header is one line (#130): the name (the toggle) gives way first, with an ellipsis; the counter and
+   "Select all of this source" keep their size. */
+.search-group-head { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px 12px;
   padding: 8px 0; }
-.search-group-title { margin: 0; font-size: 17px; font-weight: 600; flex: 1 1 10em; min-width: 0;
-  overflow-wrap: anywhere; }
-.search-group-counter { display: flex; align-items: center; gap: 8px; font-size: 13px;
-  color: var(--muted); }
+/* The heading only holds the toggle button, so it takes the body's type (the button inherits it). */
+.search-group-title { margin: 0; font: inherit; flex: 1 1 auto; min-width: 0; }
+.search-group-toggle { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; }
+.search-group-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-group-toggle[aria-expanded="true"] .search-options-arrow::before { transform: translate(1px, -2px) rotate(45deg); }
+.search-group-counter { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; font-size: 13px;
+  color: var(--muted); white-space: nowrap; }
+.search-group-picked:empty { display: none; }
+.search-group-picked::before { content: "\00b7"; margin-right: 8px; }
+@media (max-width: 520px) {
+  .search-group-progress { display: none; }
+  .search-group-head { gap: 4px 8px; }
+}
+.search-group-body[hidden] { display: none; }
 .search-group-progress { width: 72px; height: 5px; accent-color: var(--gold); }
 .search-group-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.search-group-head .search-group-actions { flex: 0 0 auto; flex-wrap: nowrap; }
 .search-group-status:empty, .search-group-warning:empty { display: none; }
 .search-group-status { margin: 0; font-size: 13px; }
 .search-group-warning { margin: 8px 0 0; padding: 10px 14px; border-left: 3px solid var(--warn);

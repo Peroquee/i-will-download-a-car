@@ -131,6 +131,15 @@ Open Every Question And Window
     Press Key    id:search-query    \\13
     Wait Until Keyword Succeeds    20s    0.5s    Element Should Be Visible    css:li.search-hit
     Audit The Screen    ${kind}    search-results
+    # One source collapsed, with a selected hit in it (#130): the header says how many are selected.
+    Click Element    xpath=(//li[contains(@class,'search-hit')])[1]//label[contains(@class,'search-hit-select')]
+    Click Button    id:search-group-archive-toggle
+    Wait Until Element Is Not Visible    css:#search-group-archive-body
+    Execute Javascript    document.getElementById('search-group-archive').scrollIntoView({block: 'start'})
+    Settle The Page
+    Audit The Screen    ${kind}    search-results-collapsed
+    Click Button    id:search-group-archive-toggle
+    Wait Until Element Is Visible    css:#search-group-archive-body
     ${hit}=    Set Variable    xpath=(//li[contains(@class,'search-hit')])[1]
     Click Button    ${hit}//button[contains(@class,'search-download')]
     Wait Until Element Is Visible    ${hit}//select[contains(@class,'search-target')]

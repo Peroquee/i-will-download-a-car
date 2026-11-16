@@ -296,6 +296,7 @@
       $("search-bulk").hidden = !hits.length && !bulkRunning && !bulkPrompting
         && !lastBulkStatus;
       $("search-selection-count").textContent = t("search.selected_count", { n: count });
+      (groups || []).forEach(showPicked);
       if (!hits.length || count === 0) {
         $("search-bulk-options").hidden = true;
         return;
@@ -744,6 +745,7 @@
           total: knownTotal(totals[name]),
           warning: warning ? String(warning.message) : "",
           status: null,   // {key, vars, kind}: re-applied after a language switch
+          collapsed: false,   // only the header is shown (#130); a new search opens every section
         });
       });
       return made;
@@ -812,7 +814,48 @@
         run.list.appendChild(runtime ? runtime.item : buildHit(hit));
       });
       if (group.status) setGroupStatus(group, group.status.key, group.status.vars, group.status.kind);
+      showPicked(group);
       updateGroupControls();
+    }
+
+    /* On a phone the header has no room for "Select all of this source" next to the name and the
+       counter (it is one line, #130), so it says "Select all" there; the full text stays its
+       accessible name. */
+    var narrow = typeof root.matchMedia === "function" ? root.matchMedia("(max-width: 520px)") : null;
+
+    function labelGroupSelect(run) {
+      var short = narrow !== null && narrow.matches;
+      run.select.textContent = t(short ? "search.select_all" : "search.group_select");
+      if (short) run.select.setAttribute("aria-label", t("search.group_select"));
+      else run.select.removeAttribute("aria-label");
+    }
+
+    if (narrow !== null && typeof narrow.addEventListener === "function") {
+      narrow.addEventListener("change", function () {
+        (groups || []).forEach(function (group) {
+          if (groupRuntime[group.name]) labelGroupSelect(groupRuntime[group.name]);
+        });
+      });
+    }
+
+    /* Open or close one section (#130). Only the header stays; the hits, the message and the
+       load buttons are hidden, and a selection in them is kept (it lives in `selected`, not in
+       the rows). The header says how many of its hits are selected while it is closed. */
+    function setCollapsed(group, value) {
+      group.collapsed = value;
+      var run = groupRuntime[group.name];
+      if (!run) return;
+      run.body.hidden = value;
+      run.toggle.setAttribute("aria-expanded", value ? "false" : "true");
+      run.section.className = "search-group" + (value ? " collapsed" : "");
+      showPicked(group);
+    }
+
+    function showPicked(group) {
+      var run = groupRuntime[group.name];
+      if (!run) return;
+      var n = shownHits(group).filter(function (hit) { return selected[hitKey(hit)] === true; }).length;
+      run.picked.textContent = group.collapsed && n > 0 ? t("search.selected_count", { n: n }) : "";
     }
 
     /* A source is a card: a header with its name, the counter (and a thin progress bar when the
@@ -822,15 +865,29 @@
       var section = el("section", "search-group");
       section.id = "search-group-" + group.name;
       var head = el("div", "search-group-head");
-      var title = el("h2", "search-group-title", sourceLabel(group.name));
+      /* The name is the toggle (#130): a real button inside the heading, so a click on the name or on
+         the arrow opens and closes the section, and Enter / Space work as on any button. */
+      var title = el("h2", "search-group-title");
+      var toggle = el("button", "ghost search-group-toggle");
+      toggle.type = "button";
+      toggle.id = "search-group-" + group.name + "-toggle";
+      toggle.setAttribute("aria-controls", "search-group-" + group.name + "-body");
+      var arrow = el("span", "search-options-arrow");
+      arrow.setAttribute("aria-hidden", "true");
+      toggle.appendChild(arrow);
+      toggle.appendChild(el("span", "search-group-name", sourceLabel(group.name)));
+      title.appendChild(toggle);
       head.appendChild(title);
       var counter = el("div", "search-group-counter");
       var count = el("span", "search-group-count");
       count.id = "search-group-" + group.name + "-count";
+      var picked = el("span", "search-group-picked");
+      picked.id = "search-group-" + group.name + "-picked";
       var progress = el("progress", "search-group-progress");
       progress.setAttribute("aria-hidden", "true");
       progress.hidden = true;
       counter.appendChild(count);
+      counter.appendChild(picked);
       counter.appendChild(progress);
       head.appendChild(counter);
       function button(parent, className, key) {
@@ -844,13 +901,17 @@
       var select = button(headActions, "search-group-select", "search.group_select");
       head.appendChild(headActions);
       section.appendChild(head);
+      /* Everything under the header: what a collapsed section hides. */
+      var body = el("div", "search-group-body");
+      body.id = "search-group-" + group.name + "-body";
+      section.appendChild(body);
       var warning = el("p", "search-group-warning");
       warning.id = "search-group-" + group.name + "-warning";
       warning.setAttribute("role", "alert");
-      section.appendChild(warning);
+      body.appendChild(warning);
       var list = el("ol", "search-group-hits");
       list.id = "search-group-" + group.name + "-hits";
-      section.appendChild(list);
+      body.appendChild(list);
       var foot = el("div", "search-group-foot");
       foot.id = "search-group-" + group.name + "-foot";
       var footActions = el("div", "search-group-actions");
@@ -863,11 +924,15 @@
       status.setAttribute("role", "status");
       status.setAttribute("aria-live", "polite");
       foot.appendChild(status);
-      section.appendChild(foot);
+      body.appendChild(foot);
       groupRuntime[group.name] = {
-        section: section, count: count, progress: progress, select: select, more: more, all: all,
-        cancel: cancel, status: status, warning: warning, list: list, foot: foot,
+        section: section, count: count, picked: picked, progress: progress, select: select,
+        more: more, all: all, cancel: cancel, status: status, warning: warning, list: list,
+        foot: foot, toggle: toggle, body: body,
       };
+      toggle.addEventListener("click", function () { setCollapsed(group, !group.collapsed); });
+      setCollapsed(group, group.collapsed);
+      labelGroupSelect(groupRuntime[group.name]);
       select.addEventListener("click", function () { selectGroup(group); });
       more.addEventListener("click", function () { loadMore(group); });
       all.addEventListener("click", function () { loadAll(group); });

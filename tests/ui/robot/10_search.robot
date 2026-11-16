@@ -478,3 +478,124 @@ On A Phone A Hit Row Keeps 44px Targets And Does Not Scroll Sideways
     Should Be True    ${target}[height] >= 44    msg=The target list is ${target}[height] px high.
     Page Should Not Scroll Sideways    The open row    390
 
+
+# #130: a source's section collapses to its header (the name is the toggle) and opens again; the
+# header keeps the count and "Select all of this source" and stays one line, also for a source that
+# only has a message.
+A Source Section Collapses To Its Header And Opens Again
+    [Tags]    c43
+    Search For Bunny
+    Element Attribute Value Should Be    id:search-group-archive-toggle    aria-expanded    true
+    Element Attribute Value Should Be    id:search-group-slow-toggle    aria-expanded    true
+    Element Should Be Visible    id:search-group-slow-warning
+    Click Button    id:search-group-archive-toggle
+    Element Attribute Value Should Be    id:search-group-archive-toggle    aria-expanded    false
+    Wait Until Element Is Not Visible    id:search-group-archive-hits
+    Element Should Not Be Visible    id:search-group-archive-foot
+    Element Should Be Visible    id:search-group-archive-count
+    Element Text Should Be    id:search-group-archive-count    3
+    Element Should Be Visible    id:search-group-archive-select
+    Element Should Be Visible    id:search-group-slow-warning
+    ${toggle}=    Bounding Box    id:search-group-archive-toggle
+    ${count}=    Bounding Box    id:search-group-archive-count
+    ${select}=    Bounding Box    id:search-group-archive-select
+    Should Be True    abs(${toggle}[y] - ${select}[y]) < 12    msg=The header is not one line: ${toggle} ${select}
+    Should Be True    ${toggle}[x] < ${count}[x] < ${select}[x]    msg=The header is out of order.
+    # A section with only a message collapses too, and the message goes with the hits.
+    Click Button    id:search-group-slow-toggle
+    Wait Until Element Is Not Visible    id:search-group-slow-warning
+    Element Attribute Value Should Be    id:search-group-slow-toggle    aria-expanded    false
+    # The other sections stay as they are, and the toggle opens the section again.
+    Click Button    id:search-group-archive-toggle
+    Wait Until Element Is Visible    id:search-group-archive-hits
+    Group Should Hold Hits    archive    3
+    Element Should Not Be Visible    id:search-group-slow-warning
+
+# The toggle is a real button: Enter and Space work, and the focus stays on it (#130).
+A Source Section Works With The Keyboard
+    [Tags]    c43
+    Search For Bunny
+    Set Focus To Element    id:search-group-archive-toggle
+    Press Keys    None    ENTER
+    Wait Until Keyword Succeeds    5s    0.2s    Element Attribute Value Should Be    id:search-group-archive-toggle    aria-expanded    false
+    Wait Until Element Is Not Visible    id:search-group-archive-hits
+    Element Should Be Focused    id:search-group-archive-toggle
+    Press Keys    None    SPACE
+    Wait Until Keyword Succeeds    5s    0.2s    Element Attribute Value Should Be    id:search-group-archive-toggle    aria-expanded    true
+    Wait Until Element Is Visible    id:search-group-archive-hits
+    ${controls}=    Get Element Attribute    id:search-group-archive-toggle    aria-controls
+    Element Should Be Visible    id:${controls}
+
+# A hit that is selected stays selected while its section is closed and goes with the others (#130).
+A Selection In A Collapsed Section Is Kept And Downloaded
+    [Tags]    c43
+    Search For Bunny
+    Click Element    xpath=(//li[contains(@class,'search-hit')])[1]//label[contains(@class,'search-hit-select')]
+    Wait Until Keyword Succeeds    5s    0.5s
+    ...    Element Text Should Be    id:search-selection-count    1 selected
+    Element Text Should Be    id:search-group-archive-picked    ${EMPTY}
+    Click Button    id:search-group-archive-toggle
+    Wait Until Element Is Not Visible    id:search-group-archive-hits
+    Element Text Should Be    id:search-group-archive-picked    1 selected
+    # "Select all of this source" works in the closed header and the count follows.
+    Click Button    id:search-group-archive-select
+    Wait Until Keyword Succeeds    5s    0.5s
+    ...    Element Text Should Be    id:search-group-archive-picked    3 selected
+    Element Text Should Be    id:search-selection-count    3 selected
+    Element Text Should Be    id:search-bulk-download    Download selected (3)
+    Select From List By Value    id:search-bulk-target    music
+    Wait Until Element Is Visible    id:search-bulk-field-album
+    Input Text    id:search-bulk-field-album    Shared Album
+    Click Button    id:search-bulk-download
+    # All three went out (one fails on purpose; an earlier case may have queued one of them already).
+    Wait Until Keyword Succeeds    20s    0.5s
+    ...    Element Should Contain    id:search-bulk-result    1 failed
+    ${result}=    Get Text    id:search-bulk-result
+    Should Match Regexp    ${result}    ^[12] queued, (1 duplicate, )?1 failed
+    # Opened again, the rows show what happened and are still ticked.
+    Click Button    id:search-group-archive-toggle
+    Wait Until Element Is Visible    id:search-group-archive-hits
+    ${ticked}=    Get Element Count    css:#search-group-archive-hits input.search-select:checked
+    Should Be Equal As Integers    ${ticked}    3
+    Element Text Should Be    id:search-group-archive-picked    ${EMPTY}
+
+# A new search opens every section again, and nothing is remembered (#130).
+A New Search Opens Every Section Again
+    [Tags]    c43
+    Search For Bunny
+    Click Button    id:search-group-archive-toggle
+    Click Button    id:search-group-slow-toggle
+    Wait Until Element Is Not Visible    id:search-group-archive-hits
+    Press Key    id:search-query    \\13
+    Wait Until Keyword Succeeds    20s    0.5s    Element Should Be Visible    id:search-group-archive-hits
+    Element Attribute Value Should Be    id:search-group-archive-toggle    aria-expanded    true
+    Element Attribute Value Should Be    id:search-group-slow-toggle    aria-expanded    true
+    Element Should Be Visible    id:search-group-slow-warning
+
+On A Phone The Collapsed Header Is One Line Inside The Screen
+    [Documentation]    #130: 360 px is the narrowest phone: the name (the toggle), the count, "n selected" and "Select all"
+    ...    share one line also for the longest source name, and nothing runs past the screen.
+    [Tags]    c43
+    [Teardown]    Close The Phone
+    Open A Phone    360    740
+    Open Search Page
+    Input Text    id:search-query    mediathek
+    Open The Search Options
+    Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='archive']
+    Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='slow']
+    Press Key    id:search-query    \\13
+    Wait Until Keyword Succeeds    20s    0.5s    Search Shows Three Mediathek Hits
+    Click Button    id:search-group-mediathek-select
+    Click Button    id:search-group-mediathek-toggle
+    Wait Until Element Is Not Visible    id:search-group-mediathek-hits
+    Wait Until Keyword Succeeds    5s    0.5s    Element Text Should Be    id:search-group-mediathek-picked    3 selected
+    ${toggle}=    Bounding Box    id:search-group-mediathek-toggle
+    ${picked}=    Bounding Box    id:search-group-mediathek-picked
+    ${select}=    Bounding Box    id:search-group-mediathek-select
+    Should Be True    abs(${toggle}[y] - ${select}[y]) < 12    msg=The header is not one line: ${toggle} ${select}
+    Should Be True    abs(${picked}[y] - ${select}[y]) < 40    msg=The count is not in the header line: ${picked}
+    Should Be True    ${select}[x] + ${select}[width] <= 360    msg=Select all runs past the screen: ${select}
+    Should Be True    ${toggle}[x] + ${toggle}[width] <= ${select}[x]    msg=The toggle runs into Select all: ${toggle} ${select}
+    Element Text Should Be    id:search-group-mediathek-select    Select all
+    Element Attribute Value Should Be    id:search-group-mediathek-select    aria-label    Select all of this source
+    Page Should Not Scroll Sideways    The collapsed header    360    strict=${TRUE}
