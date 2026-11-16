@@ -317,7 +317,7 @@ class YoutubeWorker(QueueWorker):
         token = self._token(job)
 
         def hook(data: dict[str, Any]) -> None:
-            token.check()  # raises JobCancelled once a cancel was asked for (#128)
+            token.check()  # raises JobCancelled once a stop was asked for (#128, #117)
             total = data.get("total_bytes") or data.get("total_bytes_estimate")
             done = data.get("downloaded_bytes")
             if data.get("status") != "downloading" or not total or not done:

@@ -190,7 +190,11 @@ for the stack (`--wait`) and prints one line per check, never an address:
 Exit code 0 = passed, 1 = a check failed, 2 = it could not run (stack not healthy at `prepare`, no
 state file). What the app does by itself after a restart: YouTube jobs that were `downloading` or
 `organizing` go back to `queued` and start again, and the reconciler fails a torrent job whose
-torrent qBittorrent no longer has, with that reason.
+torrent qBittorrent no longer has, with that reason. A clean shutdown (`docker stop`, SIGTERM)
+does the same by design now (#117): every running download gets its `CancelToken` with reason
+`shutdown` (not a user cancel), ends at its next progress hook, and its job returns to `queued`;
+the workers are woken, and the app joins the threads for up to 25 s before it closes the database.
+Compose allows 30 s (`stop_grace_period`).
 
 What this does **not** prove: that no packet left the VM outside the VPN during the first seconds
 of boot (the killswitch is gluetun's firewall plus qBittorrent sharing its network, which cannot

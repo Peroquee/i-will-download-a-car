@@ -450,7 +450,7 @@ class DirectWorker(QueueWorker):
         token = self._token(job)
 
         def hook(done: int, total: int | None) -> None:
-            token.check()  # raises JobCancelled once a cancel was asked for (#128)
+            token.check()  # raises JobCancelled once a stop was asked for (#128, #117)
             # The start check used the plan's size, which can be absent or a lie. While the bytes
             # stream in, stop before the volume is actually full (review #91).
             if done - checked["bytes"] >= FREE_SPACE_CHECK_BYTES:

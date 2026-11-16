@@ -212,7 +212,7 @@ class PodcastWorker(QueueWorker):
         token = self._token(job)
 
         def hook(done: int, total: int | None) -> None:
-            token.check()  # raises JobCancelled once a cancel was asked for (#128)
+            token.check()  # raises JobCancelled once a stop was asked for (#128, #117)
             if not total:
                 return
             self.progress[job.id] = min(int(done * 100 / total), 100)

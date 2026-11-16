@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from . import jobs, workdir
-from .cancel import CancelToken, JobCancelled
+from .cancel import SHUTDOWN, CancelToken, JobCancelled
 from .clients.jellyfin import LibraryRefresher
 from .config import Settings
 from .db import Database
@@ -64,10 +64,26 @@ class QueueWorker:
         # A stop request for each job that is being processed right now (#128).
         self._tokens: dict[int, CancelToken] = {}
         self._tokens_lock = threading.Lock()
+        self._stopping = False  # set by stop_all: a job claimed in that moment stops too (#117)
 
     def wake(self) -> None:
         """A job was just queued: look now instead of at the next idle check."""
         self._wake.set()
+
+    def stop_all(self, reason: str = SHUTDOWN) -> int:
+        """Stop every job this worker is processing right now; returns how many (#117).
+
+        Called at shutdown with `SHUTDOWN`: the progress hook raises `JobCancelled(SHUTDOWN)`,
+        `run_one` returns the job to `queued`, and the idle wait is woken so the thread can end.
+        A person's cancel goes through `cancel(job_id)` instead and leaves its status alone.
+        """
+        with self._tokens_lock:
+            self._stopping = True
+            tokens = list(self._tokens.values())
+        for token in tokens:
+            token.cancel(reason)
+        self.wake()
+        return len(tokens)
 
     def cancel(self, job_id: int) -> bool:
         """Stop the job if this worker is processing it right now. Returns whether it was.
@@ -117,6 +133,10 @@ class QueueWorker:
         token = CancelToken()
         with self._tokens_lock:
             self._tokens[job.id] = token
+            stopping = self._stopping
+        if stopping:
+            # A shutdown came between the claim and the registration: this job must not run.
+            token.cancel(SHUTDOWN)
         try:
             # A cancel that came between the claim and the registration above found no token:
             # the stored status is the truth, and it is read after the token is visible.
@@ -124,9 +144,17 @@ class QueueWorker:
             if current is None or current.status == "cancelled":
                 token.cancel()
             else:
+                token.check()  # a shutdown that raced the registration stops it before it starts
                 self._process(job)
-        except JobCancelled:
-            logger.info("%s job cancelled", self.label, extra={"job_id": job.id})
+        except JobCancelled as exc:
+            if exc.reason == SHUTDOWN:
+                # The app is stopping (#117): the user did not cancel, so the job goes back to
+                # the queue and the next start runs it again.
+                jobs.transition(self.db, job.id, "queued", expected=("downloading", "organizing"))
+                logger.info("%s job returned to the queue (shutdown)", self.label,
+                            extra={"job_id": job.id})  # fmt: skip
+            else:
+                logger.info("%s job cancelled", self.label, extra={"job_id": job.id})
         except Exception as exc:
             logger.exception("%s job crashed", self.label, extra={"job_id": job.id})
             self._fail(job, f"the download failed: {type(exc).__name__}")
