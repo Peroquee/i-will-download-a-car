@@ -657,3 +657,178 @@ def test_a_card_without_more_and_without_a_message_has_no_last_row():
     assert finished["reads"]["#search-group-big-foot"]["hidden"] is False, (
         "the message is still there"
     )
+
+
+# --- the collapsible source sections (#130) ----------------------------------------------------
+
+
+def tick(number, source="alpha"):
+    """The steps that tick the checkbox of hit `number` of a source (the box fires `change`)."""
+    selector = f"#search-group-{source}-hits input.search-select"
+    return [
+        {"check": selector, "nth": number, "value": True},
+        {"fire": selector, "nth": number, "type": "change"},
+    ]
+
+
+@needs_node
+def test_a_source_header_has_a_real_toggle_button_that_controls_the_body():
+    out = alpha(
+        [
+            {"read": "#search-group-alpha-toggle"},
+            {"read": "#search-group-alpha-body"},
+            {"count": "#search-group-alpha .search-group-title button"},
+        ]
+    )
+    toggle = out["reads"]["#search-group-alpha-toggle"]
+    assert toggle["attrs"]["aria-expanded"] == "true"
+    assert toggle["attrs"]["aria-controls"] == "search-group-alpha-body"
+    assert toggle["attrs"]["type"] == "button"
+    assert toggle["text"] == "Alpha"
+    assert out["reads"]["#search-group-alpha-body"]["hidden"] is False
+    assert out["counts"]["#search-group-alpha .search-group-title button"] == 1
+
+
+@needs_node
+def test_the_toggle_closes_and_opens_the_body_and_keeps_aria_expanded_in_step():
+    out = alpha(
+        [
+            {"click": "#search-group-alpha-toggle"},
+            {"read": "#search-group-alpha-toggle"},
+            {"read": "#search-group-alpha-body"},
+            {"read": "#search-group-alpha-count"},
+            {"read": "#search-group-alpha-select"},
+            {"click": "#search-group-alpha-toggle"},
+            {"read": "#search-group-alpha-toggle"},
+            {"read": "#search-group-alpha-body"},
+        ]
+    )
+    # The header (count, select all) is outside the body; only the body is hidden.
+    assert out["reads"]["#search-group-alpha-count"]["text"] == "2"
+    assert out["reads"]["#search-group-alpha-select"]["hidden"] is False
+    # `read` keeps the last answer per selector: the second pair is the reopened state.
+    assert out["reads"]["#search-group-alpha-toggle"]["attrs"]["aria-expanded"] == "true"
+    assert out["reads"]["#search-group-alpha-body"]["hidden"] is False
+
+
+@needs_node
+def test_a_closed_section_hides_its_body_and_says_so_through_aria_expanded():
+    out = alpha(
+        [
+            {"click": "#search-group-alpha-toggle"},
+            {"read": "#search-group-alpha-toggle"},
+            {"read": "#search-group-alpha-body"},
+        ]
+    )
+    assert out["reads"]["#search-group-alpha-toggle"]["attrs"]["aria-expanded"] == "false"
+    assert out["reads"]["#search-group-alpha-body"]["hidden"] is True
+
+
+@needs_node
+def test_the_closed_header_counts_the_selected_hits_and_the_open_one_does_not():
+    out = alpha(
+        [
+            *tick(0),
+            {"read": "#search-group-alpha-picked"},
+            {"click": "#search-group-alpha-toggle"},
+            {"read": "#search-group-alpha-picked"},
+            {"read": "#search-selection-count"},
+        ]
+    )
+    # Opened: nothing in the header; closed: "1 selected", the bar above says the same.
+    assert out["reads"]["#search-group-alpha-picked"]["text"] == "1 selected"
+    assert out["reads"]["#search-selection-count"]["text"] == "1 selected"
+
+
+@needs_node
+def test_the_open_header_shows_no_selected_count():
+    out = alpha([*tick(0), {"read": "#search-group-alpha-picked"}])
+    assert out["reads"]["#search-group-alpha-picked"]["text"] == ""
+
+
+@needs_node
+def test_select_all_of_this_source_works_in_a_closed_header_and_the_count_follows():
+    out = alpha(
+        [
+            {"click": "#search-group-alpha-toggle"},
+            {"click": "#search-group-alpha-select"},
+            {"read": "#search-group-alpha-picked"},
+            {"read": "#search-selection-count"},
+        ]
+    )
+    assert out["reads"]["#search-group-alpha-picked"]["text"] == "2 selected"
+    assert out["reads"]["#search-selection-count"]["text"] == "2 selected"
+
+
+@needs_node
+def test_a_hit_selected_in_a_closed_section_is_part_of_the_bulk_download():
+    out = alpha(
+        [
+            *tick(1),
+            {"click": "#search-group-alpha-toggle"},
+            {"set": "#search-bulk-target", "value": "movies"},
+            {"click": "#search-bulk-download"},
+            {"wait": True},
+        ],
+        **QUEUED,
+    )
+    bodies = sent_bodies(out, "POST", "/api/search/download")
+    assert [body["item_id"] for body in bodies] == ["alpha0002"]
+
+
+@needs_node
+def test_a_section_without_hits_can_be_closed_and_its_message_goes_with_it():
+    first = {
+        "results": [hit("alpha", 1)],
+        "warnings": [{"source": "beta", "message": "Beta is down"}],
+        "sources": ["alpha", "beta"],
+        "more": {"alpha": False}, "capped": {"alpha": False}, "total": {"alpha": None},
+    }  # fmt: skip
+    out = grouped_page(
+        [
+            {"read": "#search-group-beta-warning"},
+            {"click": "#search-group-beta-toggle"},
+            {"read": "#search-group-beta-body"},
+            {"read": "#search-group-beta-toggle"},
+            {"read": "#search-group-alpha-body"},
+        ],
+        first, "alpha", "beta",
+    )  # fmt: skip
+    assert "Beta is down" in out["reads"]["#search-group-beta-warning"]["text"]
+    assert out["reads"]["#search-group-beta-body"]["hidden"] is True
+    assert out["reads"]["#search-group-beta-toggle"]["attrs"]["aria-expanded"] == "false"
+    assert out["reads"]["#search-group-alpha-body"]["hidden"] is False, (
+        "the others stay as they are"
+    )
+
+
+@needs_node
+def test_a_new_search_opens_every_section_again():
+    out = alpha(
+        [
+            {"click": "#search-group-alpha-toggle"},
+            {"submit": "#search-form"},
+            release(TWO),
+            {"read": "#search-group-alpha-toggle"},
+            {"read": "#search-group-alpha-body"},
+        ]
+    )
+    assert out["reads"]["#search-group-alpha-toggle"]["attrs"]["aria-expanded"] == "true"
+    assert out["reads"]["#search-group-alpha-body"]["hidden"] is False
+
+
+@needs_node
+def test_a_language_switch_keeps_a_section_closed_and_translates_the_count():
+    out = alpha(
+        [
+            *tick(0),
+            {"click": "#search-group-alpha-toggle"},
+            {"click": "#lang"},
+            {"read": "#search-group-alpha-picked"},
+            {"read": "#search-group-alpha-body"},
+            {"read": "#search-group-alpha-toggle"},
+        ]
+    )
+    assert out["reads"]["#search-group-alpha-picked"]["text"] == "1 ausgewählt"
+    assert out["reads"]["#search-group-alpha-body"]["hidden"] is True
+    assert out["reads"]["#search-group-alpha-toggle"]["attrs"]["aria-expanded"] == "false"

@@ -21,7 +21,8 @@
  ],
  "oneLine": [
   "#dash-active-list > li",
-  "#dash-recent-list > li"
+  "#dash-recent-list > li",
+  ".search-group-head"
  ],
  "variants": {
   "desktop": [

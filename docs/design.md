@@ -89,6 +89,22 @@ The switch of the input page (YouTube / Magnet / Podcast) is **exactly as high a
 segment is the "Auswahl" look above. The guard counts the switch as a `ghost` button in the
 `sameheight` check (`heightLike` in `design_rules.json`).
 
+## Collapsible sections (the search results, #130)
+
+A section that can be closed (the options of the search, every source of the results) has **one
+toggle**: a real `ghost` button with the drawn arrow of "Search options" (`.search-options-arrow`,
+pointing right when closed, down when open), `aria-expanded` and `aria-controls`. The name of the
+section is the button's label (in a source it sits inside the heading), so a click on the name or the
+arrow toggles. Rules:
+
+- The header of a closed section stays **one line**, also on a phone (the guard checks
+  `.search-group-head`): toggle, count, "n selected" (only while closed) and the section's action.
+  Where there is no room, the name is cut with an ellipsis first; on a phone the action says "Select
+  all" (its accessible name keeps "Select all of this source").
+- The hidden part is `hidden` (a body element), nothing is removed: a selection inside stays and
+  counts. A new search opens everything again; the state is not remembered.
+- No frame and no card: the section is separated by a line above it (`border-top`), as before.
+
 ## Lines, not frames
 
 | Element | Separator |
@@ -133,8 +149,8 @@ the how-to window):
 - **variant**: a visible button whose computed look is none of the variants above, or is a
   variant that is reserved (`only`) for other buttons;
 - **focusring**: the focused element is no control but shows a focus ring;
-- **oneline**: the buttons of a download row (`#dash-active-list`, `#dash-recent-list`) are not in
-  one line. (The rows of the subscriptions and the users may wrap on a narrow phone; they have
+- **oneline**: the buttons of a download row (`#dash-active-list`, `#dash-recent-list`) or of the
+  header of a search source (`.search-group-head`) are not in one line. (The rows of the subscriptions and the users may wrap on a narrow phone; they have
   four buttons.)
 - **sameheight**: the same variant is equally high (drawn, ±1 px) on every screen of the run. The
   first screen that shows a variant sets its height; a later screen that shows another height fails
