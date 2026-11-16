@@ -2798,3 +2798,24 @@ def test_a_status_line_the_script_focuses_shows_no_ring_but_controls_keep_theirs
     # The controls keep the gold keyboard ring.
     assert "button:focus-visible" in CSS
     assert 'tabindex="-1"' in HTML
+
+
+# --- the form limits are the server's limits (#125) --------------------------------------------
+
+
+@needs_node
+def test_the_form_limits_are_the_servers_limits():
+    """Both sides validate; this is the test that keeps the two sets of numbers the same."""
+    from ytp.metadata import MAX_NUMBER, MAX_SEASON_SPEC_LENGTH, MAX_SEASONS, MIN_YEAR
+    from ytp.podcast_subscriptions import MAX_BACKFILL as MAX_PODCAST_BACKFILL
+    from ytp.subscriptions import MAX_BACKFILL as MAX_CHANNEL_BACKFILL
+
+    for name, expected in [
+        ("MIN_YEAR", MIN_YEAR),
+        ("MAX_NUMBER", MAX_NUMBER),
+        ("MAX_SEASONS", MAX_SEASONS),
+        ("MAX_SEASON_SPEC_LENGTH", MAX_SEASON_SPEC_LENGTH),
+        ("MAX_CHANNEL_BACKFILL", MAX_CHANNEL_BACKFILL),
+        ("MAX_PODCAST_BACKFILL", MAX_PODCAST_BACKFILL),
+    ]:
+        assert run_node(f"L.{name}") == expected, name

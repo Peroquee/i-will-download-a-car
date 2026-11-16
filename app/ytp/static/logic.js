@@ -45,10 +45,11 @@
   /* Seasons (#52): "2", "1-3", "1,2,5" or "1-3,5" -> sorted unique list, or null. Mirrors
      ytp.metadata.parse_seasons; the server stays the judge. */
   var MAX_SEASONS = 50;
+  var MAX_SEASON_SPEC_LENGTH = 1000;
   function parseSeasons(text) {
     var spec = String(text == null ? "" : text).trim();
     if (spec === "") return null;
-    if (spec.length > 1000) return null;
+    if (spec.length > MAX_SEASON_SPEC_LENGTH) return null;
     var seen = {};
     var count = 0;
     var parts = spec.split(",");
@@ -573,8 +574,8 @@
     if (hit && hit.kind === "direct" && target === "series") {
       var season = searchValue(values, "season");
       var episode = searchValue(values, "episode");
-      if (!/^\d+$/.test(season) || Number(season) > 9999) return "search.season_single";
-      if (!/^\d+$/.test(episode) || Number(episode) < 1 || Number(episode) > 9999) {
+      if (!/^\d+$/.test(season) || Number(season) > MAX_NUMBER) return "search.season_single";
+      if (!/^\d+$/.test(episode) || Number(episode) < 1 || Number(episode) > MAX_NUMBER) {
         return "search.episode_number";
       }
     }
@@ -869,5 +870,7 @@
     searchSummary: searchSummary,
     MIN_YEAR: MIN_YEAR,
     MAX_NUMBER: MAX_NUMBER,
+    MAX_SEASONS: MAX_SEASONS,
+    MAX_SEASON_SPEC_LENGTH: MAX_SEASON_SPEC_LENGTH,
   };
 });
