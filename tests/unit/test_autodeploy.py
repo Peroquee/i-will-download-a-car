@@ -73,6 +73,7 @@ class World:
         self.running_sha: str | None = None
         self.backup_rc = 0
         self.checks_rc = 0
+        self.verify_rc = 0  # `verify_proxy.py --app-only`
         self.stop_rc = 0
         self.migrated_by_up = False
         self.ups = 0
@@ -207,6 +208,8 @@ class FakeShell:
             return mod.Result(world.backup_rc, "", "disk full" if world.backup_rc else "")
         if argv[0].endswith("check-host.sh"):
             return mod.Result(world.checks_rc)
+        if "verify_proxy.py" in " ".join(argv):
+            return mod.Result(world.verify_rc, "", "proxy says no" if world.verify_rc else "")
         if argv[0] == "systemctl":
             return mod.Result(0)
         return mod.Result(0)
@@ -574,6 +577,40 @@ def test_a_proxy_that_cannot_be_recreated_is_said_and_the_health_wait_decides(wo
     world.recreate_fails = True
     assert run(world).result == "deployed"
     assert any("proxy could not be recreated" in line for line in world.said)
+
+
+def verify_calls(world) -> list[list[str]]:
+    return [command for command in world.commands if "verify_proxy.py" in " ".join(command)]
+
+
+def test_a_deploy_verifies_the_app_port_through_the_proxy(world):
+    """The installer always ran `verify_proxy.py --app-only`; autodeploy did not (#110)."""
+    world.publish("feature")
+    assert run(world).result == "deployed"
+    (verify,) = verify_calls(world)
+    assert "--app-only" in verify
+    assert "--env-file" in verify
+
+
+def test_a_rollback_verifies_the_app_port_too(world):
+    bad = world.publish("bad feature")
+    world.healthy_by_sha[bad] = False
+    assert run(world).result == "rolled_back"
+    # The failed version never became healthy, so only the rollback run is verified.
+    (verify,) = verify_calls(world)
+    assert "--app-only" in verify
+
+
+def test_a_failed_verify_is_reported_but_does_not_roll_back(world):
+    """`verify_proxy.py --app-only` is a post-check, like the host checks: it is reported, it does
+    not undo a stack that became healthy (#110)."""
+    sha = world.publish("feature")
+    world.verify_rc = 1
+    outcome = run(world)
+    assert outcome.result == "deployed"
+    assert world.state()["deployed"] == sha
+    assert any("verify_proxy --app-only reported a problem" in line for line in world.said)
+    assert "update_checks" in world.alerts()
 
 
 def test_an_update_that_never_becomes_healthy_is_rolled_back_in_code(world):

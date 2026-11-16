@@ -37,9 +37,10 @@ The path of `./update.sh`: backup, `git merge --ff-only`, new defaults of `.env.
 `docker compose up -d --build` and `docker compose up -d --force-recreate proxy` (Caddy's `Caddyfile` is a
 bind mount that `up` does not notice; a failed recreate is written to the journal and the health wait
 decides), wait until every service is healthy (up to
-`AUTODEPLOY_HEALTH_WAIT`, 600 s), then the host checks. A failing host check is **reported** (alert
-"host checks report problems") but does not undo a healthy stack. The result is an alert "Updated
-to abc123" and a line on the dashboard.
+`AUTODEPLOY_HEALTH_WAIT`, 600 s), then `verify_proxy.py --app-only` and the host checks (#110:
+these steps are one shared function with `./update.sh`). A failing verify or host check is
+**reported** (alert "host checks report problems") but does not undo a healthy stack. The result
+is an alert "Updated to abc123" and a line on the dashboard.
 
 ## When an update fails: the automatic rollback
 
