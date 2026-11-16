@@ -283,9 +283,10 @@ def plan_movie(
     name = f"{meta.title} ({meta.year})"
     folder = library / name
     plan = Plan()
+    files = _walk_files(root)
     videos = [
         p
-        for p in _walk_files(root)
+        for p in files
         if p.suffix.lower() in VIDEO_EXTENSIONS and (ignore_sample or not _is_sample(p, root))
     ]
     if not videos:
@@ -296,7 +297,7 @@ def plan_movie(
             plan.skipped.append(f"{extra.name}: extra video file (only the largest is used)")
     plan.links.append(Link(main, folder / f"{name}{main.suffix.lower()}"))
     stem = main.stem.casefold()
-    for path in _walk_files(root):
+    for path in files:
         if path.suffix.lower() not in SUBTITLE_EXTENSIONS or (
             not ignore_sample and _is_sample(path, root)
         ):
@@ -352,13 +353,18 @@ def plan_series(
 ) -> Plan:
     plan = Plan()
     show = library / meta.title
+    files = _walk_files(root)
     videos = [
         p
-        for p in _walk_files(root)
+        for p in files
         if p.suffix.lower() in VIDEO_EXTENSIONS and (ignore_sample or not _is_sample(p, root))
     ]
     if not videos:
         raise OrganizeError("no video file found in the torrent")
+    subtitles: dict[Path, list[Path]] = {}
+    for path in files:
+        if path.suffix.lower() in SUBTITLE_EXTENSIONS:
+            subtitles.setdefault(path.parent, []).append(path)
 
     seasons = meta.seasons
     multi = len(seasons) > 1
@@ -403,9 +409,7 @@ def plan_series(
         folder = show / f"Season {season:02d}"
         stem = f"{meta.title} - {label}"
         plan.links.append(Link(video, folder / f"{stem}{video.suffix.lower()}"))
-        for sub in _walk_files(root):
-            if sub.suffix.lower() not in SUBTITLE_EXTENSIONS or sub.parent != video.parent:
-                continue
+        for sub in subtitles.get(video.parent, []):
             if sub.stem.casefold().startswith(video.stem.casefold()):
                 plan.links.append(Link(sub, folder / f"{stem}{sub.name[len(video.stem) :]}"))
     return plan
