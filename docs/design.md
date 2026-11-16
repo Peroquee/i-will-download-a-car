@@ -101,7 +101,7 @@ the how-to window):
   one line. (The rows of the subscriptions and the users may wrap on a narrow phone; they have
   four buttons.)
 
-Every screen is saved as a picture, `reports/robot/screenshots/<computer|phone>-<screen>.png`. The
+Every screen is saved as a picture, `reports/robot/screenshots/<desktop|phone>-<screen>.png`. The
 `test:ui` job keeps them as a CI artifact (`reports/`, two weeks): **look at them** when you change
 the UI, the check cannot tell what is ugly, only what is inconsistent.
 
