@@ -121,6 +121,12 @@ input[type="text"], input[type="password"], input[type="number"], input[type="ti
   min-height: 44px;
 }
 select option { background: var(--panel); color: var(--ink); }
+/* The script moves the focus to a status line (so a screen reader reads it): that is no control and
+   shows no ring (#129). Keyboard focus on real controls keeps its ring (rules below and per control). */
+[tabindex="-1"]:not(button):not(input):not(select):not(textarea):not(a):focus {
+  outline: none;
+  box-shadow: none;
+}
 input[type="text"]:focus, input[type="password"]:focus, input[type="number"]:focus,
 input[type="time"]:focus, select:focus, button:focus-visible, .segmented input:focus-visible + label {
   outline: none;
@@ -712,7 +718,6 @@ body:not([data-auth="in"]) .page-head { display: none; }
 .search-source { align-items: center; }
 .search-source-off { margin-left: 6px; font-size: 12px; color: var(--muted); }
 .search-source-disabled, .search-source-disabled .search-source-label { opacity: 0.6; }
-.search-status:focus { outline: none; box-shadow: 0 0 0 3px var(--gold-soft); border-radius: 4px; }
 .search-results { margin: 14px 0 0; display: grid; gap: 16px; }
 .search-group { display: grid; min-width: 0; border-top: 1px solid var(--line); }
 .search-group-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px;
@@ -776,7 +781,6 @@ body:not([data-auth="in"]) .page-head { display: none; }
 .search-bulk-number { display: grid; gap: 8px; justify-items: start; }
 .search-bulk-number[hidden] { display: none; }
 .search-bulk-number .search-bulk-fields { width: 100%; }
-.search-bulk-result:focus { outline: none; box-shadow: 0 0 0 3px var(--gold-soft); border-radius: 4px; }
 
 /* A phone, or any touch screen: the row is a real 44 px row; the meta and the link go under the
    title (the Download button is the ordinary primary button, 44 px on a phone). */
