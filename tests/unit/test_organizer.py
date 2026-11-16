@@ -5,6 +5,7 @@ from __future__ import annotations
 import errno
 import logging
 import os
+import time
 import unicodedata
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from ytp.clients.jellyfin import LibraryRefresher
 from ytp.clients.qbittorrent import Torrent
 from ytp.config import Settings
 from ytp.jobs import Job
+from ytp.metadata import parse_metadata
 from ytp.reconciler import OrganizeError
 
 MOVIE = {"type": "movies", "title": "Big Buck Bunny", "year": 2008}
@@ -436,6 +438,25 @@ def test_a_season_pack_maps_every_episode_into_the_season_folder(world):
         "Tatort/Season 03/Tatort - S03E02.mkv",
         "Tatort/Season 03/Tatort - S03E03.mkv",
     ]
+
+
+def test_a_big_season_pack_is_planned_in_one_walk_under_a_second(world, monkeypatch):
+    """The planner walks the torrent once; a walk per episode was quadratic (#124)."""
+    root = world.downloads / "Tatort.S03.1080p"
+    for number in range(1, 301):
+        world.make(f"Tatort.S03.1080p/Tatort.S03E{number:03d}.1080p.mkv", 1000)
+    world.make("Tatort.S03.1080p/Tatort.S03E001.1080p.de.srt", 10)
+
+    walks: list[Path] = []
+    real_walk = org._walk_files
+    monkeypatch.setattr(org, "_walk_files", lambda path: walks.append(path) or real_walk(path))
+
+    started = time.monotonic()
+    plan = org.plan_series(parse_metadata(PACK), root, world.data / "Serien")
+    elapsed = time.monotonic() - started
+    assert len(walks) == 1, "one walk of the torrent, not one per episode"
+    assert len(plan.links) == 301, "300 episodes and the subtitle next to the first one"
+    assert elapsed < 1.0, f"planning 300 files took {elapsed:.2f} s"
 
 
 @pytest.mark.parametrize(
