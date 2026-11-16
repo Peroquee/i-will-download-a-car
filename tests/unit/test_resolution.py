@@ -39,14 +39,7 @@ def test_the_migration_gives_existing_accounts_the_right_and_adds_the_columns(tm
         "INSERT INTO accounts (username, password_hash, role) VALUES ('old', 'scrypt:x', 'user')"
     )
     assert dbmod.migrate(conn, migrations) == [
-        "0015_resolution_rights.sql",
-        "0016_job_note.sql",
-        "0017_poll_settings.sql",
-        "0018_indexes_and_constraints.sql",
-        "0019_smart_checks.sql",
-        "0020_job_queue_position.sql",
-        "0021_direct_jobs.sql",
-        "0022_cancelled_jobs.sql",
+        migration.name for migration in migrations if migration.version > 14
     ]
     row = conn.execute(
         "SELECT default_max_height, can_set_resolution FROM accounts WHERE username = 'old'"

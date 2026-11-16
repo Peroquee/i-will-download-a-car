@@ -217,11 +217,15 @@ def test_timestamps_are_utc_iso_8601_with_milliseconds(database):
     assert row["created_at"][10] == "T"
 
 
-def test_the_check_constraints_match_the_python_constants(database):
-    # 0005, 0018, 0021 and 0022 rebuilt the jobs table; its CHECK constraints live in the last one.
-    sql = (dbmod.MIGRATIONS_DIR / "0022_cancelled_jobs.sql").read_text(encoding="utf-8")
-    for value in (*JOB_TYPES, *JOB_STATUSES):
-        assert f"'{value}'" in sql
+def test_the_job_types_are_code_and_the_other_row_checks_stay(database):
+    # #123: the type CHECK is gone (a new type is a db.JOB_TYPES entry, no table rebuild); the
+    # status CHECK (with 0022's 'cancelled') and the other row checks stay in the last rebuild.
+    sql = (dbmod.MIGRATIONS_DIR / "0023_job_types_in_code.sql").read_text(encoding="utf-8")
+    assert "CHECK (type IN" not in sql
+    assert "CHECK (status IN" in sql
+    assert "cancelled" in sql
+    for status in JOB_STATUSES:
+        assert f"'{status}'" in sql
     with database.transaction() as conn:
         for job_type in JOB_TYPES:
             insert_job(conn, type=job_type)
@@ -232,7 +236,6 @@ def test_the_check_constraints_match_the_python_constants(database):
 @pytest.mark.parametrize(
     "values",
     [
-        {"type": "ftp"},
         {"status": "paused"},
         {"external_id": ""},
         {"metadata": "not json"},
@@ -307,13 +310,13 @@ def test_the_expected_indexes_exist(database):
     names = {r[0] for r in database.query("SELECT name FROM sqlite_master WHERE type = 'index'")}
     assert {
         "jobs_type_external_id",
-        "jobs_status_priority",
         "jobs_status_updated_at",
         "jobs_queue_order",
         "subscriptions_enabled_last_checked",
     } <= names
-    # 0018 dropped the two that no query uses (#72).
-    assert not {"jobs_status", "jobs_created_at"} & names
+    # 0018 dropped the two that no query uses (#72); 0023 dropped jobs_status_priority, which
+    # jobs_queue_order covers (#123).
+    assert not {"jobs_status", "jobs_created_at", "jobs_status_priority"} & names
 
 
 # --- the migration runner ------------------------------------------------------------
@@ -776,3 +779,47 @@ def test_the_podcast_migration_keeps_every_job_and_its_indexes(tmp_path):
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute("INSERT INTO jobs (type, external_id) VALUES ('radio', 'k1')")
     conn.close()
+
+
+def test_the_job_types_migration_keeps_rows_ids_and_the_counter(tmp_path):
+    """0023 drops the type CHECK: no row, no id and no AUTOINCREMENT value may be lost. A job
+    that #128 stored as `cancelled` must survive and stay a valid status."""
+    path = tmp_path / "app.db"
+    conn = connect(path)
+    migrate(conn, [m for m in SHIPPED if m.version <= 22])
+    with conn:
+        insert_job(conn, type="direct", external_id="one")
+        insert_job(conn, type="magnet", external_id="two")
+        conn.execute("DELETE FROM jobs WHERE external_id = 'two'")  # a gap in the ids
+        insert_job(conn, type="youtube", external_id="cancelled-one", status="cancelled")
+    kept = [
+        tuple(row)
+        for row in conn.execute("SELECT id, type, external_id, status FROM jobs ORDER BY id")
+    ]
+    assert [row[3] for row in kept] == ["queued", "cancelled"]
+    conn.close()
+
+    database = Database.open(path)
+    try:
+        assert [
+            tuple(row)
+            for row in database.query("SELECT id, type, external_id, status FROM jobs ORDER BY id")
+        ] == kept
+        # The old counter is still in use: the next id continues after it, it is not reused.
+        with database.transaction() as writer:
+            insert_job(writer, type="podcast", external_id="three")
+            insert_job(writer, type="podcast", external_id="cancelled-two", status="cancelled")
+        assert database.query("SELECT MAX(id) FROM jobs")[0][0] == 5
+        assert database.query("SELECT COUNT(*) FROM jobs WHERE status = 'cancelled'")[0][0] == 2, (
+            "0023 still stores cancelled jobs"
+        )
+        # The type CHECK is gone, but the row checks are not.
+        with pytest.raises(sqlite3.IntegrityError), database.transaction() as writer:
+            writer.execute("INSERT INTO jobs (type, external_id) VALUES ('whatever', '')")
+        indexes = {
+            row[0] for row in database.query("SELECT name FROM sqlite_master WHERE type='index'")
+        }
+        assert "jobs_status_priority" not in indexes
+        assert {"jobs_type_external_id", "jobs_queue_order"} <= indexes
+    finally:
+        database.close()

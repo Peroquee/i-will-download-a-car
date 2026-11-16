@@ -13,7 +13,8 @@ import sqlite3
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from .db import Database, get_state, set_state
+from .db import JOB_TYPES, Database, get_state, set_state
+from .state_keys import PRIORITY_MAGNET_TRANSFERRING as KEY_MAGNET_TRANSFERRING
 
 MAX_ERROR_LENGTH = 500
 MAX_NOTE_LENGTH = 500
@@ -87,7 +88,10 @@ def submit_job(
     retry_failed: bool = True,
     priority: int = 0,
 ) -> tuple[Job, Outcome]:
-    """Create the job for a thing (`job_type`: 'magnet' or 'youtube'), or find the existing one.
+    """Create the job for a thing (`job_type`: one of `db.JOB_TYPES`), or find the existing one.
+
+    The allowed types live in code (#123): the schema no longer has a CHECK for them, so a new
+    type is one tuple entry, not a rebuild of `jobs`.
 
     One transaction; the unique index on (type, external_id) decides, so two simultaneous
     submissions create exactly one job.
@@ -104,6 +108,8 @@ def submit_job(
       cancelled: the channel poller must not re-queue a video that failed, or that somebody
       cancelled, over and over; starting one again is the user's decision.)
     """
+    if job_type not in JOB_TYPES:
+        raise ValueError(f"unknown job type {job_type!r}; expected one of {JOB_TYPES}")
     stored_priority = 1 if priority else 0
     with db.transaction() as conn:
         cursor = conn.execute(
@@ -501,9 +507,6 @@ def get_source(db: Database, job_id: int) -> str | None:
 
 
 # --- high priority (#51) -------------------------------------------------------------------
-
-
-KEY_MAGNET_TRANSFERRING = "priority.magnet_transferring"
 
 
 def set_priority(db: Database, job_id: int, high: bool) -> bool:

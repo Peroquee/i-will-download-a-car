@@ -40,6 +40,11 @@ from . import alertlog, jobs
 from .db import Database, get_state, set_state
 from .feeds import is_service_wide
 from .jobs_api import job_label
+from .state_keys import ALERTS_DISK as KEY_DISK
+from .state_keys import ALERTS_FEED_ERRORS as KEY_FEEDS
+from .state_keys import ALERTS_JOBS_CURSOR as KEY_JOBS
+from .state_keys import ALERTS_VPN as KEY_VPN
+from .state_keys import is_state_key
 from .timeutil import now_text
 
 logger = logging.getLogger(__name__)
@@ -47,11 +52,6 @@ logger = logging.getLogger(__name__)
 MONITOR_JOB_ID = "alert-monitor"
 MONITOR_SECONDS = 15
 SILENT_POLLS = 4  # "unknown" this many runs in a row = the watchdog is not answering
-
-KEY_VPN = "alerts.vpn"
-KEY_JOBS = "alerts.jobs_cursor"
-KEY_FEEDS = "alerts.feed_errors"
-KEY_DISK = "alerts.disk"
 
 DISK_WARN_PERCENT = 10.0
 DISK_ERROR_PERCENT = 5.0
@@ -333,4 +333,6 @@ def _load(db: Database, key: str, default: Any) -> Any:
 
 
 def _store(db: Database, key: str, value: Any) -> None:
+    if not is_state_key(key):  # the dynamic path: no new key sneaks in undeclared (#123)
+        raise ValueError(f"undeclared app_state key {key!r}; declare it in ytp.state_keys")
     set_state(db, key, json.dumps(value, sort_keys=True))

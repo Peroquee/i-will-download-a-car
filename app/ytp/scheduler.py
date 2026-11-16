@@ -41,7 +41,10 @@ from apscheduler.events import (
 from apscheduler.executors.pool import ThreadPoolExecutor
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
+from . import accounts
 from .db import Database, get_state, set_state
+from .state_keys import SCHEDULER_LAST_HEARTBEAT as KEY_LAST_HEARTBEAT
+from .state_keys import SCHEDULER_STARTED_AT as KEY_STARTED_AT
 from .timeutil import now_text
 
 logger = logging.getLogger(__name__)
@@ -52,8 +55,6 @@ STALE_AFTER_HEARTBEATS = 3  # health turns red after this many missed heartbeats
 # A poll can hold its thread for minutes (sleeping between channels); the API's own
 # `asyncio.to_thread` calls must not queue behind it (#116).
 SCHEDULER_THREADS = 4
-KEY_LAST_HEARTBEAT = "scheduler.last_heartbeat"
-KEY_STARTED_AT = "scheduler.started_at"
 
 
 class AppScheduler:
@@ -156,6 +157,8 @@ class AppScheduler:
         return [job.id for job in self._scheduler.get_jobs()]
 
     def _heartbeat(self) -> None:
+        # An account that never logs in again must not keep its expired rows forever (#123).
+        accounts.delete_expired_sessions(self.db)
         set_state(self.db, KEY_LAST_HEARTBEAT, now_text())
         self._last_heartbeat = self._clock()
 

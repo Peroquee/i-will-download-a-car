@@ -28,6 +28,7 @@ from typing import Any
 
 from . import passwords, resolution
 from .db import Database, get_state, set_state
+from .state_keys import AUTH_ADMIN_HASH_APPLIED as KEY_APPLIED
 from .timeutil import now_text, parse_time
 
 ROLES = ("admin", "user")
@@ -334,6 +335,20 @@ def record_login(db: Database, account_id: int) -> None:
 # ------------------------------------------------------------------------------------ sessions
 
 
+def delete_expired_sessions(db: Database, now: datetime | None = None) -> int:
+    """Remove sessions whose absolute expiry has passed (#123); returns how many.
+
+    `new_session` cleans up on every login, but an account that never logs in again would keep
+    its rows forever. The scheduler's heartbeat calls this every 30 s; the work is one indexed
+    DELETE.
+    """
+    with db.transaction() as conn:
+        cursor = conn.execute(
+            "DELETE FROM sessions WHERE expires_at < ?", (now_text(now or datetime.now(UTC)),)
+        )
+        return cursor.rowcount
+
+
 def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -546,8 +561,6 @@ def adopt_orphans(db: Database, admin_id: int) -> dict[str, int]:
 
 
 # ------------------------------------------------------------------------------------ bootstrap
-
-KEY_APPLIED = "auth.admin_hash_applied"
 
 
 def bootstrap_admin(db: Database, username: str, hashed: str) -> str:

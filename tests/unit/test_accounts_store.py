@@ -314,6 +314,14 @@ def test_an_expired_session_is_cleaned_out_when_a_new_one_starts(db, alice):
     assert db.query("SELECT COUNT(*) AS n FROM sessions")[0]["n"] == 1
 
 
+def test_the_heartbeat_cleans_expired_sessions_without_a_login(db, alice):
+    """#123: an account that never logs in again must not keep its expired rows forever."""
+    accounts.new_session(db, alice.id, datetime(2026, 1, 1, tzinfo=UTC))
+    assert db.query("SELECT COUNT(*) AS n FROM sessions")[0]["n"] == 1
+    assert accounts.delete_expired_sessions(db) == 1
+    assert db.query("SELECT COUNT(*) AS n FROM sessions")[0]["n"] == 0
+
+
 def test_ending_all_sessions_of_one_account_leaves_the_others(db, alice):
     bob = accounts.create_with_hash(db, "bob", fast_hash(), "user")
     mine, theirs = accounts.new_session(db, alice.id), accounts.new_session(db, bob.id)
