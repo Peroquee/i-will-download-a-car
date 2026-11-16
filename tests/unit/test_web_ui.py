@@ -2686,12 +2686,16 @@ def test_a_hit_row_is_one_compact_line_and_keeps_its_touch_targets():
     row = css_rule(".search-hit-row")
     assert "display: flex" in row
     assert "flex-wrap" not in row, "one line"
-    assert int(re.search(r"min-height: (\d+)px", row).group(1)) <= 30
+    # As high as the ordinary 32 px button it carries (#129).
+    assert int(re.search(r"min-height: (\d+)px", row).group(1)) <= 32
     title = css_rule(".search-hit-title")
     for part in ("white-space: nowrap", "overflow: hidden", "text-overflow: ellipsis"):
         assert part in title, part
     download = re.search(r"\.search-hit-row \.search-download \{[^}]*\}", CSS).group(0)
-    height = int(re.search(r"min-height: (\d+)px", download).group(1))
+    # Download is the ordinary primary button: no size, padding, font or corner of its own (#129).
+    for own in ("min-height", "padding", "font-size", "border-radius"):
+        assert own not in download, own
+    height = 32
     reach = int(re.search(r"\.search-download-hit::before \{[^}]*inset: -(\d+)px", CSS).group(1))
     assert height + 2 * reach >= 44, (height, reach)
     # The reaches of neighbouring rows overlap, so the real controls sit above them.
@@ -2699,9 +2703,9 @@ def test_a_hit_row_is_one_compact_line_and_keeps_its_touch_targets():
     assert "z-index: 2" in css_rule(".search-hit-select input")
     assert "z-index: 0" in re.search(r"\.search-download-hit::before \{[^}]*\}", CSS).group(0)
     assert "z-index: 0" in css_rule(".search-hit-select::before")
-    assert "min-height: 44px" in re.search(
-        r"\.search-hit-row \.search-download \{[^}]*\}", touch_css()
-    ).group(0), "a real 44 px button on a phone"
+    assert ".search-hit-row .search-download" not in touch_css(), (
+        "the phone size comes from the primary button, not from the row"
+    )
     assert "flex-direction: column" in re.search(r"\.search-hit-main \{[^}]*\}", touch_css()).group(
         0
     ), "the meta goes under the title on a phone"
@@ -2759,3 +2763,19 @@ def test_the_target_and_the_fields_are_not_built_with_the_row():
         SEARCH_JS.index("function buildEditor") : SEARCH_JS.index("function downloadHit")
     ]
     assert 'el("select", "search-target")' in editor
+
+
+# --- the mode switch is as high as a normal button (#129) ---------------------------------------
+
+
+def test_the_mode_switch_is_as_high_as_a_button_on_a_phone_and_on_a_computer():
+    # The 1 px frame counts: the labels are 2 px lower than the 44 px / 32 px buttons.
+    label = css_rule(".segmented label")
+    assert "min-height: 42px" in label
+    computer = re.search(r"@media \(min-width: 521px\) \{\n(.*?)\n\}\n", CSS, re.S).group(1)
+    assert re.search(r"\.segmented label \{ min-height: 30px; \}", computer)
+    assert re.search(r"button \{ font-size: 14px; min-height: 32px; \}", computer)
+    # The chosen segment is the "selected" look of the navigation, not yellow.
+    chosen = css_rule(".segmented input:checked + label")
+    assert "var(--button)" in chosen
+    assert "var(--gold" not in chosen

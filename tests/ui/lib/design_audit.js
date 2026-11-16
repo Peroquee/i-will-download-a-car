@@ -16,6 +16,7 @@
 (function (allowed) {
   "use strict";
   var found = [];
+  var seen = [];
 
   function visible(node) {
     if (!node.getClientRects().length) return false;
@@ -53,10 +54,12 @@
     ].join(" ");
   }
 
-  function isVariant(node, text) {
-    return allowed.variants.some(function (variant) {
+  /* The name of the variant this button is, or "" when it is none. */
+  function variantOf(node, text) {
+    var hit = allowed.variants.filter(function (variant) {
       return variant.look === text && (!variant.only || node.matches(variant.only));
-    });
+    })[0];
+    return hit ? hit.name : "";
   }
 
   var all = document.querySelectorAll("body *");
@@ -68,8 +71,15 @@
 
     if (tag === "button") {
       var text = look(node);
-      if (!isVariant(node, text)) {
+      var name = variantOf(node, text);
+      if (!name) {
         found.push("variant: " + describe(node) + " looks like [" + text + "], which is no variant of docs/design.md for it");
+      } else {
+        seen.push({
+          variant: name,
+          height: Math.round(node.getBoundingClientRect().height),
+          what: describe(node),
+        });
       }
     }
 
@@ -88,6 +98,40 @@
     }
   }
 
+  /* Things that are no button but must be drawn as high as one: they join the `sameheight` memory as that
+     button variant. */
+  (allowed.heightLike || []).forEach(function (rule) {
+    Array.prototype.forEach.call(document.querySelectorAll(rule.selector), function (item) {
+      if (!visible(item)) return;
+      seen.push({
+        variant: rule.like,
+        height: Math.round(item.getBoundingClientRect().height),
+        what: describe(item),
+      });
+    });
+  });
+
+  Array.prototype.forEach.call(
+    document.querySelectorAll("input[type=checkbox]:checked"),
+    function (box) {
+      if (!visible(box)) return;
+      var mark = getComputedStyle(box).accentColor;
+      if (mark !== allowed.selection.checked) {
+        found.push("selected: " + describe(box) + " is ticked with the mark " + mark + ", not " + allowed.selection.checked);
+      }
+    }
+  );
+  allowed.selection.chosen.forEach(function (rule) {
+    Array.prototype.forEach.call(document.querySelectorAll(rule.selector), function (item) {
+      if (!visible(item)) return;
+      var style = getComputedStyle(item);
+      if (style.backgroundColor !== rule.background || px(style.fontWeight) < 600) {
+        found.push("selected: " + describe(item) + " (the chosen one) has the background " + style.backgroundColor +
+          " and weight " + style.fontWeight + ", not " + rule.background + " and a semibold text");
+      }
+    });
+  });
+
   allowed.oneLine.forEach(function (selector) {
     Array.prototype.forEach.call(document.querySelectorAll(selector), function (row) {
       if (!visible(row)) return;
@@ -99,5 +143,5 @@
       }
     });
   });
-  return found;
+  return { found: found, seen: seen };
 })

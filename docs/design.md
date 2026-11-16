@@ -40,20 +40,39 @@ A button gets exactly one of these class sets. The guard computes the look of ev
 |---|---|---|
 | `primary` | the one main action of a form ("Download", "Save") | filled light, 14 px bold / 16 px bold, 32 / 44 px high |
 | `ghost` | a form's other actions ("Reset", "Cancel" in a window, "Log out") | outlined, 14 px / 16 px, 32 / 44 px high |
-| `ghost small` | **every action inside a row or a list**: Cancel, Yes, No, Dismiss, Try again, Check now, Settings, Stop, Mark as read | outlined, 12 px, 32 px high, on both |
+| `primary` in a search row | "Download" of a hit | exactly `primary`: 32 / 44 px. No own size. |
+| `ghost small` | **every action inside a row or a list**: Cancel, Yes, No, Dismiss, Try again, Check now, Settings, Stop, Mark as read | outlined, 12 px, **32 px high with a mouse, 44 px on a touch screen**, on every page |
 | `ghost small danger` | the destructive action in a row (Remove, Delete, "Yes, cancel") | crimson fill, same size as `ghost small` |
-| `ghost small queue-handle`, `ghost small priority-toggle` | the drag handle and the Prio switch of a waiting download | `ghost small`, but 44 x 44 px minimum: they are touched and dragged (#85). Nothing else uses 44 px in a row. |
-| `ghost small alert-dismiss` | the "x" on an alert chip | `ghost small`, at least 44 px wide |
+| `ghost small queue-handle`, `ghost small priority-toggle`, `ghost small alert-dismiss` | the drag handle and the Prio switch of a waiting download, the "x" on an alert chip | exactly `ghost small`; on a touch screen they are also 44 px wide (they are dragged and tapped, #85). With a mouse they are as high as every other small button. |
 | `nav-toggle`, `nav-howto`, `nav-menu` | the navigation's own buttons (sub-menu toggle, how-to entry, the phone's menu button) | as in `app.css`; only the navigation uses them |
 
 Rules for buttons:
 
 - Cancel, Yes and No in a question are `ghost small` (Yes: `ghost small danger`), the same as every
   other row action. They have no size of their own.
-- A button is never taller or wider than its class says because of a feature rule. In a line the
-  tallest button (the 44 px handle) sets the line's height; the others stretch to it, that is the
-  line's height, not a size of theirs.
+- A button is never taller or wider than its class says because of a feature rule. Buttons in a line
+  are **not stretched** to a taller neighbour (`.row-actions` centres them), so the same class is
+  equally high on every page. The 44 px touch size comes only from `@media (pointer: coarse)` in
+  `app.css` and applies to **all** `small` buttons at once, never to some rows only (#129).
+- A label never wraps inside a button (a taller button than the others): where a phone is too
+  narrow, the buttons go one under the other (`.actions`) instead.
 - Text on buttons is a verb ("Cancel", "Try again"), short, sentence case.
+
+## Selected: one look ("Auswahl")
+
+Whatever is chosen looks the same everywhere, and it is never yellow (the owner moved the marks from
+yellow to light, #129): it is **lighter than its surroundings, with light text, semibold**, exactly
+like the active entry of the navigation.
+
+| Where | How |
+|---|---|
+| active entry of the navigation (`.nav-item`, `.nav-sub-item`, `aria-current`) | `var(--button)` background, `var(--ink)` text, weight 600 |
+| the chosen mode of a switch (`.segmented`) | the same |
+| a switched-on button (the Prio switch, `aria-pressed="true"`) | `var(--selected)` background and a light border, `var(--ink)` text, weight 600 |
+| a ticked box (`.checkbox`, `.settings-source`, the search hits) | `accent-color: var(--ink)`: a light box with a dark tick |
+
+Yellow (`--gold`) stays for links, the badge "High priority" and progress bars; it never marks a
+choice. The guard checks every visible ticked box and every chosen mode (`selected`).
 
 ## Inputs
 
@@ -62,6 +81,13 @@ phone does not zoom into 16 px), a 1 px `var(--line)` border, radius 10 px, labe
 `var(--muted)` (`label.field`). An invalid field gets `aria-invalid="true"` (red border), its message
 sits below it in `.error`. Checkboxes use `.checkbox`; a choice of two to four short options uses
 `.segmented`.
+
+### The mode switch (`.segmented`)
+
+The switch of the input page (YouTube / Magnet / Podcast) is **exactly as high as a normal button**:
+32 px on a computer, 44 px on a phone, frame included (the labels inside are 30 / 42 px). Its chosen
+segment is the "Auswahl" look above. The guard counts the switch as a `ghost` button in the
+`sameheight` check (`heightLike` in `design_rules.json`).
 
 ## Lines, not frames
 
@@ -84,8 +110,9 @@ badge, windows (`dialog`) and the code chip inside the how-to window. The list i
   below. Between form fields: 12 to 14 px.
 - Type sizes: page title 34 px, section title 17 px, row name 15 px, text and computer buttons 14 px,
   notes and questions 13 px, meta lines and small buttons 12 px, inputs and phone buttons 16 px.
-- Touch: on a phone every control that is not in a row is at least 44 px high. In a row the small
-  buttons are 32 px; the handle and Prio stay 44 px.
+- Touch (`pointer: coarse`, so a phone or a tablet, not a narrow desktop window): every button is at
+  least 44 px high, the small ones too, in rows and outside rows. With a mouse: 32 px for `small`
+  and the form buttons, 44 px for inputs.
 
 ## What the guard checks (`tests/ui/robot/15_design.robot`)
 
@@ -100,6 +127,10 @@ the how-to window):
 - **oneline**: the buttons of a download row (`#dash-active-list`, `#dash-recent-list`) are not in
   one line. (The rows of the subscriptions and the users may wrap on a narrow phone; they have
   four buttons.)
+- **sameheight**: the same variant is equally high (drawn, ±1 px) on every screen of the run. The
+  first screen that shows a variant sets its height; a later screen that shows another height fails
+  with both screens named. This is what catches a button that is stretched in one list and not in
+  another, or a label that wraps.
 
 Every screen is saved as a picture, `reports/robot/screenshots/<desktop|phone>-<screen>.png`. The
 `test:ui` job keeps them as a CI artifact (`reports/`, two weeks): **look at them** when you change

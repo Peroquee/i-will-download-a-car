@@ -170,6 +170,7 @@ class YtpBrowser:
         self._sl: Any = None
         self._rules: list[dict[str, Any]] = []
         self._stage_id: str | None = None
+        self._heights: dict[tuple[str, str], tuple[int, str, str]] = {}
 
     @property
     def sl(self) -> Any:
@@ -427,15 +428,24 @@ class YtpBrowser:
 
     # ------------------------------------------------------------------ the design rules (#129)
 
+    @keyword("Forget Design Heights")
+    def forget_design_heights(self) -> None:
+        """Start the `sameheight` memory of `Design Violations` afresh."""
+        self._heights = {}
+
     @keyword("Design Violations")
-    def design_violations(self, kind: str, rules_file: str = "") -> list[str]:
+    def design_violations(self, kind: str, screen: str, rules_file: str = "") -> list[str]:
         """What the page on the screen breaks of docs/design.md (see design_audit.js): frames,
-        button looks that are no variant, a download row whose actions wrap. `kind` is `desktop` or
-        `phone` (the variants differ in size). Empty means the screen follows the rules."""
+        button looks that are no variant, a download row whose actions wrap, and a variant that is
+        not as high as the same variant on a screen seen before. `kind` is `desktop` or `phone`
+        (the variants differ in size); `screen` names the page for the messages. Empty means the
+        screen follows the rules."""
         rules = json.loads(Path(rules_file or DESIGN_RULES).read_text(encoding="utf-8"))
         allowed = {
             "framed": rules["framed"],
             "oneLine": rules["oneLine"],
+            "selection": rules["selection"],
+            "heightLike": rules.get("heightLike", []),
             "variants": rules["variants"][kind],
         }
         script = (
@@ -443,7 +453,21 @@ class YtpBrowser:
             + DESIGN_AUDIT.read_text(encoding="utf-8")
             + "; return audit(arguments[0]);"
         )
-        return list(self.sl.driver.execute_script(script, allowed))
+        result = self.sl.driver.execute_script(script, allowed)
+        found = list(result["found"])
+        for button in result["seen"]:
+            # The first screen that shows a variant sets its drawn height; later ones must match.
+            key = (kind, button["variant"])
+            height, first_screen, first_what = self._heights.setdefault(
+                key, (button["height"], screen, button["what"])
+            )
+            if abs(height - button["height"]) > 1:
+                found.append(
+                    f"sameheight: {button['what']} is a '{button['variant']}' and"
+                    f" {button['height']} px high on {screen}, but {first_what} is {height} px high"
+                    f" on {first_screen}"
+                )
+        return found
 
     # ------------------------------------------------------------------ another device
 
