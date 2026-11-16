@@ -24,12 +24,17 @@ from __future__ import annotations
 import json
 import urllib.error
 import urllib.request
+from pathlib import Path
 from typing import Any
 
 from robot.api.deco import keyword, library
 from robot.libraries.BuiltIn import BuiltIn
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.chrome.service import Service
+
+LIB = Path(__file__).resolve().parent
+DESIGN_AUDIT = LIB / "design_audit.js"
+DESIGN_RULES = LIB / "design_rules.json"
 
 STAGE_SCRIPT = """
 (function () {
@@ -419,6 +424,26 @@ class YtpBrowser:
         source = STAGE_SCRIPT.replace("%RULES%", json.dumps(self._rules))
         added = devtools(driver, "Page.addScriptToEvaluateOnNewDocument", {"source": source})
         self._stage_id = added["identifier"]
+
+    # ------------------------------------------------------------------ the design rules (#129)
+
+    @keyword("Design Violations")
+    def design_violations(self, kind: str, rules_file: str = "") -> list[str]:
+        """What the page on the screen breaks of docs/design.md (see design_audit.js): frames,
+        button looks that are no variant, a download row whose actions wrap. `kind` is `desktop` or
+        `phone` (the variants differ in size). Empty means the screen follows the rules."""
+        rules = json.loads(Path(rules_file or DESIGN_RULES).read_text(encoding="utf-8"))
+        allowed = {
+            "framed": rules["framed"],
+            "oneLine": rules["oneLine"],
+            "variants": rules["variants"][kind],
+        }
+        script = (
+            "var audit = "
+            + DESIGN_AUDIT.read_text(encoding="utf-8")
+            + "; return audit(arguments[0]);"
+        )
+        return list(self.sl.driver.execute_script(script, allowed))
 
     # ------------------------------------------------------------------ another device
 

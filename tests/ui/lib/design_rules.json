@@ -1,0 +1,119 @@
+{
+ "framed": [
+  "button",
+  "input",
+  "select",
+  "textarea",
+  ".segmented",
+  ".logo",
+  ".account-chip",
+  ".vpn-indicator",
+  ".vpn-dot",
+  ".status-dot",
+  ".dot",
+  ".nav-item",
+  ".nav-sub-item",
+  ".storage-bar",
+  ".storage-swatch",
+  ".priority-badge",
+  "dialog",
+  "code.howto-code"
+ ],
+ "oneLine": [
+  "#dash-active-list > li",
+  "#dash-recent-list > li"
+ ],
+ "variants": {
+  "desktop": [
+   {
+    "name": "primary",
+    "look": "minh32 minw0 pad6/12 font14/600 radius10 bg rgb(236, 231, 220) ink rgb(26, 19, 5) border0"
+   },
+   {
+    "name": "ghost",
+    "look": "minh32 minw0 pad6/12 font14/400 radius10 bg rgb(36, 52, 68) ink rgb(233, 228, 216) border1"
+   },
+   {
+    "name": "ghost small",
+    "look": "minh32 minw0 pad4/10 font12/400 radius10 bg rgb(36, 52, 68) ink rgb(233, 228, 216) border1"
+   },
+   {
+    "name": "ghost small danger",
+    "look": "minh32 minw0 pad4/10 font12/400 radius10 bg rgb(186, 20, 54) ink rgb(242, 230, 201) border1"
+   },
+   {
+    "name": "ghost small touch",
+    "look": "minh44 minw44 pad4/10 font12/400 radius10 bg rgb(36, 52, 68) ink rgb(233, 228, 216) border1",
+    "only": "button.queue-handle, button.priority-toggle"
+   },
+   {
+    "name": "ghost small touch, switched on",
+    "look": "minh44 minw44 pad4/10 font12/400 radius10 bg rgba(201, 162, 39, 0.16) ink rgb(201, 162, 39) border1",
+    "only": "button.priority-toggle[aria-pressed='true']"
+   },
+   {
+    "name": "ghost small icon",
+    "look": "minh32 minw44 pad4/10 font12/400 radius10 bg rgb(36, 52, 68) ink rgb(233, 228, 216) border1",
+    "only": "button.alert-dismiss"
+   },
+   {
+    "name": "nav toggle",
+    "look": "minh32 minw0 pad0/0 font14/400 radius10 bg rgba(0, 0, 0, 0) ink rgb(154, 166, 180) border0",
+    "only": "button.nav-toggle"
+   },
+   {
+    "name": "nav entry (how-to)",
+    "look": "minh44 minw0 pad0/12 font15/400 radius10 bg rgba(0, 0, 0, 0) ink rgb(201, 162, 39) border0",
+    "only": "button.nav-howto"
+   }
+  ],
+  "phone": [
+   {
+    "name": "primary",
+    "look": "minh44 minw0 pad10/20 font16/600 radius10 bg rgb(236, 231, 220) ink rgb(26, 19, 5) border0"
+   },
+   {
+    "name": "ghost",
+    "look": "minh44 minw0 pad10/14 font16/400 radius10 bg rgb(36, 52, 68) ink rgb(233, 228, 216) border1"
+   },
+   {
+    "name": "nav menu button",
+    "look": "minh44 minw0 pad0/0 font16/400 radius10 bg rgb(36, 52, 68) ink rgb(233, 228, 216) border1",
+    "only": "button.nav-menu"
+   },
+   {
+    "name": "ghost small",
+    "look": "minh32 minw0 pad4/10 font12/400 radius10 bg rgb(36, 52, 68) ink rgb(233, 228, 216) border1"
+   },
+   {
+    "name": "ghost small danger",
+    "look": "minh32 minw0 pad4/10 font12/400 radius10 bg rgb(186, 20, 54) ink rgb(242, 230, 201) border1"
+   },
+   {
+    "name": "ghost small touch",
+    "look": "minh44 minw44 pad4/10 font12/400 radius10 bg rgb(36, 52, 68) ink rgb(233, 228, 216) border1",
+    "only": "button.queue-handle, button.priority-toggle"
+   },
+   {
+    "name": "ghost small touch, switched on",
+    "look": "minh44 minw44 pad4/10 font12/400 radius10 bg rgba(201, 162, 39, 0.16) ink rgb(201, 162, 39) border1",
+    "only": "button.priority-toggle[aria-pressed='true']"
+   },
+   {
+    "name": "ghost small icon",
+    "look": "minh32 minw44 pad4/10 font12/400 radius10 bg rgb(36, 52, 68) ink rgb(233, 228, 216) border1",
+    "only": "button.alert-dismiss"
+   },
+   {
+    "name": "nav toggle",
+    "look": "minh32 minw0 pad0/0 font14/400 radius10 bg rgba(0, 0, 0, 0) ink rgb(154, 166, 180) border0",
+    "only": "button.nav-toggle"
+   },
+   {
+    "name": "nav entry (how-to)",
+    "look": "minh44 minw0 pad0/12 font15/400 radius10 bg rgba(0, 0, 0, 0) ink rgb(201, 162, 39) border0",
+    "only": "button.nav-howto"
+   }
+  ]
+ }
+}

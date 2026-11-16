@@ -123,6 +123,15 @@ password, an invalid form, a failing download, the reload page). The reload page
 400, which is its status on purpose (`12_page_resilience` names it); its style and icon are static files, so
 the CSP has nothing to refuse and the browser does not ask for `/favicon.ico` (#115).
 
+**The design guard (#129).** `tests/ui/robot/15_design.robot` opens every page, tab and open question or
+window, on a computer and on a phone, and checks it against `docs/design.md` (`tests/ui/lib/design_audit.js`
+with `tests/ui/lib/design_rules.json`): no framed areas, no button whose look is none of the variants, no
+download row whose actions wrap. It also saves a picture of every screen in
+`reports/robot/screenshots/`; the `test:ui` job keeps `reports/` as an artifact, so a reviewer looks at the UI
+and not only at the results. The suite was proved red on the state before #129 (the cancel question of #128:
+a 44 px Cancel/Yes/No of its own, a rounded frame, buttons stacked under Prio). Never weaken it, or the rules
+file, to get green; see "Changing the rules" in `docs/design.md`.
+
 **Phones.** A phone is a second browser (`Open A Phone`: touch, a narrow screen, a phone's user agent) with its
 own session, opened for the case and closed afterwards. A phone browser widens its window to fit a page that
 is too wide, so `window.innerWidth` alone never objects: the sideways-scroll check (`Page Should Not Scroll

@@ -634,7 +634,9 @@
       if (job.dismissed) li.classList.add("job-dismissed");
       if (job.status === "failed") li.appendChild(el("p", "job-error", job.error || t("jobs.no_reason")));
       else if (job.note) li.appendChild(el("p", "job-note-warn", job.note));
-      if (job.status === "failed") li.appendChild(dismissButton(job));
+      /* Dismiss and Try again sit side by side in one line (#129). */
+      var actions = el("div", "row-actions");
+      if (job.status === "failed") actions.appendChild(dismissButton(job));
       if (job.can_retry) {
         var button = el("button", "ghost small", t(busy["retry:" + job.id] ? "jobs.retrying" : "jobs.retry"));
         button.type = "button";
@@ -647,8 +649,9 @@
             refreshDashboard();
           });
         });
-        li.appendChild(button);
+        actions.appendChild(button);
       }
+      if (actions.children.length) li.appendChild(actions);
       return li;
     }
 

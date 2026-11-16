@@ -89,7 +89,8 @@ setTimeout(() => {
   }
   if (scenario.click === "retry") {
     const first = byId["dash-recent-list"].children[0];
-    first.children[first.children.length - 1].click();
+    const buttons = descendants(first).filter((c) => c.tagName === "button");
+    buttons[buttons.length - 1].click();
   }
   if (scenario.click === "ack-all") byId["alert-strip-ack"].click();
   /* Press an arrow key on the queue handle of the row that contains `scenario.key.row`. */
