@@ -55,7 +55,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from ... import __version__
-from ...metadata import MIN_YEAR, sanitize_name
+from ...metadata import sanitize_name
 from ..base import (
     DownloadPlan,
     InvalidItemId,
@@ -66,6 +66,7 @@ from ..base import (
     validate_item_id,
     validate_query,
 )
+from . import _fields
 from ._http import post_json
 
 if TYPE_CHECKING:
@@ -278,7 +279,7 @@ def _year(timestamp: int | None) -> int | None:
     except (OverflowError, OSError, ValueError):
         return None
     # The metadata form rejects a year outside MIN_YEAR..next year; do not prefill one.
-    return year if MIN_YEAR <= year <= datetime.now(UTC).year + 1 else None
+    return _fields.year(year)
 
 
 def _seconds(timestamp: int | None) -> int | None:

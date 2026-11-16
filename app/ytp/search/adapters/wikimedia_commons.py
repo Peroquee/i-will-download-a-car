@@ -54,6 +54,7 @@ from ..base import (
     validate_item_id,
     validate_query,
 )
+from . import _fields
 from ._http import get_json
 
 logger = logging.getLogger(__name__)
@@ -76,7 +77,6 @@ MAX_MIME = 100
 MAX_PAGE_ID = 10**15
 SEARCH_LIMIT = 50  # `gsrlimit`: one page, the most an ordinary client may ask (#102)
 MAX_DURATION = 10**7
-MAX_VALUE = 10**15
 RECENT_ENTRIES = 1000
 RECENT_SECONDS = 600.0
 
@@ -234,47 +234,6 @@ def title_lookup_url(title: str) -> str:
     return _lookup_params(titles=title)
 
 
-def _raw_text(value: object, limit: int) -> str:
-    """A usable, trimmed text or "" — never raises, however odd the value."""
-    if isinstance(value, bool):
-        return ""
-    if isinstance(value, (int, float)):
-        value = str(value)
-    if not isinstance(value, str):
-        return ""
-    text = value.strip()
-    if not text or len(text) > limit:
-        return ""
-    if any(ord(char) < 32 or 0x7F <= ord(char) <= 0x9F for char in text):
-        return ""
-    if any(0xD800 <= ord(char) <= 0xDFFF for char in text):
-        return ""
-    return text
-
-
-def _text(value: object, limit: int) -> str:
-    """A usable single-line text: whitespace collapsed, or "" — never raises."""
-    text = _raw_text(value, limit)
-    return " ".join(text.split()) if text else ""
-
-
-def _positive_int(value: object) -> int | None:
-    """A size or id from the API, or None; never raises on absurd values."""
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        number = value
-    elif isinstance(value, float):
-        if not math.isfinite(value):
-            return None
-        number = int(value)
-    elif isinstance(value, str) and value.strip().isdigit() and len(value.strip()) <= 20:
-        number = int(value.strip())
-    else:
-        return None
-    return number if 0 < number <= MAX_VALUE else None
-
-
 def _duration(value: object) -> int | None:
     """A whole number of seconds from the API's duration, or None."""
     if isinstance(value, bool):
@@ -298,7 +257,7 @@ def _duration(value: object) -> int | None:
 
 
 def _page_id(value: object) -> int | None:
-    number = _positive_int(value)
+    number = _fields.positive_int(value)
     return number if number is not None and number <= MAX_PAGE_ID else None
 
 
@@ -410,7 +369,7 @@ def _hit(page: object, key: object = None) -> _Hit | None:
     """One answer page as a hit, or None if it cannot be shown (hostile pages leave nothing)."""
     if not isinstance(page, Mapping):
         return None
-    title = _text(page.get("title"), MAX_TITLE)
+    title = _fields.text(page.get("title"), MAX_TITLE)
     if not title:
         return None
     imageinfo = _imageinfo(page)
@@ -419,7 +378,7 @@ def _hit(page: object, key: object = None) -> _Hit | None:
     url = _download_url_or_none(imageinfo.get("url"))
     if not url:
         return None
-    mime = _text(imageinfo.get("mime"), MAX_MIME)
+    mime = _fields.text(imageinfo.get("mime"), MAX_MIME)
     kind = _media_kind(mime, url)
     if not kind:
         return None
@@ -435,7 +394,7 @@ def _hit(page: object, key: object = None) -> _Hit | None:
             item_id=item_id,
             title=title,
             page_url=_page_url(title),
-            size_bytes=_positive_int(imageinfo.get("size")),
+            size_bytes=_fields.positive_int(imageinfo.get("size")),
             duration_s=_duration(imageinfo.get("duration")),
             kind="direct",
             suggested_target="movies" if kind == "video" else "music",
@@ -493,7 +452,7 @@ def parse_search(payload: object, limit: int) -> list[SearchResult]:
 
 
 def _plan_title(value: object, fallback: str) -> str:
-    title = _text(value, MAX_TITLE)
+    title = _fields.text(value, MAX_TITLE)
     return sanitize_name(title, fallback) if title else fallback
 
 
@@ -530,7 +489,7 @@ def _plan(payload: object, item_id: str, title: str | None = None) -> DownloadPl
         if imageinfo is None:
             continue
         url = _checked_download_url(imageinfo.get("url"))
-        mime = _text(imageinfo.get("mime"), MAX_MIME)
+        mime = _fields.text(imageinfo.get("mime"), MAX_MIME)
         if not _media_kind(mime, url):
             raise SourceError("the Wikimedia Commons file is not a video or audio file")
         title = _plan_title(page.get("title"), item_id)
@@ -538,7 +497,7 @@ def _plan(payload: object, item_id: str, title: str | None = None) -> DownloadPl
             kind="direct",
             url=url,
             title=title,
-            size_bytes=_positive_int(imageinfo.get("size")),
+            size_bytes=_fields.positive_int(imageinfo.get("size")),
             extension_hint=_extension(mime, url),
         )
     raise SourceError("the Wikimedia Commons answer holds no downloadable video or audio file")
