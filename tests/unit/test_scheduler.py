@@ -19,6 +19,7 @@ from ytp.scheduler import (
     HEARTBEAT_SECONDS,
     KEY_LAST_HEARTBEAT,
     KEY_STARTED_AT,
+    SCHEDULER_THREADS,
     STALE_AFTER_HEARTBEATS,
     AppScheduler,
     get_state,
@@ -343,6 +344,30 @@ def test_the_scheduler_runs_with_the_app_and_stops_with_it(tmp_path):
         assert client.get("/health").json()["checks"]["scheduler"] == "ok"
         assert get_state(client.app.state.db, KEY_LAST_HEARTBEAT) is not None
     assert not scheduler.running
+
+
+def test_the_scheduler_has_its_own_thread_pool_so_it_cannot_starve_the_api(database):
+    """#116: a subscription poll may hold a thread for minutes. The scheduler's jobs must run
+    there, not in the event loop's default executor that the API's `asyncio.to_thread` uses."""
+    scheduler = AppScheduler(database)
+    assert scheduler._executor._pool._max_workers == SCHEDULER_THREADS
+    names: list[str] = []
+    ran = threading.Event()
+
+    def job() -> None:
+        names.append(threading.current_thread().name)
+        ran.set()
+
+    async def main() -> None:
+        scheduler.start()
+        scheduler.add_interval_job(job, job_id="probe", seconds=60, run_immediately=True)
+        while not ran.is_set():
+            await asyncio.sleep(0.01)
+        scheduler.shutdown()
+
+    asyncio.run(main())
+    assert names, "the job never ran"
+    assert names[0].startswith("scheduler"), names
 
 
 def test_without_a_database_there_is_no_scheduler_and_health_says_so(tmp_path):

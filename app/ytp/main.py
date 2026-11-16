@@ -8,6 +8,7 @@ is global.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import threading
 import time
@@ -414,13 +415,15 @@ def create_app(
         if db is None:
             db_state = f"unavailable: {app.state.db_error or 'not opened'}"
         else:
-            problem = db.check()
+            # The health check must answer even while a write transaction holds the database
+            # lock; both checks are short but they are database calls (#116).
+            problem = await asyncio.to_thread(db.check)
             db_state = "ok" if problem is None else f"unavailable: {problem}"
         scheduler: AppScheduler | None = app.state.scheduler
         if scheduler is None:
             scheduler_state = "disabled: no database"
         else:
-            scheduler_problem = scheduler.check()
+            scheduler_problem = await asyncio.to_thread(scheduler.check)
             scheduler_state = "ok" if scheduler_problem is None else f"stalled: {scheduler_problem}"
         workers_state = _workers_state(app.state)
         # "disabled" is already reported through the database; only a scheduler or a worker

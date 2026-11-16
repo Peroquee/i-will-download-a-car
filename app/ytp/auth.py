@@ -29,6 +29,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import json
 import logging
@@ -342,7 +343,9 @@ class AuthMiddleware:
             db = self._database()
             if db is not None:
                 try:
-                    account = accounts.session_account(db, token)
+                    # A SELECT (and every five minutes an UPDATE) must not block the event loop
+                    # while a slow write holds the database lock (#116).
+                    account = await asyncio.to_thread(accounts.session_account, db, token)
                 except Exception:
                     logger.exception("could not look up the session")
                     account = None

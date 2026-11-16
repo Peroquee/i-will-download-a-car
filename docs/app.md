@@ -294,7 +294,11 @@ debounced refresh of that library (`request_refresh(<folder>)`, #11).
 The app keeps its jobs and YouTube subscriptions in one SQLite file, `/config/app.db`
 (`./config/app/app.db` on the host), opened at startup with:
 
-- **WAL mode**, so the polling scheduler and a request do not block each other. (WAL needs a
+- **WAL mode**, so reads and a write can run at the same time: `Database` keeps one writer
+  connection (write transactions serialised by a lock) and a second, `query_only` connection for
+  `query()`, so a dashboard poll does not wait while a write transaction is open (#116). A query
+  made by the thread that is inside a transaction uses the writer, so it still sees that
+  transaction's uncommitted rows. (WAL needs a
   local disk; `/config` is on the VM's own disk, not on the media share.) The files
   `app.db-wal` and `app.db-shm` next to it belong to the database: copy all three, or none,
   and never delete them while the app runs.
@@ -317,8 +321,9 @@ Tables (`0001_initial.sql`): `jobs` (type `magnet`|`youtube`, `external_id` = in
 id, unique per type; `metadata` is a JSON object; `status` queued, downloading, organizing, done
 or failed; `error`; `created_at`, `updated_at` as UTC text, the latter kept current by a
 trigger) and `subscriptions` (`channel_id` unique, `channel_name`, `last_checked`,
-`last_error`, `enabled`). Python: `ytp.db.Database` (one connection with a lock;
-`transaction()` for writes, `query()` for reads), no ORM.
+`last_error`, `enabled`). Python: `ytp.db.Database` (one writer connection with a lock plus a
+second `query_only` reader for `query()`; `transaction()` for writes, `query()` for reads), no
+ORM.
 
 ### The folder must belong to the app user
 

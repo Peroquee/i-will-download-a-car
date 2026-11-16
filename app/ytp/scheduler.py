@@ -38,6 +38,7 @@ from apscheduler.events import (
     JobEvent,
     JobExecutionEvent,
 )
+from apscheduler.executors.pool import ThreadPoolExecutor
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from .db import Database, get_state, set_state
@@ -48,6 +49,9 @@ logger = logging.getLogger(__name__)
 HEARTBEAT_SECONDS = 30
 HEARTBEAT_JOB_ID = "heartbeat"
 STALE_AFTER_HEARTBEATS = 3  # health turns red after this many missed heartbeats
+# A poll can hold its thread for minutes (sleeping between channels); the API's own
+# `asyncio.to_thread` calls must not queue behind it (#116).
+SCHEDULER_THREADS = 4
 KEY_LAST_HEARTBEAT = "scheduler.last_heartbeat"
 KEY_STARTED_AT = "scheduler.started_at"
 
@@ -63,7 +67,12 @@ class AppScheduler:
         self.db = db
         self.heartbeat_seconds = heartbeat_seconds
         self._clock = clock
-        self._scheduler = AsyncIOScheduler(timezone=UTC)
+        # Its own threads: a slow subscription poll or reconciler must not starve the API's
+        # default executor (and the other way round) (#116).
+        self._executor = ThreadPoolExecutor(
+            max_workers=SCHEDULER_THREADS, pool_kwargs={"thread_name_prefix": "scheduler"}
+        )
+        self._scheduler = AsyncIOScheduler(timezone=UTC, executors={"default": self._executor})
         self._scheduler.add_listener(
             self._on_event, EVENT_JOB_ERROR | EVENT_JOB_MAX_INSTANCES | EVENT_JOB_MISSED
         )
@@ -106,6 +115,7 @@ class AppScheduler:
         """Stop scheduling. Runs that are in flight are not waited for. Safe to call twice."""
         if self.running:
             self._stop_requested = True
+            # APScheduler shuts its executors down (wait=False) with the scheduler.
             self._scheduler.shutdown(wait=False)
             logger.info("scheduler stopped")
 

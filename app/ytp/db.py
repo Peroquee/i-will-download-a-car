@@ -212,22 +212,46 @@ def migrate(conn: sqlite3.Connection, migrations: Sequence[Migration] | None = N
 
 
 class Database:
-    """The app's one SQLite connection, opened, migrated and safe to share between threads."""
+    """The app's SQLite connections: one writer behind a lock, one reader that WAL lets run
+    alongside it (#116).
 
-    def __init__(self, conn: sqlite3.Connection, path: Path):
+    Writes go through `transaction()` on the writer connection (`BEGIN IMMEDIATE`, one at a
+    time). `query()` uses a second connection with `query_only` set, so a dashboard poll does
+    not wait for a slow write transaction. A query made by the thread that is inside a
+    transaction still uses the writer connection: it must see that transaction's own uncommitted
+    rows, exactly as before.
+    """
+
+    def __init__(
+        self,
+        conn: sqlite3.Connection,
+        path: Path,
+        *,
+        reader: sqlite3.Connection | None = None,
+    ):
         self._conn = conn
         self._lock = threading.RLock()
+        self._reader = reader if reader is not None else conn
+        self._read_lock = threading.RLock() if reader is None else threading.Lock()
+        self._tx_thread: int | None = None
         self.path = path
 
     @classmethod
     def open(cls, path: Path, migrations: Sequence[Migration] | None = None) -> Database:
         conn = connect(path)
+        reader: sqlite3.Connection | None = None
         try:
             migrate(conn, migrations)
+            # A second connection for reads. `query_only` refuses a write through it; WAL lets it
+            # read while the writer holds its transaction open.
+            reader = connect(path)
+            reader.execute("PRAGMA query_only = ON")
         except BaseException:
             conn.close()
+            if reader is not None:
+                reader.close()
             raise
-        return cls(conn, path)
+        return cls(conn, path, reader=reader)
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
@@ -238,6 +262,8 @@ class Database:
         """
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
+            previous_thread = self._tx_thread
+            self._tx_thread = threading.get_ident()
             try:
                 yield self._conn
                 self._conn.execute("COMMIT")
@@ -250,11 +276,21 @@ class Database:
                 if self._conn.in_transaction:
                     self._conn.execute("ROLLBACK")
                 raise
+            finally:
+                self._tx_thread = previous_thread
 
     def query(self, sql: str, params: Sequence[Any] | dict[str, Any] = ()) -> list[sqlite3.Row]:
-        """Run a read-only statement and return all rows."""
-        with self._lock:
-            return self._conn.execute(sql, params).fetchall()
+        """Run a read-only statement and return all rows.
+
+        Uses the reader connection, so a read does not wait for a write transaction. The thread
+        that is inside a transaction uses the writer connection, because it must see its own
+        uncommitted rows.
+        """
+        if self._tx_thread == threading.get_ident():
+            with self._lock:
+                return self._conn.execute(sql, params).fetchall()
+        with self._read_lock:
+            return self._reader.execute(sql, params).fetchall()
 
     def check(self) -> str | None:
         """None if the database is usable, else a short reason (for /health).
@@ -273,6 +309,9 @@ class Database:
     def close(self) -> None:
         with self._lock:
             self._conn.close()
+        if self._reader is not self._conn:
+            with self._read_lock:
+                self._reader.close()
 
 
 def get_state(db: Database, key: str) -> str | None:
