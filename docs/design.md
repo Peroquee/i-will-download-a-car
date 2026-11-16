@@ -82,6 +82,13 @@ phone does not zoom into 16 px), a 1 px `var(--line)` border, radius 10 px, labe
 sits below it in `.error`. Checkboxes use `.checkbox`; a choice of two to four short options uses
 `.segmented`.
 
+### The mode switch (`.segmented`)
+
+The switch of the input page (YouTube / Magnet / Podcast) is **exactly as high as a normal button**:
+32 px on a computer, 44 px on a phone, frame included (the labels inside are 30 / 42 px). Its chosen
+segment is the "Auswahl" look above. The guard counts the switch as a `ghost` button in the
+`sameheight` check (`heightLike` in `design_rules.json`).
+
 ## Lines, not frames
 
 | Element | Separator |

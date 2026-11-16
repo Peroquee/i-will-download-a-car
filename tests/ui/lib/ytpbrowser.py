@@ -445,6 +445,7 @@ class YtpBrowser:
             "framed": rules["framed"],
             "oneLine": rules["oneLine"],
             "selection": rules["selection"],
+            "heightLike": rules.get("heightLike", []),
             "variants": rules["variants"][kind],
         }
         script = (

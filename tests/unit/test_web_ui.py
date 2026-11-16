@@ -2763,3 +2763,19 @@ def test_the_target_and_the_fields_are_not_built_with_the_row():
         SEARCH_JS.index("function buildEditor") : SEARCH_JS.index("function downloadHit")
     ]
     assert 'el("select", "search-target")' in editor
+
+
+# --- the mode switch is as high as a normal button (#129) ---------------------------------------
+
+
+def test_the_mode_switch_is_as_high_as_a_button_on_a_phone_and_on_a_computer():
+    # The 1 px frame counts: the labels are 2 px lower than the 44 px / 32 px buttons.
+    label = css_rule(".segmented label")
+    assert "min-height: 42px" in label
+    computer = re.search(r"@media \(min-width: 521px\) \{\n(.*?)\n\}\n", CSS, re.S).group(1)
+    assert re.search(r"\.segmented label \{ min-height: 30px; \}", computer)
+    assert re.search(r"button \{ font-size: 14px; min-height: 32px; \}", computer)
+    # The chosen segment is the "selected" look of the navigation, not yellow.
+    chosen = css_rule(".segmented input:checked + label")
+    assert "var(--button)" in chosen
+    assert "var(--gold" not in chosen

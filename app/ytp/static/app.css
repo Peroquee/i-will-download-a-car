@@ -144,7 +144,9 @@ form > .panel { border-top: 0; }
 input.narrow { max-width: 7em; }
 .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
 .segmented input { position: absolute; opacity: 0; pointer-events: none; }
-.segmented label { padding: 11px 18px; min-height: 44px; cursor: pointer; color: var(--muted); font-size: 14px; display: flex; align-items: center; }
+/* The mode switch is as high as a normal button (#129): its 1 px frame counts, so the label is 2 px
+   lower than the button (44 px on a phone, 32 px on a computer, see the media query below). */
+.segmented label { padding: 4px 18px; min-height: 42px; cursor: pointer; color: var(--muted); font-size: 14px; display: flex; align-items: center; }
 .segmented input:checked + label { background: var(--button); color: var(--ink); font-weight: 600; }
 .actions { display: flex; gap: 10px; justify-content: flex-end; }
 button { font: inherit; min-height: 44px; }
@@ -186,6 +188,7 @@ button.queue-handle { cursor: grab; touch-action: none; }
   button.primary { padding: 6px 12px; }
   button.ghost { padding: 6px 12px; }
   button.small { padding: 4px 10px; }
+  .segmented label { min-height: 30px; }
 }
 /* A touch screen (a phone, a tablet): every small button is a 44 px target, the handle, Prio and the
    alert's x also 44 px wide, in every row on every page alike (#129). A computer's mouse gets the 32 px

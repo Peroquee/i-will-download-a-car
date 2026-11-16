@@ -98,6 +98,19 @@
     }
   }
 
+  /* Things that are no button but must be drawn as high as one: they join the `sameheight` memory as that
+     button variant. */
+  (allowed.heightLike || []).forEach(function (rule) {
+    Array.prototype.forEach.call(document.querySelectorAll(rule.selector), function (item) {
+      if (!visible(item)) return;
+      seen.push({
+        variant: rule.like,
+        height: Math.round(item.getBoundingClientRect().height),
+        what: describe(item),
+      });
+    });
+  });
+
   Array.prototype.forEach.call(
     document.querySelectorAll("input[type=checkbox]:checked"),
     function (box) {

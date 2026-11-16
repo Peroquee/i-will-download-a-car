@@ -101,6 +101,13 @@
    }
   ]
  },
+ "heightLike": [
+  {
+   "selector": ".segmented",
+   "like": "ghost",
+   "why": "the mode switch of the input page is as high as a normal button (#129)"
+  }
+ ],
  "selection": {
   "checked": "rgb(233, 228, 216)",
   "chosen": [
