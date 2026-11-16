@@ -22,9 +22,19 @@ from collections.abc import Callable, Iterator
 
 logger = logging.getLogger(__name__)
 
+# Why a running job was stopped. A person's cancel leaves the job `cancelled` (the API stored it
+# before calling the worker); a shutdown returns it to `queued` (#117), and the worker must tell
+# the two apart.
+CANCEL = "cancel"
+SHUTDOWN = "shutdown"
+
 
 class JobCancelled(Exception):
-    """The running job was cancelled by a person; not an error."""
+    """The running job was stopped: by a person, or by the app shutting down."""
+
+    def __init__(self, reason: str = CANCEL):
+        self.reason = reason
+        super().__init__(reason)
 
 
 class CancelToken:
@@ -34,14 +44,21 @@ class CancelToken:
         self._event = threading.Event()
         self._lock = threading.Lock()
         self._killers: list[Callable[[], None]] = []
+        self._reason = CANCEL
 
     @property
     def cancelled(self) -> bool:
         return self._event.is_set()
 
-    def cancel(self) -> None:
+    @property
+    def reason(self) -> str:
+        """Why the stop was asked for (`CANCEL` or `SHUTDOWN`); meaningful once cancelled."""
+        return self._reason
+
+    def cancel(self, reason: str = CANCEL) -> None:
         """Ask the job to stop: the next `check()` raises, and registered helpers are killed."""
         with self._lock:
+            self._reason = reason
             self._event.set()
             killers = list(self._killers)
         for kill in killers:
@@ -50,7 +67,7 @@ class CancelToken:
     def check(self) -> None:
         """Raise `JobCancelled` if a stop was asked for. Called from the job's progress hooks."""
         if self._event.is_set():
-            raise JobCancelled
+            raise JobCancelled(self._reason)
 
     @contextlib.contextmanager
     def kills(self, kill: Callable[[], None]) -> Iterator[None]:

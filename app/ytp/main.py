@@ -57,6 +57,10 @@ from .youtube_jobs import YoutubeWorker
 
 logger = logging.getLogger(__name__)
 
+# How long shutdown waits for the download workers before closing the database. Docker sends
+# SIGTERM and compose gives 30 s (#113); 25 s leaves time for the rest of the shutdown.
+WORKER_STOP_SECONDS = 25
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -273,6 +277,31 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
     finally:
         worker_stop.set()
+        # Stop the running downloads through their own CancelToken (reason SHUTDOWN, #128), and
+        # wake idle workers: otherwise each would sit in its idle wait for up to five seconds.
+        # `run_one` returns an interrupted job to `queued`, not `cancelled` (#117).
+        workers = (
+            (app.state.youtube_worker, app.state.youtube_worker_thread),
+            (app.state.podcast_worker, app.state.podcast_worker_thread),
+            (app.state.direct_worker, app.state.direct_worker_thread),
+        )
+        for worker, _thread in workers:
+            if worker is not None:
+                stop = getattr(worker, "stop_all", None)
+                if stop is not None:
+                    stop()
+                else:  # a test double without the cancel machinery: at least wake it
+                    worker.wake()
+        deadline = time.monotonic() + WORKER_STOP_SECONDS
+        for worker, thread in workers:
+            if thread is None:
+                continue
+            thread.join(max(0.0, deadline - time.monotonic()))
+            if thread.is_alive():
+                logger.warning(
+                    "worker thread still running at shutdown",
+                    extra={"worker": worker.label if worker is not None else "?"},
+                )
         if app.state.poller is not None:
             app.state.poller.stop.set()  # a run in progress ends after its current channel
         if app.state.podcast_poller is not None:
