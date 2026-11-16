@@ -625,7 +625,9 @@ def test_migration_0021_allows_direct_jobs_and_keeps_rows_ids_indexes_and_trigge
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute("INSERT INTO jobs (type, external_id) VALUES ('direct', 'm:1')")
 
-    assert dbmod.migrate(conn, migrations)[0] == "0021_direct_jobs.sql"
+    assert dbmod.migrate(conn, [m for m in migrations if m.version <= 21])[0] == (
+        "0021_direct_jobs.sql"
+    )
 
     rows = conn.execute("SELECT id, type, external_id, status, priority, note FROM jobs").fetchall()
     assert [tuple(r) for r in rows] == [(1, "magnet", "aaaa", "done", 1, "n")]

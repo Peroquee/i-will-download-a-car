@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from tests.helpers.app import make_client
-from ytp.db import Database
+from ytp.db import Database, load_migrations
 from ytp.scheduler import (
     HEARTBEAT_JOB_ID,
     HEARTBEAT_SECONDS,
@@ -88,30 +88,7 @@ def test_the_migration_creates_app_state_without_touching_the_first_tables(datab
     assert {"jobs", "subscriptions", "app_state", "schema_migrations"} <= names
     assert [
         r["name"] for r in database.query("SELECT name FROM schema_migrations ORDER BY version")
-    ] == [
-        "0001_initial.sql",
-        "0002_app_state.sql",
-        "0003_job_source.sql",
-        "0004_subscription_backfill.sql",
-        "0005_podcasts.sql",
-        "0006_subscription_target.sql",
-        "0007_magnet_progress.sql",
-        "0008_skipped_videos.sql",
-        "0009_alerts.sql",
-        "0010_accounts.sql",
-        "0011_podcast_backlog.sql",
-        "0012_seen_videos.sql",
-        "0013_job_dismissals.sql",
-        "0014_job_priority.sql",
-        "0015_resolution_rights.sql",
-        "0016_job_note.sql",
-        "0017_poll_settings.sql",
-        "0018_indexes_and_constraints.sql",
-        "0019_smart_checks.sql",
-        "0020_job_queue_position.sql",
-        "0021_direct_jobs.sql",
-        "0022_cancelled_jobs.sql",
-    ]
+    ] == [migration.name for migration in load_migrations()]
 
 
 # --- the placeholder job ----------------------
@@ -342,6 +319,10 @@ def test_the_scheduler_runs_with_the_app_and_stops_with_it(tmp_path):
             ]
         )
         assert client.get("/health").json()["checks"]["scheduler"] == "ok"
+        # The first heartbeat runs in the scheduler's own pool (#116): wait for it, do not race it.
+        deadline = time.monotonic() + 5
+        while scheduler._last_heartbeat is None and time.monotonic() < deadline:
+            time.sleep(0.01)
         assert get_state(client.app.state.db, KEY_LAST_HEARTBEAT) is not None
     assert not scheduler.running
 

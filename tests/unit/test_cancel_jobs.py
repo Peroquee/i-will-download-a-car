@@ -461,7 +461,9 @@ def test_migration_0022_allows_cancelled_and_keeps_everything_else(tmp_path):
         return columns, indexes, triggers, sequence[0]
 
     before = schema()
-    assert dbmod.migrate(conn, migrations) == ["0022_cancelled_jobs.sql"]
+    assert dbmod.migrate(conn, [m for m in migrations if m.version <= 22]) == [
+        "0022_cancelled_jobs.sql"
+    ]
     assert schema() == before
     row = conn.execute("SELECT * FROM jobs").fetchone()
     assert (row["id"], row["status"], row["priority"], row["note"], row["queue_position"]) == (

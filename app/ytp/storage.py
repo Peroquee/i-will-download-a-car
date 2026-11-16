@@ -31,11 +31,11 @@ from typing import Any
 
 from .config import Settings
 from .db import Database, get_state, set_state
+from .state_keys import STORAGE_SIZES as CACHE_KEY
 from .timeutil import now_text
 
 logger = logging.getLogger(__name__)
 
-CACHE_KEY = "storage.sizes"
 DEBOUNCE_SECONDS = 5.0  # a burst of finished downloads is one walk
 
 

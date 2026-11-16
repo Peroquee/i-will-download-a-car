@@ -45,6 +45,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .. import db as dbmod
+from ..state_keys import SEARCH_SOURCE_ENABLED as STATE_KEY
 from . import AdapterContext, RegisteredSource
 from .base import SearchList, SearchResult, SourceAdapter, SourceError, validate_query
 
@@ -58,7 +59,7 @@ MAX_HITS = 500  # per source and search; the page stops "load all" here
 MAX_PAGES = MAX_HITS // PAGE_SIZE
 DEFAULT_LIMIT = PAGE_SIZE
 MAX_TITLE = 300
-STATE_KEY = "search.{name}.enabled"
+
 # One account may have this many `resolve()` calls in flight (a download request). The search
 # itself stays at one. The cap keeps a single account from occupying the shared thread pool.
 MAX_RESOLVING_PER_ACCOUNT = 2

@@ -1064,18 +1064,24 @@ def test_migrations_only_add_in_one_release():
     that type, so it runs on the new schema unchanged. Its DELETE FROM is the 0013 trigger.
     0022 (#128) rebuilds jobs the same way and only widens the status CHECK by 'cancelled'; the
     previous release never writes that status and reads any status text, so it runs on the new
-    schema (a cancelled job is simply not active for it). Its DELETE FROM is the 0013 trigger."""
+    schema (a cancelled job is simply not active for it). Its DELETE FROM is the 0013 trigger.
+    0023 (#123) rebuilds jobs once more to drop the type CHECK (job types are code now) and the
+    redundant jobs_status_priority index; it keeps every column, row, id and sequence, and takes
+    the status CHECK from 0022 (cancelled included), so both releases run on the new schema. Its
+    DELETE FROM is the 0013 trigger."""
     allowed = {
         "0005_podcasts.sql",
         "0018_indexes_and_constraints.sql",
         "0021_direct_jobs.sql",
         "0022_cancelled_jobs.sql",
+        "0023_job_types_in_code.sql",
     }
     allowed_words = {
         "0013_job_dismissals.sql": {"DELETE FROM"},
         "0018_indexes_and_constraints.sql": {"DELETE FROM"},
         "0021_direct_jobs.sql": {"DELETE FROM"},
         "0022_cancelled_jobs.sql": {"DELETE FROM"},
+        "0023_job_types_in_code.sql": {"DELETE FROM"},
     }
     risky = ("DROP TABLE", "DROP COLUMN", "DROP INDEX", "RENAME TO", "RENAME COLUMN", "DELETE FROM")
     offenders = []

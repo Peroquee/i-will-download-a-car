@@ -45,8 +45,9 @@ TRANSACTION_CONTROL = re.compile(
     re.I | re.M,
 )
 
-# The values the CHECK constraints in 0001_initial.sql allow. tests/unit/test_app_db.py proves
-# they match, so code and schema cannot drift apart.
+# The job types are code since #123 (no CHECK in the schema; `jobs.submit_job` refuses anything
+# else), so a new type is one entry here. The statuses still have a CHECK (0023, including the
+# `cancelled` of #128).
 JOB_TYPES = ("magnet", "youtube", "podcast", "direct")
 JOB_STATUSES = ("queued", "downloading", "organizing", "done", "failed", "cancelled")
 

@@ -317,9 +317,11 @@ The app keeps its jobs and YouTube subscriptions in one SQLite file, `/config/ap
   fails for `DROP`/`RENAME`/`DELETE FROM` in a new migration; an exception is added to its allow
   list on purpose.
 
-Tables (`0001_initial.sql`): `jobs` (type `magnet`|`youtube`, `external_id` = infohash or video
-id, unique per type; `metadata` is a JSON object; `status` queued, downloading, organizing, done
-or failed; `error`; `created_at`, `updated_at` as UTC text, the latter kept current by a
+Tables (`0001_initial.sql`): `jobs` (type `magnet`|`youtube`|`podcast`|`direct`, the values in
+`ytp.db.JOB_TYPES`, checked by `jobs.submit_job` — not a CHECK since #123, so a new type is one
+tuple entry, no table rebuild; `external_id` = infohash or video id, unique per type; `metadata`
+is a JSON object; `status` queued, downloading, organizing, done or failed; `error`;
+`created_at`, `updated_at` as UTC text, the latter kept current by a
 trigger) and `subscriptions` (`channel_id` unique, `channel_name`, `last_checked`,
 `last_error`, `enabled`). Python: `ytp.db.Database` (one writer connection with a lock plus a
 second `query_only` reader for `query()`; `transaction()` for writes, `query()` for reads), no
@@ -578,7 +580,10 @@ start a cancelled video or episode again by themselves.
 - Nothing in a request names a path: what is deleted is the job's own work folder, found from the
   job, and what qBittorrent deletes is what it lists for that torrent.
 - Migration `0022_cancelled_jobs.sql` widens the `status` CHECK by `cancelled` (a table rebuild
-  like 0018 and 0021: rows, ids, indexes, triggers and the id counter are kept).
+  like 0018 and 0021: rows, ids, indexes, triggers and the id counter are kept). Migration
+  `0023_job_types_in_code.sql` (#123) rebuilds `jobs` once more to drop the `type` CHECK and the
+  redundant `jobs_status_priority` index; it carries 0022's status CHECK (`cancelled` included),
+  every row and id, and the id counter over unchanged.
 
 **The magnet link is kept for retries.** A retry needs the trackers, which the infohash alone does
 not have, so migration `0003_job_source` adds `jobs.source` and the magnet endpoint stores the

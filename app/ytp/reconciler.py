@@ -60,13 +60,13 @@ from . import jobs
 from .clients.qbittorrent import QbitAuthError, QbitClient, QbitError, QbitUnavailable, Torrent
 from .db import Database, get_state, set_state
 from .jobs import Job
+from .state_keys import RECONCILER_LAST_OK as KEY_LAST_OK
 from .timeutil import now_text, parse_time, parse_time_or_none
 
 logger = logging.getLogger(__name__)
 
 RECONCILE_JOB_ID = "reconcile"
 RECONCILE_SECONDS = 30
-KEY_LAST_OK = "reconciler.last_ok"
 # A job is written BEFORE the torrent is added (#13). If the torrent is still unknown to
 # qBittorrent after this long, the add never happened (the app stopped in between).
 QUEUED_GRACE_SECONDS = 120
