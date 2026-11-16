@@ -438,7 +438,11 @@ class YtpBrowser:
             "oneLine": rules["oneLine"],
             "variants": rules["variants"][kind],
         }
-        script = "var audit = " + DESIGN_AUDIT.read_text(encoding="utf-8") + "; return audit(arguments[0]);"
+        script = (
+            "var audit = "
+            + DESIGN_AUDIT.read_text(encoding="utf-8")
+            + "; return audit(arguments[0]);"
+        )
         return list(self.sl.driver.execute_script(script, allowed))
 
     # ------------------------------------------------------------------ another device
