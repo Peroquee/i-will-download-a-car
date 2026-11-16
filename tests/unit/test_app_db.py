@@ -656,6 +656,40 @@ def test_readers_are_not_blocked_by_an_open_write_transaction(tmp_path):
     reader.close()
 
 
+def test_a_database_query_does_not_wait_for_an_open_write_transaction(tmp_path):
+    """#116: `Database.query` uses the reader connection, not the writer's lock."""
+    database = Database.open(tmp_path / "app.db")
+    inserted, release = threading.Event(), threading.Event()
+
+    def write() -> None:
+        with database.transaction() as conn:
+            insert_job(conn, external_id="open")
+            inserted.set()
+            release.wait(5.0)
+
+    thread = threading.Thread(target=write)
+    thread.start()
+    try:
+        assert inserted.wait(5.0)
+        started = time.monotonic()
+        assert database.query("SELECT COUNT(*) FROM jobs")[0][0] == 0
+        assert time.monotonic() - started < 1.0, "the read waited for the writer's lock"
+    finally:
+        release.set()
+        thread.join()
+    assert database.query("SELECT COUNT(*) FROM jobs")[0][0] == 1
+    database.close()
+
+
+def test_a_query_inside_a_transaction_sees_its_own_uncommitted_rows(tmp_path):
+    """The reader connection must not hide the transaction's own changes from its thread."""
+    database = Database.open(tmp_path / "app.db")
+    with database.transaction() as conn:
+        insert_job(conn, external_id="mine")
+        assert database.query("SELECT COUNT(*) FROM jobs")[0][0] == 1
+    database.close()
+
+
 def test_data_survives_closing_and_reopening(tmp_path):
     first = Database.open(tmp_path / "app.db")
     with first.transaction() as conn:
