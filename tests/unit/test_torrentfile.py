@@ -1,4 +1,4 @@
-"""Unit tests for ytp.torrentfile: bencode decoding and encoding, the v1 infohash and inspect().
+"""Unit tests for ytp.torrentfile: bencode decoding and inspect().
 
 Every bad input must raise ValueError and nothing else; the fuzz tests check that for mutated
 and random bytes.
@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from tests.helpers.torrentfile import encode
 from ytp import torrentfile
 
 FIXTURE = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "torrents" / "hello.torrent"
@@ -36,7 +37,7 @@ def _info(changes: dict[str, Any]) -> dict[str, Any]:
 
 
 def _torrent(info: dict[str, Any], announce: bytes = b"https://tracker.example/announce") -> bytes:
-    return torrentfile.encode({"announce": announce, "info": info})
+    return encode({"announce": announce, "info": info})
 
 
 def _mutate(rng: random.Random, data: bytes) -> bytes:
@@ -60,15 +61,13 @@ def _mutate(rng: random.Random, data: bytes) -> bytes:
 def test_the_fixture_infohash_is_the_hard_coded_expected_value():
     data = FIXTURE.read_bytes()
 
-    assert torrentfile.infohash_v1(data) == EXPECTED_INFOHASH
+    assert torrentfile.inspect(data).infohash == EXPECTED_INFOHASH
 
 
-def test_inspect_reads_name_size_count_and_infohash_from_the_fixture():
+def test_inspect_reads_name_and_infohash_from_the_fixture():
     info = torrentfile.inspect(FIXTURE.read_bytes())
 
     assert info.name == "hello.txt"
-    assert info.total_size == 12
-    assert info.file_count == 1
     assert info.infohash == EXPECTED_INFOHASH
 
 
@@ -82,22 +81,22 @@ def test_encode_then_decode_round_trips_a_nested_value():
         b"empty": b"",
     }
 
-    assert torrentfile.decode(torrentfile.encode(value)) == value
+    assert torrentfile.decode(encode(value)) == value
 
 
 def test_encode_sorts_dict_keys_on_output():
-    assert torrentfile.encode({b"zeta": 1, b"alpha": 2}) == b"d5:alphai2e4:zetai1ee"
-    assert torrentfile.encode({"b": 1, "a": 2}) == b"d1:ai2e1:bi1ee"
+    assert encode({b"zeta": 1, b"alpha": 2}) == b"d5:alphai2e4:zetai1ee"
+    assert encode({"b": 1, "a": 2}) == b"d1:ai2e1:bi1ee"
 
 
 def test_encode_refuses_a_bool_with_a_value_error():
     with pytest.raises(ValueError, match="booleans"):
-        torrentfile.encode(True)
+        encode(True)
 
 
 def test_encode_refuses_a_float_with_a_value_error():
     with pytest.raises(ValueError, match="cannot bencode float"):
-        torrentfile.encode(1.5)
+        encode(1.5)
 
 
 def test_decode_refuses_a_dict_with_unsorted_keys():
@@ -110,20 +109,17 @@ def test_changing_only_the_announce_keeps_the_infohash():
     second = _torrent(_info({}), announce=b"https://tracker.example/two")
 
     assert first != second
-    assert torrentfile.infohash_v1(first) == torrentfile.infohash_v1(second)
+    assert torrentfile.inspect(first).infohash == torrentfile.inspect(second).infohash
 
 
-def test_a_multi_file_torrent_sums_the_sizes_and_counts_the_files():
+def test_a_multi_file_torrent_is_accepted():
     files = [
         {"length": 5, "path": [b"dir", b"x.bin"]},
         {"length": 7, "path": [b"dir", b"x.bin"]},
     ]
     data = _torrent(_info({"length": None, "files": files}))
 
-    info = torrentfile.inspect(data)
-
-    assert info.total_size == 12
-    assert info.file_count == 2
+    assert torrentfile.inspect(data).name == "hello.txt"
 
 
 @pytest.mark.parametrize(
@@ -203,9 +199,9 @@ def test_inspect_refuses_a_malformed_info_dict(changes: dict[str, Any], match: s
         "unknown-lead-byte",
     ],
 )
-def test_infohash_refuses_malformed_bencode_with_a_value_error(data: bytes):
+def test_inspect_refuses_malformed_bencode_with_a_value_error(data: bytes):
     with pytest.raises(ValueError, match=r"."):
-        torrentfile.infohash_v1(data)
+        torrentfile.inspect(data)
 
 
 def test_decode_refuses_33_nested_lists_as_too_deep():
@@ -227,8 +223,6 @@ def test_a_deeply_nested_value_inside_info_is_refused_as_nested():
         deep = [deep]
     data = _torrent(_info({"extra": deep}))
 
-    with pytest.raises(ValueError, match="nested"):
-        torrentfile.infohash_v1(data)
     with pytest.raises(ValueError, match="nested"):
         torrentfile.inspect(data)
 
@@ -257,8 +251,6 @@ def test_fuzzing_the_fixture_only_ever_raises_value_error():
     for _ in range(2000):
         data = _mutate(rng, original)
         with contextlib.suppress(ValueError):
-            torrentfile.infohash_v1(data)
-        with contextlib.suppress(ValueError):
             torrentfile.inspect(data)
 
 
@@ -269,7 +261,5 @@ def test_fuzzing_random_bytes_only_ever_raises_value_error():
         data = bytes(rng.randrange(256) for _ in range(rng.randrange(65)))
         with contextlib.suppress(ValueError):
             torrentfile.decode(data)
-        with contextlib.suppress(ValueError):
-            torrentfile.infohash_v1(data)
         with contextlib.suppress(ValueError):
             torrentfile.inspect(data)

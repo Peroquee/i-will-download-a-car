@@ -66,8 +66,7 @@ from .feeds import (
     parse_time,
 )
 from .metadata import sanitize_name
-from .poll_schedule import RETRY_MINUTES as RETRY_MINUTES
-from .poll_schedule import Schedule, Smart, decide, effective, local_zone, spread_interval
+from .poll_schedule import Schedule, Smart, decide, effective, local_zone
 from .server_defaults import DEFAULT_MODE, ServerDefaults, SmartSettings
 from .smart_schedule import Pattern, learn
 from .subscriptions import Subscription
@@ -106,11 +105,6 @@ class RunResult:
     polled: int = 0
     queued: int = 0
     failed: int = 0
-
-
-def interval_for(sub: Subscription, base_minutes: int) -> timedelta:
-    """`spread_interval` for a channel (the key is the channel id)."""
-    return spread_interval(sub.channel_id, sub.last_error, base_minutes)
 
 
 def new_entries(sub: Subscription, entries: list[FeedEntry]) -> list[FeedEntry]:

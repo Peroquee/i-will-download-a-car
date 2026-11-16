@@ -121,23 +121,6 @@ def get(db: Database, subscription_id: int) -> Subscription | None:
     return Subscription.from_row(rows[0]) if rows else None
 
 
-def set_max_height(
-    db: Database, subscription_id: int, max_height: int | None
-) -> Subscription | None:
-    """Change the resolution cap for new videos of this channel; None = server default (#65)."""
-    with db.transaction() as conn:
-        updated = conn.execute(
-            "UPDATE subscriptions SET max_height = ? WHERE id = ?",
-            (max_height, subscription_id),
-        ).rowcount
-        if updated != 1:
-            return None
-        row = conn.execute(
-            "SELECT * FROM subscriptions WHERE id = ?", (subscription_id,)
-        ).fetchone()
-    return Subscription.from_row(row)
-
-
 SETTINGS_COLUMNS = ("max_height", "poll_minutes", "poll_at", "poll_mode")
 
 

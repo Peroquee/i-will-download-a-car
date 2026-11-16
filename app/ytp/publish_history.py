@@ -72,12 +72,3 @@ def count(db: Database, kind: str, subscription_id: int) -> int:
         (kind, subscription_id),
     )
     return int(rows[0]["n"])
-
-
-def forget(db: Database, kind: str, subscription_id: int) -> None:
-    """Drop everything of a subscription that was removed."""
-    with db.transaction() as conn:
-        conn.execute(
-            "DELETE FROM publish_history WHERE kind = ? AND subscription_id = ?",
-            (kind, subscription_id),
-        )

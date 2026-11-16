@@ -306,21 +306,6 @@ class AlertMonitor:
         )
 
 
-def disk_summary(data_root: Path, disk_usage: Callable[[Path], Any] = shutil.disk_usage):
-    """`{"free_percent", "free_gb", "total_gb"}` for the dashboard, or None if unreadable."""
-    try:
-        usage = disk_usage(data_root)
-    except OSError:
-        return None
-    if not usage.total:
-        return None
-    return {
-        "free_percent": round(usage.free * 100 / usage.total),
-        "free_gb": round(usage.free / 1e9),
-        "total_gb": round(usage.total / 1e9),
-    }
-
-
 def _load(db: Database, key: str, default: Any) -> Any:
     raw = get_state(db, key)
     if raw is None:

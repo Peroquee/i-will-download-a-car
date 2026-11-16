@@ -8,7 +8,7 @@ is what makes the archive's web seeds work.
 Standard library only. The decoder is strict: the input is untrusted (it came from the
 internet), so anything that is not exactly bencode is a `ValueError`: bad syntax, a missing or
 wrong `info`, data after the end, more than `MAX_DEPTH` nested lists or dicts, or more than
-`MAX_BYTES` of input. No other exception type escapes `decode` or `infohash_v1`.
+`MAX_BYTES` of input. No other exception type escapes `decode` or `inspect`.
 """
 
 from __future__ import annotations
@@ -121,33 +121,10 @@ def decode(data: bytes) -> Any:
     return _decode(data).result
 
 
-def encode(value: Any) -> bytes:
-    """bencode for tests and tools: bytes, int, list, dict with bytes keys (sorted on output)."""
-    if isinstance(value, bool):
-        raise ValueError("bencode has no booleans")
-    if isinstance(value, int):
-        return b"i%de" % value
-    if isinstance(value, (bytes, bytearray)):
-        return b"%d:%s" % (len(value), bytes(value))
-    if isinstance(value, str):
-        return encode(value.encode())
-    if isinstance(value, (list, tuple)):
-        return b"l" + b"".join(encode(item) for item in value) + b"e"
-    if isinstance(value, dict):
-        keys = [k.encode() if isinstance(k, str) else k for k in value]
-        if any(not isinstance(k, bytes) for k in keys):
-            raise ValueError("dict keys must be bytes")
-        items = sorted(zip(keys, value.values(), strict=True))
-        return b"d" + b"".join(encode(k) + encode(v) for k, v in items) + b"e"
-    raise ValueError(f"cannot bencode {type(value).__name__}")
-
-
 @dataclass(frozen=True)
 class TorrentInfo:
     infohash: str  # 40 lower-case hex characters
     name: str  # the `info.name`, decoded leniently (for display only; never a file name)
-    total_size: int  # bytes of all files
-    file_count: int
 
 
 def _info_dict(data: bytes) -> tuple[dict, bytes]:
@@ -164,17 +141,9 @@ def _info_dict(data: bytes) -> tuple[dict, bytes]:
     return info, decoder.data[start:end]
 
 
-def infohash_v1(torrent_bytes: bytes) -> str:
-    """SHA-1 of the bencoded `info` dict, 40 lower-case hex characters. ValueError if the input is
-    not a well-formed single-value bencoded .torrent with an info dict."""
-    _, raw = _info_dict(torrent_bytes)
-    return hashlib.sha1(raw, usedforsecurity=False).hexdigest()
-
-
 def inspect(torrent_bytes: bytes) -> TorrentInfo:
-    """Infohash, name, total size and file count. ValueError for anything that is not a sane v1
-    .torrent: no `name`, no `piece length`/`pieces`, neither `length` nor `files`, or a `files`
-    list with a broken entry."""
+    """Infohash and name. ValueError for anything that is not a sane v1 .torrent: no `name`, no
+    `piece length`/`pieces`, neither `length` nor `files`, or a `files` list with a broken entry."""
     info, raw = _info_dict(torrent_bytes)
     name = info.get(b"name")
     if not isinstance(name, bytes) or not name:
@@ -185,12 +154,10 @@ def inspect(torrent_bytes: bytes) -> TorrentInfo:
         length = info[b"length"]
         if not isinstance(length, int) or length < 0 or b"files" in info:
             raise ValueError("the torrent's length is malformed")
-        total, count = length, 1
     else:
         files = info.get(b"files")
         if not isinstance(files, list) or not files:
             raise ValueError("the torrent has neither a length nor a files list")
-        total = 0
         for entry in files:
             if (
                 not isinstance(entry, dict)
@@ -201,11 +168,7 @@ def inspect(torrent_bytes: bytes) -> TorrentInfo:
                 or not all(isinstance(part, bytes) and part for part in entry[b"path"])
             ):
                 raise ValueError("a file entry of the torrent is malformed")
-            total += entry[b"length"]
-        count = len(files)
     return TorrentInfo(
         infohash=hashlib.sha1(raw, usedforsecurity=False).hexdigest(),
         name=name.decode("utf-8", errors="replace"),
-        total_size=total,
-        file_count=count,
     )

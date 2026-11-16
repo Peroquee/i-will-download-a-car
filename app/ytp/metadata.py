@@ -282,7 +282,6 @@ Metadata = Annotated[
     MovieMetadata | SeriesMetadata | AudiobookMetadata | MusicMetadata,
     Field(discriminator="type"),
 ]
-METADATA_TYPES = ("movies", "series", "audiobooks", "music")
 
 _adapter: TypeAdapter[Metadata] = TypeAdapter(Metadata)
 

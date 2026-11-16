@@ -14,7 +14,6 @@ import pytest
 from ytp import db as dbmod
 from ytp.config import Settings
 from ytp.db import (
-    JOB_STATUSES,
     JOB_TYPES,
     Database,
     DatabaseError,
@@ -26,6 +25,7 @@ from ytp.db import (
 )
 
 SHIPPED = load_migrations()
+JOB_STATUSES = ("queued", "downloading", "organizing", "done", "failed", "cancelled")
 
 
 @pytest.fixture

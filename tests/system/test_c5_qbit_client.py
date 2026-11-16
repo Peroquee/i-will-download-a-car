@@ -152,6 +152,6 @@ def test_add_list_filter_and_pause_a_magnet(client):
         assert paused.paused
         assert [t.hash for t in client.list_torrents("downloading")] == [HASH]
 
-        client.resume_all()
+        client.resume_torrents([HASH])
     finally:
         delete_all(client)

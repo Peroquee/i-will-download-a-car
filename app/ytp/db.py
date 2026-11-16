@@ -47,9 +47,8 @@ TRANSACTION_CONTROL = re.compile(
 
 # The job types are code since #123 (no CHECK in the schema; `jobs.submit_job` refuses anything
 # else), so a new type is one entry here. The statuses still have a CHECK (0023, including the
-# `cancelled` of #128).
+# `cancelled` of #128); that list lives with its parity test in tests/unit/test_app_db.py.
 JOB_TYPES = ("magnet", "youtube", "podcast", "direct")
-JOB_STATUSES = ("queued", "downloading", "organizing", "done", "failed", "cancelled")
 
 LAYOUT_HINT = (
     "the folder must exist and be writable by the user the app runs as (PUID:PGID); "

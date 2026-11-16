@@ -63,9 +63,6 @@ class Pattern:
     events: int  # publications looked at
 
 
-NO_PATTERN = Pattern(False, (), 0.0, 0)
-
-
 @dataclass(frozen=True)
 class Window:
     start: datetime  # UTC

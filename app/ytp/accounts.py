@@ -161,7 +161,6 @@ def _would_remove_last_admin(conn: sqlite3.Connection, account_id: int) -> bool:
 
 
 UNCHANGED = object()  # "leave this field alone" for update()
-_UNCHANGED = UNCHANGED  # the old name, kept for the callers that spelled it with an underscore
 
 
 def update(
@@ -224,14 +223,6 @@ def update(
             end_all_sessions(conn, account_id)
         row = conn.execute("SELECT * FROM accounts WHERE id = ?", (account_id,)).fetchone()
     return Account.from_row(row)
-
-
-def set_role(db: Database, account_id: int, role: str) -> Account:
-    return update(db, account_id, role=role)
-
-
-def set_disabled(db: Database, account_id: int, disabled: bool) -> Account:
-    return update(db, account_id, disabled=disabled)
 
 
 def set_resolution_settings(
@@ -485,8 +476,8 @@ def followed_ids(db: Database, kind: str, account_id: int) -> set[int]:
 def follower_names_by_subscription(db: Database, kind: str) -> dict[int, list[str]]:
     """The follower names of EVERY subscription of a kind, in one query (#76).
 
-    The list routes used to ask `followers` and `follower_names` once per row; this is the
-    same answer for the whole page.
+    The list routes used to ask the followers once per row; this is the same answer for the
+    whole page.
     """
     table = FOLLOW_TABLES[kind]
     rows = db.query(
@@ -498,16 +489,6 @@ def follower_names_by_subscription(db: Database, kind: str) -> dict[int, list[st
     for row in rows:
         names.setdefault(row["subscription_id"], []).append(row["name"])
     return names
-
-
-def follower_names(db: Database, kind: str, subscription_id: int) -> list[str]:
-    table = FOLLOW_TABLES[kind]
-    rows = db.query(
-        f"SELECT a.username AS name FROM {table} f JOIN accounts a ON a.id = f.account_id "
-        "WHERE f.subscription_id = ? ORDER BY a.username COLLATE NOCASE",
-        (subscription_id,),
-    )
-    return [r["name"] for r in rows]
 
 
 def unfollow(db: Database, kind: str, subscription_id: int, account_id: int) -> str:

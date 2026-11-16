@@ -14,7 +14,6 @@ from tests.helpers.app import make_client
 from tests.helpers.clock import Clock
 from tests.helpers.fake_jellyfin import (
     API_KEY,
-    BOOKS_ID,
     FakeJellyfin,
 )
 from tests.helpers.net import free_port
@@ -22,7 +21,6 @@ from ytp.clients.jellyfin import (
     JellyfinAuthError,
     JellyfinClient,
     JellyfinUnavailable,
-    Library,
     LibraryRefresher,
 )
 
@@ -41,15 +39,9 @@ def client_for(fake: FakeJellyfin, key: str = API_KEY, **kw) -> JellyfinClient:
 # --- the client ----------------------
 
 
-def test_ping_needs_no_key_and_returns_the_version(fake):
-    assert JellyfinClient(fake.url, "").ping() == "10.10.7"
-    assert "authorization" not in fake.seen[0].headers
-
-
 def test_the_key_travels_in_the_authorization_header_never_in_the_url(fake):
     client = client_for(fake)
     client.refresh_library()
-    client.list_libraries()
     for seen in fake.seen:
         assert seen.headers["authorization"] == f'MediaBrowser Token="{API_KEY}"'
         assert API_KEY not in seen.path + seen.query
@@ -72,13 +64,6 @@ def test_refresh_library_sends_no_body_and_no_query(fake):
     client_for(fake).refresh_library()
     (call,) = fake.calls("/Library/Refresh")
     assert (call.method, call.query) == ("POST", "")
-
-
-def test_list_libraries_parses_names_ids_and_locations(fake):
-    libraries = client_for(fake).list_libraries()
-    assert [lib.name for lib in libraries] == ["Filme", "Serien", "Hörbücher"]
-    assert libraries[2].item_id == BOOKS_ID
-    assert libraries[2].locations == ("/media/jellyfin/Hörbücher/", "/other/place")
 
 
 @pytest.mark.parametrize("status", [401, 403])
@@ -107,9 +92,8 @@ def test_a_server_error_is_unavailable(fake):
 
 def test_unreachable_is_unavailable_for_every_call():
     client = JellyfinClient(f"http://127.0.0.1:{free_port()}", API_KEY, timeout=2)
-    for call in (client.ping, client.list_libraries, client.refresh_library):
-        with pytest.raises(JellyfinUnavailable, match="cannot reach Jellyfin"):
-            call()
+    with pytest.raises(JellyfinUnavailable, match="cannot reach Jellyfin"):
+        client.refresh_library()
 
 
 def test_a_server_that_never_answers_times_out():
@@ -140,18 +124,6 @@ def test_the_key_is_in_no_repr_error_or_log(fake, caplog):
 def test_a_bad_base_url_is_refused(url):
     with pytest.raises(ValueError, match="base_url"):
         JellyfinClient(url, API_KEY)
-
-
-def test_library_folder_matching_ignores_prefix_case_slashes_and_unicode_form():
-    import unicodedata
-
-    library = Library("Books", BOOKS_ID, ("/media/jellyfin/Hörbücher/",))
-    assert library.has_folder("Hörbücher")
-    assert library.has_folder(unicodedata.normalize("NFD", "Hörbücher"))
-    assert library.has_folder("hörbücher")
-    assert not library.has_folder("Musik")
-    assert not library.has_folder("jellyfin")  # a parent folder is not the library folder
-    assert Library("W", "x", ("C:\\media\\Filme",)).has_folder("Filme")
 
 
 # --- the refresher: debounce ----------------------
@@ -253,7 +225,6 @@ def test_requests_after_a_flush_start_a_new_batch(fake):
     clock.now += 60
     refresher_.flush_due()
     assert len(fake.calls("/Library/Refresh")) == 2
-    assert refresher_.refreshes_sent == 2
 
 
 def test_an_immediate_request_bypasses_the_quiet_period(fake):

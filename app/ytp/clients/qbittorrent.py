@@ -294,12 +294,6 @@ class QbitClient:
         self._login_blocked_until = self._clock() + seconds
         self._login_block_reason = reason
 
-    def reset_login_block(self) -> None:
-        """Allow a login attempt again (after the credentials were fixed)."""
-        with self._lock:
-            self._login_blocked_until = 0.0
-            self._login_block_reason = ""
-
     def login(self) -> None:
         """Log in and keep the session cookie. Raises QbitAuthError / QbitUnavailable."""
         with self._lock:
@@ -482,16 +476,12 @@ class QbitClient:
         """Pause every torrent: `torrents/stop` (5.x), falling back to `torrents/pause` (4.x)."""
         self._all_torrents("stop", "pause")
 
-    def resume_all(self) -> None:
-        """Resume every torrent: `torrents/start` (5.x), falling back to `torrents/resume` (4.x)."""
-        self._all_torrents("start", "resume")
-
     def pause_torrents(self, hashes: list[str]) -> None:
         """Pause just these torrents (infohashes); same stop/pause fallback as pause_all()."""
         self._all_torrents("stop", "pause", _hash_list(hashes))
 
     def resume_torrents(self, hashes: list[str]) -> None:
-        """Resume just these torrents (infohashes); same start/resume fallback as resume_all()."""
+        """Resume just these torrents (infohashes), with the `start` -> `resume` fallback."""
         self._all_torrents("start", "resume", _hash_list(hashes))
 
     def move_torrents(self, hashes: list[str], move: str) -> None:

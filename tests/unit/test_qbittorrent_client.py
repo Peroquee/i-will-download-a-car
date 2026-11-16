@@ -126,15 +126,6 @@ def test_wrong_credentials_stay_refused_even_much_later(fake):
     assert fake.logins == 1
 
 
-def test_reset_login_block_allows_one_new_attempt(fake):
-    client = client_for(fake, password="wrong password")
-    with pytest.raises(QbitAuthError):
-        client.version()
-    client._password = PASSWORD  # the credentials were fixed
-    client.reset_login_block()
-    assert client.version() == "v5.0.4"
-
-
 def test_a_ban_is_reported_and_waits_an_hour_before_the_next_try(fake):
     fake.login_style = "banned"
     now = [1000.0]
@@ -234,7 +225,6 @@ def all_calls(client: QbitClient):
         client.list_torrents,
         lambda: client.list_torrents("downloading"),
         client.pause_all,
-        client.resume_all,
     ]
 
 
@@ -603,15 +593,6 @@ def test_pause_all_falls_back_to_pause_on_qbittorrent_4(fake):
     assert len(fake.calls("torrents/stop")) == 1
     (call,) = fake.calls("torrents/pause")
     assert call.form == {"hashes": ["all"]}
-
-
-def test_resume_all_is_the_mirror_image(fake):
-    client_for(fake).resume_all()
-    assert len(fake.calls("torrents/start")) == 1
-    assert fake.calls("torrents/resume") == []
-    fake.api_generation = "4"
-    client_for(fake).resume_all()
-    assert len(fake.calls("torrents/resume")) == 1
 
 
 def test_neither_name_existing_is_a_request_error(fake):

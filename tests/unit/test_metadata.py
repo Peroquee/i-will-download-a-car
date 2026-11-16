@@ -15,7 +15,6 @@ from ytp.clients.qbittorrent import CATEGORIES
 from ytp.db import Database
 from ytp.metadata import (
     MAX_NAME_LENGTH,
-    METADATA_TYPES,
     MIN_YEAR,
     AudiobookMetadata,
     Metadata,
@@ -30,6 +29,7 @@ from ytp.metadata import (
 )
 
 THIS_YEAR = datetime.now(UTC).year
+METADATA_TYPES = ("movies", "series", "audiobooks", "music")  # the qBittorrent categories
 
 MOVIE = {"type": "movies", "title": "Big Buck Bunny", "year": 2008}
 SERIES = {"type": "series", "title": "Tatort", "season": 3, "episode": 7}
@@ -456,12 +456,9 @@ def test_the_json_fits_the_jobs_table(tmp_path):
                     (f"id{index}", metadata_to_json(parse_metadata(data))),
                 )
         stored = [r["metadata"] for r in database.query("SELECT metadata FROM jobs ORDER BY id")]
-        assert [metadata_from_json(s).type for s in stored] == list(METADATA_TYPES_IN_ORDER)
+        assert [metadata_from_json(s).type for s in stored] == list(METADATA_TYPES)
     finally:
         database.close()
-
-
-METADATA_TYPES_IN_ORDER = ("movies", "series", "audiobooks", "music")
 
 
 # --- FastAPI's 422 ----------------------

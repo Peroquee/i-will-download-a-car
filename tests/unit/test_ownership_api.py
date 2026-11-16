@@ -228,7 +228,6 @@ def test_the_subscription_list_does_not_query_followers_per_row(app_client, peop
         raise AssertionError("a per-subscription follower query")
 
     monkeypatch.setattr(accounts, "followers", per_row)
-    monkeypatch.setattr(accounts, "follower_names", per_row)
     response = people.admin.get("/api/subscriptions")
     assert response.status_code == 200
     (only,) = response.json()["subscriptions"]

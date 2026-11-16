@@ -272,9 +272,10 @@ def test_the_server_zone_comes_from_tz(monkeypatch):
 # --- the smart mode (#80) ---------------------------------------------------------------------------------
 
 from ytp.poll_schedule import MIN_GAP_MINUTES, Smart, retry_wait  # noqa: E402
-from ytp.smart_schedule import NO_PATTERN, Pattern, Slot  # noqa: E402
+from ytp.smart_schedule import Pattern, Slot  # noqa: E402
 
 TUESDAY_17 = Pattern(True, (Slot(1, 17 * 60, 12),), 0.95, 14)  # Tuesdays 17:00 local
+NO_PATTERN = Pattern(False, (), 0.0, 0)
 SMART = Schedule(60, None, "smart")
 
 

@@ -75,7 +75,7 @@ with `asyncio.to_thread`). One instance per app, `app.state.qbit` (`None` when
 |---|---|
 | `add_magnet(magnet, category)` | validates the link (`ytp.magnet`: one single-line `magnet:?` link with one v1 infohash, no whitespace, so nothing can ride along in the `urls` field) and the category (`movies`, `series`, `audiobooks`, `music`), sends both as form fields with `autoTMM=true`, returns the lower-case infohash |
 | `list_torrents(state=None, category=None, hashes=None)` | `Torrent` objects; `state` is a `torrents/info` filter (`downloading`, `completed`, ...), which is broader than its name: `downloading` also lists paused (`stoppedDL`), queued and stalled torrents, so check `Torrent.state` / `.paused` where it matters; `paused`/`stopped` and `resumed`/`running` fall back to each other on 400 (qBittorrent 4 vs 5) |
-| `pause_all()` / `resume_all()` | `torrents/stop` / `start`, falling back to `pause` / `resume` on 404 |
+| `pause_all()` / `resume_torrents(hashes)` | `torrents/stop` / `start`, falling back to `pause` / `resume` on 404 |
 | `version()` | proves login and network work |
 
 Failure handling, all as typed exceptions (never a `ConnectionError`):
@@ -157,9 +157,8 @@ heartbeats, which also catches a stuck event loop; the app turns unhealthy), or
 
 `ytp.clients.jellyfin` (standard library, like the qBittorrent client) talks to the external
 Jellyfin at `JELLYFIN_URL` with `JELLYFIN_API_KEY`. The key is sent in the `Authorization:
-MediaBrowser Token="..."` header, never in a URL, a log line or an error. Calls: `ping()` (public
-info, no key), `list_libraries()` and `refresh_library()` (`POST /Library/Refresh`: scan
-everything, the call that finds NEW files). Errors are typed: `JellyfinUnavailable` (unreachable, timeout, 5xx),
+MediaBrowser Token="..."` header, never in a URL, a log line or an error. Call: `refresh_library()`
+(`POST /Library/Refresh`: scan everything, the call that finds NEW files). Errors are typed: `JellyfinUnavailable` (unreachable, timeout, 5xx),
 `JellyfinAuthError` (401/403: key missing or revoked), `JellyfinRequestError`.
 
 **Using it:** other code calls `app.state.jellyfin.request_refresh("Filme")` (the library folder
