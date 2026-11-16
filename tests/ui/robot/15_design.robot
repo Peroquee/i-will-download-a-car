@@ -1,0 +1,139 @@
+*** Settings ***
+Documentation     The guard of docs/design.md (#129): every screen of the app, on a computer and on a phone,
+...               including the open questions and windows, is checked in the real browser against the
+...               design rules (tests/ui/lib/design_audit.js with tests/ui/lib/design_rules.json): no
+...               framed areas, no button that is none of the variants, no row of actions that wraps.
+...               Every screen is also saved as a picture (reports/robot/screenshots/, a CI artifact) so a
+...               reviewer sees the UI, not only the test results.
+...
+...               NEVER weaken this suite or the rules file to get a case green: fix the UI, or give the new
+...               look a place in docs/design.md (with a reason in the merge request).
+Library           String
+Resource          resources/common.resource
+Suite Setup       Open The App And Sign In As Admin
+Suite Teardown    Close All Browsers
+Test Teardown     Finish The Case
+
+*** Test Cases ***
+Every Page Follows The Design On A Computer
+    [Documentation]    Each page and tab as the admin sees it.
+    [Template]    Screen Follows The Design
+    desktop    input-youtube        /                    id:youtube-fields
+    desktop    search               /search              id:search-query
+    desktop    dashboard-overview   /dashboard#overview  id:dash-overview
+    desktop    dashboard-jobs       /dashboard#jobs      id:dash-jobs-view
+    desktop    dashboard-vpn        /dashboard#vpn       id:dash-vpn-view
+    desktop    dashboard-alerts     /dashboard#alerts    id:dash-alerts-view
+    desktop    subscriptions        /#subscriptions      id:subs-youtube-group
+    desktop    settings-account     /settings#account    id:settings-account
+    desktop    settings-users       /settings#users      id:settings-users
+
+Every Page Follows The Design On A Phone
+    [Documentation]    The same on a phone (360 px).
+    [Template]    Screen Follows The Design
+    [Setup]       Open A Phone    360    740
+    [Teardown]    Close The Phone
+    phone    input-youtube        /                    id:youtube-fields
+    phone    search               /search              id:search-query
+    phone    dashboard-overview   /dashboard#overview  id:dash-overview
+    phone    dashboard-jobs       /dashboard#jobs      id:dash-jobs-view
+    phone    dashboard-vpn        /dashboard#vpn       id:dash-vpn-view
+    phone    dashboard-alerts     /dashboard#alerts    id:dash-alerts-view
+    phone    subscriptions        /#subscriptions      id:subs-youtube-group
+    phone    settings-account     /settings#account    id:settings-account
+    phone    settings-users       /settings#users      id:settings-users
+
+The Other Input Modes Follow The Design
+    [Template]    Input Mode Follows The Design
+    podcast
+    magnet
+
+The Sign-in Page Follows The Design
+    [Teardown]    Sign In Again
+    Log Out
+    Audit The Screen    desktop    sign-in
+
+The Open Questions And Windows Follow The Design On A Computer
+    Open Every Question And Window    desktop
+
+The Open Questions And Windows Follow The Design On A Phone
+    [Setup]       Open A Phone    360    740
+    [Teardown]    Close The Phone
+    Open Every Question And Window    phone
+
+*** Keywords ***
+Screen Follows The Design
+    [Arguments]    ${kind}    ${name}    ${path}    ${ready}
+    Go To    ${BASE_URL}${path}
+    Reload Page
+    Wait Until Element Is Visible    ${ready}    timeout=15s
+    Settle The Page
+    Audit The Screen    ${kind}    ${name}
+
+Input Mode Follows The Design
+    [Arguments]    ${mode}
+    Go To    ${BASE_URL}/
+    Wait Until Element Is Visible    id:youtube-fields    timeout=15s
+    Select Mode    ${mode}
+    Audit The Screen    desktop    input-${mode}
+
+Open Every Question And Window
+    [Arguments]    ${kind}
+    # The cancel question of a waiting download that another account shares (#128).
+    Go To    ${BASE_URL}/dashboard#jobs
+    Reload Page
+    ${row}=    Set Variable    xpath=//li[contains(@class,'job')][contains(.,'Shared Magnet')]
+    Wait Until Element Is Visible    ${row}//button[@data-action='cancel']    timeout=15s
+    Click Button    ${row}//button[@data-action='cancel']
+    Wait Until Element Is Visible    ${row}//div[contains(@class,'job-confirm')]
+    Audit The Screen    ${kind}    cancel-question
+    # The two-step removal of a subscription.
+    Go To    ${BASE_URL}/#subscriptions
+    Reload Page
+    ${sub}=    Set Variable    xpath=//li[contains(@class,'job')][contains(.,'Settings Channel')]
+    Wait Until Element Is Visible    ${sub}//button[normalize-space(.)='Remove']    timeout=15s
+    Click Button    ${sub}//button[normalize-space(.)='Remove']
+    Wait Until Element Is Visible    ${sub}//button[normalize-space(.)='Really remove?']
+    Audit The Screen    ${kind}    subscription-remove-question
+    # The subscription's Settings window.
+    Go To    ${BASE_URL}/#subscriptions
+    Reload Page
+    ${row}=    Set Variable    xpath=//li[contains(@class,'job')][contains(.,'Settings Channel')]
+    Wait Until Element Is Visible    ${row}//button[normalize-space(.)='Settings']    timeout=15s
+    Click Button    ${row}//button[normalize-space(.)='Settings']
+    Wait Until Element Is Visible    id:sub-settings
+    Audit The Screen    ${kind}    subscription-settings-window
+    Press Keys    NONE    ESCAPE
+    Wait Until Element Is Not Visible    id:sub-settings
+    # The how-to guide.
+    Go To    ${BASE_URL}/
+    Reload Page
+    IF    '${kind}' == 'phone'    Click Element    id:menu-open
+    Wait Until Element Is Visible    id:howto-open    timeout=15s
+    Click Element    id:howto-open
+    Wait Until Element Is Visible    id:howto
+    Audit The Screen    ${kind}    how-to-guide
+    Click Button    id:howto-close
+    Wait Until Element Is Not Visible    id:howto
+
+Sign In Again
+    [Documentation]    Teardown of the sign-in page case: the signed-out page asked the API without a session
+    ...    (401), which is what that page does, so only the sign-in itself is checked afterwards.
+    Sign In As Admin
+    Wait Until Element Is Visible    id:youtube-fields    timeout=15s
+
+Settle The Page
+    [Documentation]    Let the page's own refresh and the fonts finish so the picture and the sizes are final.
+    Sleep    0.5s
+
+Audit The Screen
+    [Documentation]    Save the picture, then fail with every rule the screen breaks.
+    [Arguments]    ${kind}    ${name}
+    Capture Page Screenshot    screenshots/${kind}-${name}.png
+    ${violations}=    Design Violations    ${kind}
+    ${count}=    Get Length    ${violations}
+    ${text}=    Evaluate    "\\n".join($violations)
+    Log    ${kind} ${name}: ${count} violations${\n}${text}
+    IF    ${count} > 0
+        Run Keyword And Continue On Failure    Fail    ${kind} ${name} breaks docs/design.md:\n${text}
+    END
