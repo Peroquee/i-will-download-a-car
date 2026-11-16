@@ -227,11 +227,9 @@ button.queue-handle { min-height: 44px; min-width: 44px; cursor: grab; touch-act
 /* A cancelled download is neither done nor failed: quiet, with no flag (#128). */
 .job-cancelled .job-status { color: var(--muted); }
 .job-cancelled .job-name { color: var(--muted); }
-.job-confirm { display: grid; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); }
+/* The cancel question is plain text with its buttons in the row, no frame (#129). */
+.job-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .job-confirm-text { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
-.job-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.job .job-actions button { justify-self: auto; }
-button.cancel-job, button.cancel-yes, button.cancel-no { min-height: 44px; }
 .job-status { font-size: 12px; color: var(--muted); white-space: nowrap; }
 .job-done .job-status { color: var(--good); }
 .job-failed .job-status { color: var(--bad); font-weight: 600; }
