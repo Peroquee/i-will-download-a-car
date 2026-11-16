@@ -711,13 +711,6 @@
         .map(function (entry) { return entry.hit; });
     }
 
-    function groupByName(name) {
-      for (var i = 0; i < (groups || []).length; i += 1) {
-        if (groups[i].name === name) return groups[i];
-      }
-      return null;
-    }
-
     /* How many hits the whole query has, only when the source said so (#104). */
     function knownTotal(value) {
       return typeof value === "number" && isFinite(value) && value >= 0 ? value : null;
