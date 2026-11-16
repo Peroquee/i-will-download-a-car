@@ -77,6 +77,10 @@ const ctx = {
   retryJob: (id) => { calls.push(["RETRY", id]); return Promise.resolve({}); },
 };
 const dash = win.Dash.create(ctx);
+function descendants(node) {
+  return node.children.reduce((all, c) => all.concat([c], descendants(c)), []);
+}
+
 dash.start();
 setTimeout(() => {
   if (scenario.click === "dismiss") {
@@ -91,7 +95,7 @@ setTimeout(() => {
   /* Press an arrow key on the queue handle of the row that contains `scenario.key.row`. */
   if (scenario.key) {
     const row = byId["dash-active-list"].children.find((c) => c.textContent.includes(scenario.key.row));
-    const handle = row && row.children.find((c) => (c.className || "").split(" ").includes("queue-handle"));
+    const handle = row && descendants(row).find((c) => (c.className || "").split(" ").includes("queue-handle"));
     if (handle) (handle.listeners.keydown || []).forEach((fn) => fn({ key: scenario.key.key, preventDefault() {} }));
   }
   /* The periodic refresh, as often as the scenario wants it. */

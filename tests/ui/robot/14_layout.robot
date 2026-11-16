@@ -3,6 +3,7 @@ Documentation     Layout that only a real browser can judge (moved from the c43 
 ...               navigation, the storage bar under the page's CSP, and where separator lines are drawn. The
 ...               dashboard answers are staged (tests/ui/lib/ytpbrowser.py, `Stage Answer`) so the numbers
 ...               are known. A phone is a second browser (`Open A Phone`).
+Library           String
 Resource          resources/common.resource
 Suite Setup       Open The App And Sign In As Admin
 Suite Teardown    Close All Browsers
@@ -12,6 +13,7 @@ Test Teardown     Finish The Case
 ${DASHBOARD_WITH_STORAGE}    {"active": [], "recent": [], "dismissed": 0, "vpn": {"current": {"state": "ok", "since": "2026-11-02T08:00:00Z"}, "history": []}, "disk": {"free_percent": 25, "free_gb": 500, "total_gb": 2000, "total_bytes": 2199023255552, "free_bytes": 549755813888, "categories": {"movies": 536870912000, "series": 0, "audiobooks": 0, "music": 0, "podcasts": 0, "youtube": 0}, "downloads": 107374182400, "other": 322122547200, "at": "2026-11-02T09:55:00Z"}, "deploy": null, "backlogs": []}
 ${DASHBOARD_RUNNING}         {"active": [{"id": 9001, "label": "A running download", "status": "downloading", "kind": "youtube", "progress": 42, "done_bytes": 1000, "total_bytes": 2000, "speed": 100, "eta": 10, "high_priority": false}], "recent": [], "dismissed": 0, "vpn": {"current": {"state": "ok", "since": "2026-11-02T08:00:00Z"}, "history": []}, "disk": null, "deploy": null, "backlogs": []}
 ${DASHBOARD_CANCELLABLE}     {"active": [{"id": 9001, "label": "A shared download with a rather long title that has to wrap inside the phone and not push the page sideways", "status": "downloading", "kind": "youtube", "progress": 42, "done_bytes": 1000, "total_bytes": 2000, "speed": 100, "eta": 10, "high_priority": false, "can_cancel": true, "shared": true}], "recent": [], "dismissed": 0, "vpn": {"current": {"state": "ok", "since": "2026-11-02T08:00:00Z"}, "history": []}, "disk": null, "deploy": null, "backlogs": []}
+${DASHBOARD_ROW_ACTIONS}     {"active": [{"id": 9002, "label": "A waiting download", "status": "queued", "kind": "youtube", "queue_position": 1, "high_priority": false, "can_cancel": true, "shared": false}, {"id": 9001, "label": "A shared download with a rather long title that has to wrap inside the phone and not push the page sideways", "status": "downloading", "kind": "youtube", "progress": 42, "done_bytes": 1000, "total_bytes": 2000, "speed": 100, "eta": 10, "high_priority": false, "can_cancel": true, "shared": true}], "recent": [], "dismissed": 0, "vpn": {"current": {"state": "ok", "since": "2026-11-02T08:00:00Z"}, "history": []}, "disk": null, "deploy": null, "backlogs": []}
 ${DASHBOARD_IDLE}            {"active": [], "recent": [], "dismissed": 0, "vpn": {"current": {"state": "ok", "since": "2026-11-02T08:00:00Z"}, "history": []}, "disk": null, "deploy": null, "backlogs": []}
 ${FINISHED_JOBS}             {"jobs": [{"id": 9000, "label": "An old download", "status": "done", "kind": "youtube", "updated_at": "2026-11-02T08:00:00Z", "dismissed": false, "note": null, "can_retry": false, "high_priority": false}], "counts": {"queued": 0, "downloading": 0, "organizing": 0, "done": 1, "failed": 0, "dismissed": 0}}
 
@@ -116,8 +118,8 @@ Separator Lines Only Sit Between Sections
     Page Should Not Contain Element    css:hr
 
 The Cancel Question Fits A Phone
-    [Documentation]    #128: on a phone (360 px) a download's Cancel button and the question after it are big
-    ...    enough to touch, stay on the screen and make the page no wider, also for a long title and for a
+    [Documentation]    #128: on a phone (360 px) a download's Cancel button and the question after it stay on
+    ...    the screen and make the page no wider, also for a long title and for a
     ...    download that is shared with other users. The dashboard answer is staged.
     [Teardown]    Close The Phone
     Open A Phone    360    740
@@ -126,20 +128,78 @@ The Cancel Question Fits A Phone
     Reload Page
     ${row}=    Set Variable    css:#dash-active-list li[data-job-id='9001']
     Wait Until Element Is Visible    ${row} button[data-action='cancel']    timeout=15s
-    Button Is Touchable And On The Screen    ${row} button[data-action='cancel']    360
+    Button Is On The Screen    ${row} button[data-action='cancel']    360
     Page Should Not Scroll Sideways    The cancel button    360    strict=${TRUE}
     Click Button    ${row} button[data-action='cancel']
     Wait Until Element Is Visible    ${row} .job-confirm
     Element Should Contain    ${row} .job-confirm    other users
-    Button Is Touchable And On The Screen    ${row} button[data-action='cancel-yes']    360
-    Button Is Touchable And On The Screen    ${row} button[data-action='cancel-no']    360
+    Button Is On The Screen    ${row} button[data-action='cancel-yes']    360
+    Button Is On The Screen    ${row} button[data-action='cancel-no']    360
     Page Should Not Scroll Sideways    The cancel question    360    strict=${TRUE}
 
+The Actions Of A Download Row Sit In One Line And Look Alike
+    [Documentation]    #129: queue handle, priority and Cancel are side by side (the cancel button is not under the
+    ...    priority button), Cancel, Yes and No are the same buttons as every other row action (no sizes of
+    ...    their own, "Yes" is the app's danger variant) and the question has no frame.
+    Stage Answer    /api/dashboard    200    ${DASHBOARD_ROW_ACTIONS}
+    Go To    ${BASE_URL}/dashboard#jobs
+    Reload Page
+    Check All Row Actions
+
+The Actions Of A Download Row Sit In One Line On A Phone
+    [Documentation]    #129: the same on a phone (360 px).
+    [Teardown]    Close The Phone
+    Open A Phone    360    740
+    Stage Answer    /api/dashboard    200    ${DASHBOARD_ROW_ACTIONS}
+    Go To    ${BASE_URL}/dashboard#jobs
+    Reload Page
+    Check All Row Actions
+
 *** Keywords ***
-Button Is Touchable And On The Screen
+Check All Row Actions
+    Check The Row Actions    css:#dash-active-list li[data-job-id='9002']    3
+    Check The Row Actions    css:#dash-active-list li[data-job-id='9001']    2
+    Check The Cancel Question    css:#dash-active-list li[data-job-id='9001']
+
+Check The Row Actions
+    [Documentation]    The row's action buttons (`count` of them) are in one line, in this order.
+    [Arguments]    ${row}    ${count}
+    Wait Until Element Is Visible    ${row} button[data-action='cancel']    timeout=15s
+    ${tops}=    Execute Javascript
+    ...    return Array.from(document.querySelectorAll(arguments[0] + ' button')).map(b => Math.round(b.getBoundingClientRect().top)).join(',')
+    ...    ARGUMENTS    ${row.removeprefix('css:')}
+    ${list}=    Split String    ${tops}    ,
+    Length Should Be    ${list}    ${count}    msg=The row has these buttons: ${tops}
+    ${first}=    Set Variable    ${list}[0]
+    FOR    ${top}    IN    @{list}
+        Should Be True    abs(${top} - ${first}) <= 12    msg=The buttons of a row are not in one line: ${tops}
+    END
+    ${class}=    Get Element Attribute    ${row} button[data-action='cancel']    class
+    Should Be Equal    ${class}    ghost small
+
+Check The Cancel Question
+    [Arguments]    ${row}
+    Click Button    ${row} button[data-action='cancel']
+    Wait Until Element Is Visible    ${row} .job-confirm
+    ${yes}=    Get Element Attribute    ${row} button[data-action='cancel-yes']    class
+    ${no}=    Get Element Attribute    ${row} button[data-action='cancel-no']    class
+    Should Be Equal    ${yes}    ghost small danger
+    Should Be Equal    ${no}    ghost small
+    ${box}=    Execute Javascript
+    ...    var s = getComputedStyle(document.querySelector(arguments[0] + ' .job-confirm')); return [s.borderTopWidth, s.borderLeftWidth, s.borderTopLeftRadius].join(' ')
+    ...    ARGUMENTS    ${row.removeprefix('css:')}
+    Should Be Equal    ${box}    0px 0px 0px    msg=The question must have no frame and no rounded corners.
+    ${heights}=    Execute Javascript
+    ...    return Array.from(document.querySelectorAll(arguments[0] + ' .job-confirm button')).map(b => Math.round(b.getBoundingClientRect().height)).join(',')
+    ...    ARGUMENTS    ${row.removeprefix('css:')}
+    ${two}=    Split String    ${heights}    ,
+    Should Be Equal    ${two}[0]    ${two}[1]    msg=Yes and No differ in height: ${heights}
+    Click Button    ${row} button[data-action='cancel-no']
+    Wait Until Element Is Not Visible    ${row} .job-confirm
+
+Button Is On The Screen
     [Arguments]    ${locator}    ${screen}
     ${box}=    Bounding Box    ${locator}
-    Should Be True    ${box}[height] >= 44    msg=${locator} is only ${box}[height] px high.
     Should Be True    ${box}[x] >= 0 and ${box}[x] + ${box}[width] <= ${screen}
     ...    msg=${locator} runs past the screen: ${box}
 

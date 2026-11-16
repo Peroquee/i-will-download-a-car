@@ -273,8 +273,10 @@ Open A Phone
     END
 
 Close The Phone
-    [Documentation]    Check the phone's console, close it and go back to the suite's desktop browser.
+    [Documentation]    Check the phone's console, close it and go back to the suite's desktop browser. Answers
+    ...    staged on the phone are forgotten first (their script belongs to the phone's browser).
     ${status}    ${message}=    Run Keyword And Ignore Error    The Browser Console Is Clean
+    Stop Arranging
     Close Browser
     Switch Browser    1
     IF    '${status}' == 'FAIL'    Fail    ${message}
