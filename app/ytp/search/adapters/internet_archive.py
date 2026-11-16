@@ -26,12 +26,11 @@ of another type escapes.
 from __future__ import annotations
 
 import re
-from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import quote, urlencode
 
 from ... import __version__
-from ...metadata import MIN_YEAR, sanitize_name
+from ...metadata import sanitize_name
 from ...safefetch import FetchError, check_url
 from ..base import (
     DownloadPlan,
@@ -41,6 +40,7 @@ from ..base import (
     SourceError,
     SourceSpec,
 )
+from . import _fields
 from ._http import get_json
 
 NAME = "internet_archive"
@@ -131,69 +131,23 @@ def metadata_url(identifier: str) -> str:
     return f"{METADATA_URL}{identifier}"
 
 
-def _raw_text(value: object, limit: int) -> str:
-    """A usable, trimmed text or "" — never raises, however odd the value."""
-    if isinstance(value, bool):
-        return ""
-    if isinstance(value, (int, float)):
-        value = str(value)
-    if not isinstance(value, str):
-        return ""
-    text = value.strip()
-    if not text or len(text) > limit:
-        return ""
-    # Control and format characters (including lone surrogates from a broken answer) are not
-    # text we can show or log. Normal punctuation and markup are fine: the page escapes them.
-    if any(ord(char) < 32 or 0x7F <= ord(char) <= 0x9F for char in text):
-        return ""
-    if any(0xD800 <= ord(char) <= 0xDFFF for char in text):
-        return ""
-    return text
-
-
-def _text(value: object, limit: int) -> str:
-    """A usable single-line text: whitespace collapsed, or "" — never raises."""
-    text = _raw_text(value, limit)
-    return " ".join(text.split()) if text else ""
-
-
 def _first_text(value: object, limit: int) -> str:
     """The first usable string of a value that may be a string or a list (the Archive does both)."""
     if isinstance(value, (list, tuple)):
         for item in value:
-            text = _text(item, limit)
+            text = _fields.text(item, limit)
             if text:
                 return text
         return ""
-    return _text(value, limit)
-
-
-def _positive_int(value: object) -> int | None:
-    """A size or count from the API, or None; never raises on absurd values."""
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        number = value
-    elif isinstance(value, float):
-        try:
-            number = int(value)
-        except (ValueError, OverflowError):  # NaN or infinity from a non-standard JSON answer
-            return None
-    elif isinstance(value, str) and value.strip().isdigit() and len(value.strip()) <= 20:
-        number = int(value.strip())
-    else:
-        return None
-    return number if 0 < number <= 10**15 else None
+    return _fields.text(value, limit)
 
 
 def _year(date: str) -> int | None:
     match = YEAR_RE.search(date)
     if match is None:
         return None
-    year = int(match.group(1))
-    # The metadata form would reject this year (MIN_YEAR..next year), so do not prefill it.
-    latest = datetime.now(UTC).year + 1
-    return year if MIN_YEAR <= year <= latest else None
+    # The metadata form would reject a year outside MIN_YEAR..next year; do not prefill it.
+    return _fields.year(int(match.group(1)))
 
 
 def _audio_target(title: str, creator: str, identifier: str) -> str:
@@ -245,7 +199,7 @@ def _result(doc: object) -> SearchResult | None:
         item_id=identifier,
         title=title,
         page_url=f"{DETAILS_URL}{identifier}",
-        size_bytes=_positive_int(doc.get("item_size")),
+        size_bytes=_fields.positive_int(doc.get("item_size")),
         duration_s=None,  # not in the advancedsearch fields
         kind=kind,
         suggested_target=target,
@@ -300,7 +254,7 @@ def _file_name(file: object) -> str:
     """A relative path inside the item (the Archive uses ``Content/…``), or "" if unsafe."""
     if not isinstance(file, dict):
         return ""
-    name = _raw_text(file.get("name"), MAX_METADATA_NAME)
+    name = _fields.raw_text(file.get("name"), MAX_METADATA_NAME)
     if not name or name.startswith("/") or "\\" in name:
         return ""
     if any(part in {"", ".", ".."} for part in name.split("/")):
@@ -309,7 +263,7 @@ def _file_name(file: object) -> str:
 
 
 def _format(file: dict[str, Any]) -> str:
-    return _text(file.get("format"), 100).lower()
+    return _fields.text(file.get("format"), 100).lower()
 
 
 def _media_kind(file: dict[str, Any]) -> str:
@@ -344,12 +298,12 @@ def _checked_url(url: str) -> str:
 
 
 def _file_size(file: dict[str, Any]) -> int | None:
-    return _positive_int(file.get("size"))
+    return _fields.positive_int(file.get("size"))
 
 
 def _plan_title(value: object, fallback: str) -> str:
     """A title that can become one folder/file name (no slash, at most 200 characters)."""
-    title = _text(value, MAX_TITLE)
+    title = _fields.text(value, MAX_TITLE)
     return sanitize_name(title, fallback) if title else fallback
 
 
@@ -375,7 +329,9 @@ def _plan(payload: object, identifier: str) -> DownloadPlan:
         raise SourceError("the item has no video or audio file")
 
     title = _plan_title(metadata.get("title"), identifier)
-    size = _positive_int(metadata.get("item_size")) or _positive_int(payload.get("item_size"))
+    size = _fields.positive_int(metadata.get("item_size")) or _fields.positive_int(
+        payload.get("item_size")
+    )
 
     if len(media) > 1:
         # Several content files (originals and/or derivatives): the Archive BitTorrent is the

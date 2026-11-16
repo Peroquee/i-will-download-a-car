@@ -47,6 +47,7 @@ from ..base import (
     SourceSpec,
     validate_item_id,
 )
+from . import _fields
 from ._http import get_json
 
 if TYPE_CHECKING:  # no import at runtime: `ytp.search.__init__` imports this module
@@ -117,50 +118,6 @@ def resolve_url(book_id: str) -> str:
     return f"{API_URL}?{urlencode(params)}"
 
 
-def _raw_text(value: object, limit: int) -> str:
-    """A usable, trimmed text or "" — never raises, however odd the value."""
-    if isinstance(value, bool):
-        return ""
-    if isinstance(value, (int, float)):
-        value = str(value)
-    if not isinstance(value, str):
-        return ""
-    text = value.strip()
-    if not text or len(text) > limit:
-        return ""
-    # Control and format characters (including lone surrogates from a broken answer) are not
-    # text we can show or log. Markup is fine: the page escapes it with textContent.
-    if any(ord(char) < 32 or 0x7F <= ord(char) <= 0x9F for char in text):
-        return ""
-    if any(0xD800 <= ord(char) <= 0xDFFF for char in text):
-        return ""
-    return text
-
-
-def _text(value: object, limit: int) -> str:
-    """A usable single-line text: whitespace collapsed, or "" — never raises."""
-    text = _raw_text(value, limit)
-    return " ".join(text.split()) if text else ""
-
-
-def _positive_int(value: object, maximum: int = 10**15) -> int | None:
-    """A positive integer from the API, or None; never raises on absurd values."""
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        number = value
-    elif isinstance(value, float):
-        try:
-            number = int(value)
-        except (ValueError, OverflowError):  # NaN or infinity from a non-standard answer
-            return None
-    elif isinstance(value, str) and value.strip().isdigit() and len(value.strip()) <= 20:
-        number = int(value.strip())
-    else:
-        return None
-    return number if 0 < number <= maximum else None
-
-
 def _author(book: dict[str, Any]) -> str:
     """The book's authors as one line, or "" when the answer carries none we can show."""
     names: list[str] = []
@@ -169,13 +126,13 @@ def _author(book: dict[str, Any]) -> str:
         for entry in authors:
             if not isinstance(entry, dict):
                 continue
-            first = _text(entry.get("first_name"), 100)
-            last = _text(entry.get("last_name"), 100)
+            first = _fields.text(entry.get("first_name"), 100)
+            last = _fields.text(entry.get("last_name"), 100)
             name = " ".join(part for part in (first, last) if part)
             if name and name not in names:
                 names.append(name)
     if not names:
-        single = _text(book.get("author"), MAX_AUTHOR)
+        single = _fields.text(book.get("author"), MAX_AUTHOR)
         if single:
             names.append(single)
     return ", ".join(names)[:MAX_AUTHOR]
@@ -183,7 +140,7 @@ def _author(book: dict[str, Any]) -> str:
 
 def _page_url(value: object) -> str:
     """The catalogue page when it is https on an allowed host, else "" (the hit stays)."""
-    url = _text(value, MAX_URL)
+    url = _fields.text(value, MAX_URL)
     if not url:
         return ""
     try:
@@ -206,7 +163,7 @@ def _archive_identifier(value: object) -> str:
     Only archive.org (and its subdomains) is accepted; the path must start with one of the
     documented routes. The identifier is checked again against `IA_ID`.
     """
-    url = _text(value, MAX_URL)
+    url = _fields.text(value, MAX_URL)
     if not url:
         return ""
     try:
@@ -246,7 +203,7 @@ def _single_section_url(book: dict[str, Any]) -> str:
     if not isinstance(sections, list):
         return ""
     found = [
-        _text(section.get("listen_url"), MAX_URL)
+        _fields.text(section.get("listen_url"), MAX_URL)
         for section in sections
         if isinstance(section, dict)
     ]
@@ -267,10 +224,10 @@ def _result(book: object) -> SearchResult | None:
     """One API book as a result, or None when it cannot be shown safely."""
     if not isinstance(book, dict):
         return None
-    book_id = _text(book.get("id"), MAX_ID)
+    book_id = _fields.text(book.get("id"), MAX_ID)
     if not book_id or not ID.fullmatch(book_id):
         return None
-    title = _text(book.get("title"), MAX_TITLE)
+    title = _fields.text(book.get("title"), MAX_TITLE)
     if not title:
         return None
     author = _author(book)
@@ -285,7 +242,7 @@ def _result(book: object) -> SearchResult | None:
         title=title,
         page_url=_page_url(book.get("url_librivox")),
         size_bytes=None,  # the API states no size
-        duration_s=_positive_int(book.get("totaltimesecs"), MAX_SECONDS),
+        duration_s=_fields.positive_int(book.get("totaltimesecs"), MAX_SECONDS),
         kind="torrent",  # the Archive BitTorrent is the preferred download for every hit
         suggested_target="audiobooks",
         suggested_metadata=metadata,
@@ -347,14 +304,14 @@ def _find_book(books: list[Any], book_id: str) -> dict[str, Any] | None:
     for book in books:
         if not isinstance(book, dict):
             continue
-        if _text(book.get("id"), MAX_ID) == book_id:
+        if _fields.text(book.get("id"), MAX_ID) == book_id:
             return book
     return None
 
 
 def _plan(book: dict[str, Any], book_id: str) -> DownloadPlan:
     """The preferred Archive BitTorrent, or the one direct audio file as a fallback."""
-    title = _text(book.get("title"), MAX_TITLE)
+    title = _fields.text(book.get("title"), MAX_TITLE)
     title = sanitize_name(title, book_id) if title else book_id
     identifier = _ia_identifier(book)
     if identifier:
