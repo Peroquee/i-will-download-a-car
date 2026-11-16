@@ -16,6 +16,7 @@ import pytest
 from tests.helpers.app import started_client, stop_download_workers
 from tests.helpers.fake_qbittorrent import FakeQbittorrent, qbit_env
 from tests.helpers.fake_search import FakeAdapter, context, fake_registry, spec_for
+from tests.helpers.torrentfile import encode
 from ytp import torrentfile
 from ytp.safefetch import Fetched, FetchError, SafeFetcher, content_type_ok
 from ytp.search.base import DownloadPlan, SourceError, SourceSpec
@@ -519,7 +520,7 @@ def test_a_retry_whose_file_now_has_another_infohash_fails_readably(world):
     world.qbit.add_result = "Ok."
     other = dict(torrentfile.decode(TORRENT_FILE.read_bytes()))
     other[b"info"] = {**other[b"info"], b"name": b"other.txt"}  # another name, another hash
-    world.fetcher.files[TORRENT_URL] = torrentfile.encode(other)
+    world.fetcher.files[TORRENT_URL] = encode(other)
     answer = world.client.post("/api/jobs/1/retry")
     assert answer.status_code == 502
     assert "another infohash" in answer.json()["detail"]

@@ -92,7 +92,7 @@ def test_a_user_name_is_not_case_sensitive(app_client):
 def test_a_wrong_password_an_unknown_name_and_a_disabled_account_look_the_same(app_client):
     add_account(app_client, "alice")
     off = add_account(app_client, "bob")
-    accounts.set_disabled(db_of(app_client), off.id, True)
+    accounts.update(db_of(app_client), off.id, disabled=True)
     answers = []
     for name, password in [(ADMIN, "wrong password!!"), ("nobody", PASSWORD), ("bob", PASSWORD)]:
         browser = client_for(app_client, None)
@@ -526,7 +526,7 @@ def test_there_is_always_one_active_admin(app_client):
 
 def test_a_disabled_second_admin_does_not_count(app_client):
     deputy = add_account(app_client, "deputy", "admin")
-    accounts.set_disabled(db_of(app_client), deputy.id, True)
+    accounts.update(db_of(app_client), deputy.id, disabled=True)
     boss = accounts.find(db_of(app_client), ADMIN)[0]
     response = client_for(app_client, ADMIN).delete(f"/api/accounts/{boss.id}")
     assert response.status_code == 409

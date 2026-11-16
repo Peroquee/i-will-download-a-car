@@ -225,7 +225,7 @@ def test_windows_follow_the_wall_clock_over_a_daylight_saving_change():
 
 
 def test_an_irregular_pattern_has_no_windows():
-    assert windows(sm.NO_PATTERN, NOW, BERLIN, 10, 60) == []
+    assert windows(sm.Pattern(False, (), 0.0, 0), NOW, BERLIN, 10, 60) == []
     assert windows(sm.Pattern(False, (sm.Slot(1, 100, 3),), 0.3, 8), NOW, BERLIN, 10, 60) == []
 
 

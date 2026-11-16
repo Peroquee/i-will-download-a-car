@@ -374,7 +374,6 @@ def test_two_followers_share_one_subscription_and_it_ends_with_the_last(db, two)
     assert accounts.follow(db, "channel", sub.id, alice.id) is False
     accounts.follow(db, "channel", sub.id, bob.id)
     assert accounts.followers(db, "channel", sub.id) == [alice.id, bob.id]
-    assert accounts.follower_names(db, "channel", sub.id) == ["alice", "bob"]
     assert accounts.unfollow(db, "channel", sub.id, alice.id) == "kept"
     assert subscriptions.get(db, sub.id) is not None
     assert accounts.unfollow(db, "channel", sub.id, alice.id) == "none"
@@ -538,8 +537,8 @@ def test_a_new_hash_in_env_resets_the_password_and_the_sessions_and_repairs_the_
     boss = accounts.find(db, "boss")[0]
     token = accounts.new_session(db, boss.id)
     accounts.create_with_hash(db, "deputy", fast_hash(), "admin")
-    accounts.set_role(db, boss.id, "user")
-    accounts.set_disabled(db, boss.id, True)
+    accounts.update(db, boss.id, role="user")
+    accounts.update(db, boss.id, disabled=True)
     assert accounts.bootstrap_admin(db, "boss", fast_hash("the new password")) == "reset"
     again = accounts.find(db, "boss")
     assert again[0].is_admin

@@ -18,9 +18,7 @@ from ytp.feeds import FeedError
 from ytp.subscription_poller import (
     MAX_CHANNELS_PER_RUN,
     MAX_CHECKS_PER_MINUTE,
-    RETRY_MINUTES,
     SubscriptionPoller,
-    interval_for,
     new_entries,
 )
 from ytp.subscriptions import Subscription
@@ -81,19 +79,6 @@ def test_a_video_exactly_at_the_subscription_time_is_not_new():
 
 
 # --- who is due ---------------------------------------------------------------------------------------------
-
-
-def test_intervals_differ_per_channel_within_20_percent_and_are_stable():
-    ids = [f"UC{i:022d}" for i in range(200)]
-    minutes = {c: interval_for(sub(channel_id=c), 60).total_seconds() / 60 for c in ids}
-    assert all(48 <= m <= 72 for m in minutes.values())
-    assert len({round(m) for m in minutes.values()}) > 10, "they are spread, not all the same"
-    assert interval_for(sub(channel_id=ids[3]), 60) == interval_for(sub(channel_id=ids[3]), 60)
-
-
-def test_after_an_error_the_retry_is_sooner():
-    assert interval_for(sub(last_error="down"), 60) == timedelta(minutes=RETRY_MINUTES)
-    assert interval_for(sub(last_error="down"), 15) == timedelta(minutes=RETRY_MINUTES)
 
 
 @pytest.fixture

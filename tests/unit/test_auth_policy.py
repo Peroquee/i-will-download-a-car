@@ -186,7 +186,7 @@ def test_a_disabled_account_is_locked_out_at_once(app_client):
     alice = client_for(app_client, "alice")
     assert alice.get("/api/jobs").status_code == 200
     who = accounts.find(app_client.app.state.db, "alice")[0]
-    accounts.set_disabled(app_client.app.state.db, who.id, True)
+    accounts.update(app_client.app.state.db, who.id, disabled=True)
     assert alice.get("/api/jobs").status_code == 401
 
 
@@ -195,7 +195,7 @@ def test_a_disabled_admin_is_not_an_admin(app_client):
     deputy = client_for(app_client, second)
     assert deputy.get("/api/accounts").status_code == 200
     # a disabled admin has no session left, and a session made before could not pass either
-    accounts.set_disabled(app_client.app.state.db, second.id, True)
+    accounts.update(app_client.app.state.db, second.id, disabled=True)
     assert deputy.get("/api/accounts").status_code == 401
 
 
@@ -203,5 +203,5 @@ def test_a_role_change_applies_to_the_running_session(app_client):
     deputy = add_account(app_client, "deputy", "admin")
     browser = client_for(app_client, deputy)
     assert browser.get("/api/accounts").status_code == 200
-    accounts.set_role(app_client.app.state.db, deputy.id, "user")
+    accounts.update(app_client.app.state.db, deputy.id, role="user")
     assert browser.get("/api/accounts").status_code == 403

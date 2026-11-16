@@ -6,8 +6,8 @@ answer, so everything here **fails soft**: `LibraryRefresher.request_refresh` ne
 Jellyfin that is down or refuses the key is logged and retried a few times, and with no URL or
 key configured it does nothing at all.
 
-* `JellyfinClient` (standard library, synchronous, like the qBittorrent client): `ping`,
-  `list_libraries`, `refresh_library` (scan everything). The key goes in the `Authorization`
+* `JellyfinClient` (standard library, synchronous, like the qBittorrent client):
+  `refresh_library` (scan everything). The key goes in the `Authorization`
   header only, never in a URL, a log line or an error message.
 * `LibraryRefresher` adds the debounce. A batch of downloads finishing together (a season
   pack, ten files) calls `request_refresh` ten times; Jellyfin gets ONE `POST /Library/Refresh`,
@@ -32,7 +32,6 @@ folders under different prefixes and no path is ever translated.
 from __future__ import annotations
 
 import http.client
-import json
 import logging
 import threading
 import time
@@ -63,25 +62,6 @@ class JellyfinRequestError(JellyfinError):
     def __init__(self, message: str, status: int | None = None):
         super().__init__(message)
         self.status = status
-
-
-@dataclass(frozen=True)
-class Library:
-    name: str
-    item_id: str
-    locations: tuple[str, ...]
-    collection_type: str = ""
-
-    def has_folder(self, folder: str) -> bool:
-        """True if one of the library's locations ends in the folder `folder`."""
-        wanted = unicodedata.normalize("NFC", folder).casefold()
-        for location in self.locations:
-            last = unicodedata.normalize("NFC", location.replace("\\", "/").rstrip("/")).rsplit(
-                "/", 1
-            )[-1]
-            if last.casefold() == wanted:
-                return True
-        return False
 
 
 class JellyfinClient:
@@ -139,34 +119,6 @@ class JellyfinClient:
 
     # ------------------------------------------------------------------ the API
 
-    def ping(self) -> str:
-        """Jellyfin's version, from the public info endpoint (no key needed): is it up at all?"""
-        status, body = self._request("GET", "/System/Info/Public", auth=False)
-        if status != 200:
-            raise JellyfinRequestError(f"System/Info/Public answered {status}", status)
-        try:
-            return str(json.loads(body).get("Version", ""))
-        except (ValueError, AttributeError) as exc:
-            raise JellyfinUnavailable("Jellyfin returned an unreadable answer") from exc
-
-    def list_libraries(self) -> list[Library]:
-        status, body = self._request("GET", "/Library/VirtualFolders")
-        if status != 200:
-            raise JellyfinRequestError(f"Library/VirtualFolders answered {status}", status)
-        try:
-            items = json.loads(body)
-            return [
-                Library(
-                    name=str(item["Name"]),
-                    item_id=str(item["ItemId"]),
-                    locations=tuple(str(x) for x in item.get("Locations", [])),
-                    collection_type=str(item.get("CollectionType", "")),
-                )
-                for item in items
-            ]
-        except (ValueError, TypeError, KeyError) as exc:
-            raise JellyfinUnavailable("Jellyfin returned an unexpected library list") from exc
-
     def refresh_library(self) -> None:
         """Scan ALL libraries for new and changed files. This is the call that finds NEW files."""
         status, _ = self._request("POST", "/Library/Refresh")
@@ -205,7 +157,6 @@ class LibraryRefresher:
         self._clock = clock
         self._lock = threading.Lock()
         self._pending: _Pending | None = None
-        self.refreshes_sent = 0  # for tests and diagnostics
 
     @property
     def enabled(self) -> bool:
@@ -264,7 +215,6 @@ class LibraryRefresher:
         except JellyfinError as exc:
             self._retry_later(pending, exc)
             return False
-        self.refreshes_sent += 1
         return True
 
     def _send(self, client: JellyfinClient, pending: _Pending) -> None:

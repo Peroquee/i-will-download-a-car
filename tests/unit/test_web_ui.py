@@ -18,8 +18,10 @@ from tests.helpers.i18n import translations
 from tests.helpers.node import NODE, needs_node, require_node
 from ytp.config import Settings
 from ytp.main import create_app
-from ytp.metadata import METADATA_TYPES
 from ytp.web import STATIC_DIR, cross_site
+
+# The qBittorrent categories (and the media types) the server knows.
+METADATA_TYPES = ("movies", "series", "audiobooks", "music")
 
 HTML = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
 CSS = (STATIC_DIR / "app.css").read_text(encoding="utf-8")

@@ -17,7 +17,6 @@ from ytp.monitor import (
     KEY_JOBS,
     SILENT_POLLS,
     AlertMonitor,
-    disk_summary,
     vpn_condition,
     vpn_view,
 )
@@ -382,12 +381,6 @@ def test_an_unreadable_drive_is_not_an_alert_and_does_not_stop_the_other_checks(
     )
     m.run_once()
     assert kinds(db) == ["vpn_down"]
-    assert disk_summary(Path("/data"), broken) is None
-
-
-def test_the_disk_summary_has_percent_and_gigabytes():
-    summary = disk_summary(Path("/x"), lambda _p: Usage(2_000_000_000_000, 0, 500_000_000_000))
-    assert summary == {"free_percent": 25, "free_gb": 500, "total_gb": 2000}
 
 
 def test_a_failing_check_does_not_hide_the_others(db, caplog):
