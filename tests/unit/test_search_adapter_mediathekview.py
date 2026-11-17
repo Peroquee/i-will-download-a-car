@@ -36,8 +36,10 @@ EXPECTED_HOSTS = {
     "br.de",
     "zdf.de",
     "nrodlzdf-a.akamaihd.net",
+    "rbprogressivedl-a.akamaihd.net",
     "rodlzdf-a.akamaihd.net",
     "srstorage01-a.akamaihd.net",
+    "wdrmedien-a.akamaihd.net",
 }
 
 pytestmark = pytest.mark.security
@@ -104,7 +106,7 @@ def test_the_spec_is_the_reviewed_paperwork():
     assert "github.com/Peroquee" in SPEC.user_agent
 
 
-def test_the_allowed_hosts_are_the_recorded_broadcasters_and_cdns():
+def test_the_allowed_hosts_are_the_reviewed_broadcasters_and_cdns():
     assert set(SPEC.allowed_hosts) == EXPECTED_HOSTS
     for host in SPEC.allowed_hosts:
         assert host == host.lower().strip(".")
@@ -370,6 +372,30 @@ def test_a_missing_address_is_refused_after_the_hit_was_shown():
     )
     with pytest.raises(SourceError, match="no downloadable address"):
         instance.resolve(missing.item_id, deadline())
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://rbprogressivedl-a.akamaihd.net/video.mp4",  # Radio Bremen (#132)
+        "https://wdrmedien-a.akamaihd.net/medp/ondemand/x/1.mp4",  # WDR (real answer, #132)
+    ],
+)
+def test_resolve_accepts_an_item_on_a_new_ard_akamai_host(url):
+    """A resolve test, not only the gate: the hit reaches the download plan (#132)."""
+    instance, _ = searched("search.json")
+    item = _item_with(url)
+    instance._recent.put(item)
+    plan = instance.resolve(item.item_id, deadline())
+    assert (plan.kind, plan.url, plan.extension_hint) == ("direct", url, "mp4")
+
+
+def test_a_lookalike_akamai_host_is_still_refused():
+    with pytest.raises(SourceError, match=r"evil-a\.akamaihd\.net"):
+        _download_url(_item_with("https://evil-a.akamaihd.net/video.mp4"))
+    # Exact names, not a wildcard: a superstring or a suffix attack does not match.
+    assert not SPEC.allows_host("xrbprogressivedl-a.akamaihd.net")
+    assert not SPEC.allows_host("rbprogressivedl-a.akamaihd.net.evil.example")
 
 
 @pytest.mark.parametrize(
