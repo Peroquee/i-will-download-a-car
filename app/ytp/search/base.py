@@ -18,11 +18,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
+from ..targets import TARGETS
+
 # What a result is and how it is downloaded: a .torrent file (qBittorrent behind the VPN), a
 # plain file over HTTP (the DirectWorker, through the VPN proxy), or a YouTube video (yt-dlp).
 KINDS = ("torrent", "direct", "youtube")
-# The libraries a result can be filed into. The qBittorrent categories plus the yt-dlp targets.
-TARGETS = ("movies", "series", "audiobooks", "music", "podcast", "video")
 
 QUERY_MIN, QUERY_MAX = 2, 120
 _ITEM_ID = re.compile(r"[A-Za-z0-9._~:/@=+-]{1,200}")

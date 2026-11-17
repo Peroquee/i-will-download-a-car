@@ -23,12 +23,8 @@ shared with YouTube-as-podcast (#35) so both end up in one folder.
 
 from __future__ import annotations
 
-import errno
 import hashlib
 import logging
-import os
-import shutil
-import tempfile
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from email.utils import parsedate_to_datetime
@@ -37,6 +33,7 @@ from urllib.parse import urlsplit
 
 from . import timeutil
 from .feeds import FeedError, read_xml
+from .fileplace import move_file
 from .metadata import sanitize_name
 from .safefetch import FetchError, SafeFetcher, check_url, is_jpeg, is_png
 
@@ -274,24 +271,7 @@ def file_into(source: Path, library: Path, parts: tuple[str, ...], name: str) ->
     if already:
         source.unlink(missing_ok=True)
         return target
-    try:
-        os.replace(source, target)
-    except OSError as exc:
-        if exc.errno != errno.EXDEV:
-            raise
-        # Different file system: copy via a temporary name, so a crash or a full disk cannot
-        # leave a truncated file under the final name (review #91; same as organizer._copy).
-        # A short random name, not the target name + suffix: the target may already be at the
-        # file system's 255-byte limit.
-        descriptor, temporary = tempfile.mkstemp(prefix=".tmp-", dir=target.parent)
-        os.close(descriptor)
-        try:
-            shutil.copyfile(source, temporary)
-            shutil.copystat(source, temporary)
-            os.replace(temporary, target)
-        finally:
-            Path(temporary).unlink(missing_ok=True)
-        source.unlink(missing_ok=True)
+    move_file(source, target)
     return target
 
 

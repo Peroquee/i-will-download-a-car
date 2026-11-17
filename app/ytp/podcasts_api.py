@@ -70,6 +70,7 @@ from .apiutil import followed_view, may_use, problem, smart_views, visible_to
 from .metadata import Name, sanitize_name
 from .podcast_jobs import JOB_TYPE, PodcastWorker, episode_metadata
 from .podcasts import Podcast, PodcastError, PodcastFeedClient, normalise_feed_url
+from .submit import queue_job
 from .subscription_poller import PollBusy
 
 logger = logging.getLogger(__name__)
@@ -244,19 +245,22 @@ async def queue_episode(body: EpisodeRequest, request: Request) -> JSONResponse:
     folder = _folder_for(podcast, body.name, subscription.title if subscription else None)
     metadata = episode_metadata(folder, episode, podcast.feed_url, podcast.image_url)
     job, outcome = await asyncio.to_thread(
-        jobs.submit_job,
+        queue_job,
         db,
-        JOB_TYPE,
-        episode.key,
-        metadata.model_dump_json(),
-        priority=1 if body.high_priority else 0,
+        request.state.account.id,
+        lambda: jobs.submit_job(
+            db,
+            JOB_TYPE,
+            episode.key,
+            metadata.model_dump_json(),
+            priority=1 if body.high_priority else 0,
+        ),
+        event="podcast job",
+        wake=worker.wake,
     )
-    await asyncio.to_thread(accounts.add_job_owner, db, job.id, request.state.account.id)
-    logger.info("podcast job", extra={"job_id": job.id, "outcome": outcome})
     summary = {"id": job.id, "type": JOB_TYPE, "status": job.status}
     if outcome == "duplicate":
         return JSONResponse({**summary, "duplicate": True}, status_code=200)
-    worker.wake()
     return JSONResponse({**summary, "duplicate": False}, status_code=201)
 
 

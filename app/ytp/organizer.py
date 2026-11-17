@@ -37,7 +37,6 @@ import errno
 import logging
 import os
 import re
-import shutil
 import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -48,6 +47,7 @@ from pydantic_core import PydanticCustomError
 from .clients.jellyfin import LibraryRefresher
 from .clients.qbittorrent import Torrent
 from .config import Settings
+from .fileplace import place_file
 from .jobs import Job
 from .metadata import (
     AudiobookMetadata,
@@ -442,17 +442,6 @@ def plan_audio(
 # ------------------------------------------------------------------ doing it
 
 
-def _copy(source: Path, target: Path) -> None:
-    """Copy via a temporary name so a half-written file never has the final name."""
-    temporary = target.with_name(f".{target.name}.tmp-{os.getpid()}")
-    try:
-        shutil.copyfile(source, temporary)
-        shutil.copystat(source, temporary)
-        os.replace(temporary, target)
-    finally:
-        temporary.unlink(missing_ok=True)
-
-
 def result_note(result: OrganizeResult) -> str | None:
     """A short line for a job that is `done` although not every file was filed (#69).
 
@@ -516,7 +505,7 @@ def execute(plan: Plan, library: Path, downloads: Path) -> OrganizeResult:
                     f"cannot link {source.name} into the library: {exc.strerror}"
                 ) from exc
             try:
-                _copy(source, target)
+                place_file(source, target)
             except OSError as copy_exc:
                 raise OrganizeError(
                     f"cannot copy {source.name} into the library: {copy_exc.strerror}"

@@ -39,11 +39,9 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
-import errno
 import functools
 import json
 import logging
-import os
 import shutil
 import subprocess
 import threading
@@ -57,6 +55,7 @@ from typing import Any
 from . import workdir as workdir_module
 from . import youtube_cookies
 from .cancel import CancelToken, JobCancelled
+from .fileplace import move_file
 from .youtube import ProbeError, VideoRef, _SilentLogger, classify
 
 logger = logging.getLogger(__name__)
@@ -484,10 +483,8 @@ def place(
             placed.append(target)
             continue
         try:
-            os.replace(source, target)
+            move_file(source, target)
         except OSError as exc:
-            if exc.errno != errno.EXDEV:
-                raise DownloadFailed(f"could not file {target.name[:60]}: {exc.strerror}") from exc
-            shutil.move(str(source), str(target))
+            raise DownloadFailed(f"could not file {target.name[:60]}: {exc.strerror}") from exc
         placed.append(target)
     return placed

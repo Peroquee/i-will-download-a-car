@@ -79,12 +79,24 @@ from .youtube_jobs import JOB_TYPE as YOUTUBE_JOB_TYPE
 logger = logging.getLogger(__name__)
 
 STATUSES = ("queued", "downloading", "organizing", "done", "failed", "cancelled")
-# The jobs the app downloads itself (a worker thread reports their progress); the rest are
-# torrents, whose progress comes from qBittorrent.
-OWN_WORK = (YOUTUBE_JOB_TYPE, PODCAST_JOB_TYPE, DIRECT_JOB_TYPE)
+# The workers that download for the app: one per job type, and the attribute in `app.state`.
+WORKER_ATTRIBUTES = {
+    YOUTUBE_JOB_TYPE: "youtube_worker",
+    PODCAST_JOB_TYPE: "podcast_worker",
+    DIRECT_JOB_TYPE: "direct_worker",
+}
+# The jobs those workers run (a worker thread reports their progress); the rest are torrents,
+# whose progress comes from qBittorrent.
+OWN_WORK = tuple(WORKER_ATTRIBUTES)
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 200
 PROGRESS_CACHE_SECONDS = 3.0
+
+
+def worker_for(request: Request, job_type: str):
+    """The download worker of a job type, or None for a torrent/unknown type (or no worker)."""
+    attribute = WORKER_ATTRIBUTES.get(job_type)
+    return getattr(request.app.state, attribute, None) if attribute is not None else None
 
 
 def _season_tag(meta: dict) -> str:
@@ -204,20 +216,20 @@ class TorrentProgress:
         return self._torrents
 
 
-def job_progress(job: Job, torrents: dict[str, int], youtube: dict[int, int]) -> int | None:
+def job_progress(job: Job, torrents: dict[str, int], own_progress: dict[int, int]) -> int | None:
     if job.status in ("done", "organizing"):
         return 100
     if job.status != "downloading":
         return None
     if job.type in OWN_WORK:
-        return youtube.get(job.id)  # the workers' progress, by job id (one dict for all)
+        return own_progress.get(job.id)  # the workers' progress, by job id (one dict for all)
     return torrents.get(job.external_id.lower())
 
 
 def summarize(
     job: Job,
     torrents: dict[str, int],
-    youtube: dict[int, int],
+    own_progress: dict[int, int],
     dismissed: bool = False,
     queue_position: int | None = None,
     shared: bool = False,
@@ -230,7 +242,7 @@ def summarize(
         "status": job.status,
         "error": job.error,
         "note": job.note,
-        "progress": job_progress(job, torrents, youtube),
+        "progress": job_progress(job, torrents, own_progress),
         "can_retry": job.status in jobs.RESTARTABLE,
         "can_cancel": job.status in jobs.CANCELLABLE,
         "shared": shared,
@@ -267,14 +279,14 @@ async def list_jobs(request: Request, limit: int = DEFAULT_LIMIT, status: str | 
     torrents: dict[str, int] = {}
     if any(j.status == "downloading" and j.type not in OWN_WORK for j in rows):
         torrents = await asyncio.to_thread(request.app.state.torrent_progress.get)
-    worker = request.app.state.youtube_worker
-    youtube = dict(worker.progress) if worker is not None else {}
-    for other in (request.app.state.podcast_worker, request.app.state.direct_worker):
+    own_progress: dict[int, int] = {}
+    for attribute in WORKER_ATTRIBUTES.values():
+        other = getattr(request.app.state, attribute, None)
         if other is not None:
-            youtube.update(other.progress)
+            own_progress.update(other.progress)
     return {
         "jobs": [
-            summarize(j, torrents, youtube, j.id in hidden, ranks.get(j.id), j.id in shared)
+            summarize(j, torrents, own_progress, j.id in hidden, ranks.get(j.id), j.id in shared)
             for j in rows
         ],
         "counts": counts,
@@ -282,27 +294,16 @@ async def list_jobs(request: Request, limit: int = DEFAULT_LIMIT, status: str | 
 
 
 async def retry_job(job_id: int, request: Request):
-    db, failure = _db_or_503(request)
+    job, failure = await _own_job(request, job_id)
     if failure is not None:
         return failure
-    job = await asyncio.to_thread(jobs.get_job, db, job_id)
-    owner = visible_to(request)
-    if job is None:
-        return problem(404, "no such job")
-    if owner is not None and not await asyncio.to_thread(accounts.owns_job, db, job_id, owner):
-        # Somebody else's job looks exactly like one that does not exist.
-        return problem(404, "no such job")
+    db = request.app.state.db
     if job.status not in jobs.RESTARTABLE:
         return problem(409, "only a failed or cancelled job can be retried", job.id)
     metadata_json = json.dumps(job.metadata)
     # The download queues look the same from here; only the worker is different (#75).
-    download_workers = {
-        YOUTUBE_JOB_TYPE: request.app.state.youtube_worker,
-        PODCAST_JOB_TYPE: request.app.state.podcast_worker,
-        DIRECT_JOB_TYPE: request.app.state.direct_worker,
-    }
-    if job.type in download_workers:
-        worker = download_workers[job.type]
+    if job.type in OWN_WORK:
+        worker = worker_for(request, job.type)
         if worker is None:
             return problem(503, "the download worker is not running", job.id)
         queued, outcome = await asyncio.to_thread(
@@ -453,11 +454,7 @@ async def cancel_job(job_id: int, request: Request):
     if job.type == "magnet":
         await _remove_torrent(request, job)
     else:
-        worker = {
-            YOUTUBE_JOB_TYPE: state.youtube_worker,
-            PODCAST_JOB_TYPE: state.podcast_worker,
-            DIRECT_JOB_TYPE: state.direct_worker,
-        }.get(job.type)
+        worker = worker_for(request, job.type)
         if worker is not None:
             await asyncio.to_thread(worker.cancel, job.id)
     cancelled = await asyncio.to_thread(jobs.get_job, db, job_id)
@@ -509,11 +506,7 @@ async def set_job_priority(job_id: int, body: PriorityRequest, request: Request)
         return problem(409, "only a queued or downloading job can change its priority", job.id)
     updated = await asyncio.to_thread(jobs.get_job, db, job_id)
     if body.high_priority:  # let an idle download worker take the now-preferred job
-        worker = {
-            YOUTUBE_JOB_TYPE: request.app.state.youtube_worker,
-            PODCAST_JOB_TYPE: request.app.state.podcast_worker,
-            DIRECT_JOB_TYPE: request.app.state.direct_worker,
-        }.get(updated.type)
+        worker = worker_for(request, updated.type)
         if worker is not None:
             worker.wake()
     return summarize(updated, {}, {})
@@ -548,11 +541,7 @@ async def set_job_position(job_id: int, body: PositionRequest, request: Request)
         return problem(409, "only a queued job can change its position", job.id)
     after = await asyncio.to_thread(jobs.queue_order, db, None)
     await _mirror_queue_position(request, moved, before, after)
-    worker = {
-        YOUTUBE_JOB_TYPE: request.app.state.youtube_worker,
-        PODCAST_JOB_TYPE: request.app.state.podcast_worker,
-        DIRECT_JOB_TYPE: request.app.state.direct_worker,
-    }.get(moved.type)
+    worker = worker_for(request, moved.type)
     if worker is not None:
         worker.wake()
     ranks = await asyncio.to_thread(jobs.queue_ranks, db, owner)

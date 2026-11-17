@@ -54,7 +54,7 @@ from . import accounts, alertlog, jobs, podcast_backlog, storage
 from .apiutil import problem, visible_to
 from .clients.qbittorrent import Torrent
 from .jobs import Job
-from .jobs_api import OWN_WORK, job_label
+from .jobs_api import OWN_WORK, WORKER_ATTRIBUTES, job_label
 
 RECENT = 20
 HISTORY = 30
@@ -158,7 +158,8 @@ async def dashboard(request: Request, dismissed: int = 0):
         torrents = await asyncio.to_thread(state.torrent_progress.details)
     progress: dict[int, int] = {}
     details: dict[int, dict[str, int | None]] = {}
-    for worker in (state.youtube_worker, state.podcast_worker, state.direct_worker):
+    for attribute in WORKER_ATTRIBUTES.values():
+        worker = getattr(state, attribute, None)
         if worker is not None:
             progress.update(worker.progress)
             details.update(worker.details)

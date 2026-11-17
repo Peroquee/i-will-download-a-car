@@ -44,7 +44,6 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 
 from . import (
-    accounts,
     alerts_api,
     dashboard_api,
     jobs,
@@ -63,6 +62,7 @@ from .db import Database
 from .magnet import InvalidMagnet, infohash_from_magnet
 from .metadata import Metadata, Name, metadata_to_json
 from .netstatus import watchdog_view
+from .submit import queue_job
 from .youtube import InvalidVideoUrl, ProbeError, YoutubeProbe, parse_video_url
 from .youtube_jobs import JOB_TYPE as YOUTUBE_JOB_TYPE
 from .youtube_jobs import YoutubeJobMetadata, YoutubeWorker, job_external_id
@@ -100,18 +100,21 @@ async def add_magnet(body: MagnetRequest, request: Request) -> JSONResponse:
 
     infohash = infohash_from_magnet(body.magnet)
     category = body.metadata.type  # the metadata types are the qBittorrent category names
+    # The log line names the infohash, never the link: it can carry a private passkey.
     job, outcome = await asyncio.to_thread(
-        jobs.submit_magnet_job,
+        queue_job,
         db,
-        infohash,
-        metadata_to_json(body.metadata),
-        body.magnet,
-        priority=1 if body.high_priority else 0,
+        request.state.account.id,
+        lambda: jobs.submit_magnet_job(
+            db,
+            infohash,
+            metadata_to_json(body.metadata),
+            body.magnet,
+            priority=1 if body.high_priority else 0,
+        ),
+        event="magnet job",
+        details={"infohash": infohash},
     )
-    # Whoever asked sees the job (also when somebody asked for the same torrent before).
-    await asyncio.to_thread(accounts.add_job_owner, db, job.id, request.state.account.id)
-    # Log the infohash, never the link: it can carry tracker URLs with a private passkey.
-    logger.info("magnet job", extra={"job_id": job.id, "infohash": infohash, "outcome": outcome})
     summary = {"id": job.id, "infohash": infohash, "type": category, "status": job.status}
     if outcome == "duplicate":
         return JSONResponse({**summary, "duplicate": True}, status_code=200)
@@ -254,16 +257,19 @@ async def youtube_download(body: DownloadRequest, request: Request) -> JSONRespo
         album=(body.album or body.title) if body.target == "music" else None,
     )
     job, outcome = await asyncio.to_thread(
-        jobs.submit_job,
+        queue_job,
         db,
-        YOUTUBE_JOB_TYPE,
-        job_external_id(ref.video_id, body.target),
-        metadata.to_json(),
-        priority=1 if body.high_priority else 0,
-    )
-    await asyncio.to_thread(accounts.add_job_owner, db, job.id, request.state.account.id)
-    logger.info(
-        "youtube job", extra={"job_id": job.id, "video_id": ref.video_id, "outcome": outcome}
+        account.id,
+        lambda: jobs.submit_job(
+            db,
+            YOUTUBE_JOB_TYPE,
+            job_external_id(ref.video_id, body.target),
+            metadata.to_json(),
+            priority=1 if body.high_priority else 0,
+        ),
+        event="youtube job",
+        details={"video_id": ref.video_id},
+        wake=worker.wake,
     )
     summary = {
         "id": job.id,
@@ -274,7 +280,6 @@ async def youtube_download(body: DownloadRequest, request: Request) -> JSONRespo
     }
     if outcome == "duplicate":
         return JSONResponse({**summary, "duplicate": True}, status_code=200)
-    worker.wake()
     return JSONResponse({**summary, "duplicate": False}, status_code=201)
 
 

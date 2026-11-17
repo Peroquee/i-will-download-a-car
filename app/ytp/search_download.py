@@ -45,7 +45,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, StrictBool, StrictStr, ValidationError
 
-from . import accounts, jobs, resolution
+from . import jobs, resolution
 from .apiutil import (
     fetch_torrent_file,
     hand_to_qbittorrent,
@@ -61,6 +61,8 @@ from .metadata import metadata_to_json, parse_metadata
 from .safefetch import FetchError
 from .search.base import DownloadPlan, InvalidItemId, SourceError, SourceSpec, validate_item_id
 from .search.service import SearchBusy, SearchService, UnknownSource
+from .submit import queue_job
+from .targets import DIRECT_TARGETS, TORRENT_TARGETS, YOUTUBE_TARGETS
 from .torrentfile import inspect as inspect_torrent
 from .youtube import InvalidVideoUrl, parse_video_url
 from .youtube_jobs import JOB_TYPE as YOUTUBE_JOB_TYPE
@@ -69,9 +71,6 @@ from .youtube_jobs import YoutubeJobMetadata, job_external_id
 logger = logging.getLogger(__name__)
 
 RESOLVE_SECONDS = 20.0
-TORRENT_TARGETS = ("movies", "series", "audiobooks", "music")
-YOUTUBE_TARGETS = {"video": "video", "podcast": "podcast", "music": "music"}
-DIRECT_TARGETS = ("movies", "series", "audiobooks", "music", "video")
 
 
 class DownloadRequest(BaseModel):
@@ -252,17 +251,14 @@ async def _torrent(
     if url.lower().startswith("magnet:"):
         infohash = infohash_from_magnet(url)
         job, outcome = await asyncio.to_thread(
-            jobs.submit_magnet_job, state.db, infohash, metadata_json, url, priority=priority
-        )
-        await asyncio.to_thread(accounts.add_job_owner, state.db, job.id, request.state.account.id)
-        logger.info(
-            "search magnet job",
-            extra={
-                "job_id": job.id,
-                "infohash": infohash,
-                "source": body.source,
-                "outcome": outcome,
-            },
+            queue_job,
+            state.db,
+            request.state.account.id,
+            lambda: jobs.submit_magnet_job(
+                state.db, infohash, metadata_json, url, priority=priority
+            ),
+            event="search magnet job",
+            details={"infohash": infohash, "source": body.source},
         )
         if outcome == "duplicate":
             return _answer(job, "torrent", body.target, True, infohash=infohash)
@@ -283,21 +279,20 @@ async def _torrent(
         )
         return problem(502, f"the .torrent file could not be used: {reason}")
     job, outcome = await asyncio.to_thread(
-        jobs.submit_job,
+        queue_job,
         state.db,
-        "magnet",
-        info.infohash,
-        metadata_json,
-        torrent_source(body.source, url),
-        priority=priority,
+        request.state.account.id,
+        lambda: jobs.submit_job(
+            state.db,
+            "magnet",
+            info.infohash,
+            metadata_json,
+            torrent_source(body.source, url),
+            priority=priority,
+        ),
+        event="search torrent-file job",
+        details={"infohash": info.infohash, "source": body.source},
     )
-    await asyncio.to_thread(accounts.add_job_owner, state.db, job.id, request.state.account.id)
-    logger.info(
-        "search torrent-file job",
-        extra={
-            "job_id": job.id, "infohash": info.infohash, "source": body.source, "outcome": outcome,
-        },
-    )  # fmt: skip
     if outcome == "duplicate":
         return _answer(job, "torrent", body.target, True, infohash=info.infohash)
     failure = await upload_torrent_file(state.db, state.qbit, job, data, body.target)
@@ -341,26 +336,22 @@ async def _youtube(
     except ValidationError as error:
         return _metadata_problem(error)
     job, outcome = await asyncio.to_thread(
-        jobs.submit_job,
+        queue_job,
         state.db,
-        YOUTUBE_JOB_TYPE,
-        job_external_id(ref.video_id, target),
-        meta.to_json(),
-        priority=1 if body.high_priority else 0,
-    )
-    await asyncio.to_thread(accounts.add_job_owner, state.db, job.id, account.id)
-    logger.info(
-        "search youtube job",
-        extra={
-            "job_id": job.id,
-            "video_id": ref.video_id,
-            "source": body.source,
-            "outcome": outcome,
-        },
+        account.id,
+        lambda: jobs.submit_job(
+            state.db,
+            YOUTUBE_JOB_TYPE,
+            job_external_id(ref.video_id, target),
+            meta.to_json(),
+            priority=1 if body.high_priority else 0,
+        ),
+        event="search youtube job",
+        details={"video_id": ref.video_id, "source": body.source},
+        wake=worker.wake,
     )
     if outcome == "duplicate":
         return _answer(job, "youtube", body.target, True, video_id=ref.video_id)
-    worker.wake()
     return _answer(job, "youtube", body.target, False, video_id=ref.video_id)
 
 
@@ -392,26 +383,22 @@ async def _direct(
             return _metadata_problem(error)
         return problem(422, "metadata: unknown field")
     job, outcome = await asyncio.to_thread(
-        jobs.submit_job,
+        queue_job,
         state.db,
-        DIRECT_JOB_TYPE,
-        direct_external_id(body.source, item_id),
-        meta.to_json(),
-        priority=1 if body.high_priority else 0,
-    )
-    await asyncio.to_thread(accounts.add_job_owner, state.db, job.id, request.state.account.id)
-    logger.info(
-        "search direct job",
-        extra={
-            "job_id": job.id,
-            "source": body.source,
-            "host": _safe_host(plan.url),
-            "outcome": outcome,
-        },
+        request.state.account.id,
+        lambda: jobs.submit_job(
+            state.db,
+            DIRECT_JOB_TYPE,
+            direct_external_id(body.source, item_id),
+            meta.to_json(),
+            priority=1 if body.high_priority else 0,
+        ),
+        event="search direct job",
+        details={"source": body.source, "host": _safe_host(plan.url)},
+        wake=worker.wake,
     )
     if outcome == "duplicate":
         return _answer(job, "direct", body.target, True)
-    worker.wake()
     return _answer(job, "direct", body.target, False)
 
 
