@@ -148,6 +148,7 @@ Open Every Question And Window
     Go To    ${BASE_URL}/
     Reload Page
     IF    '${kind}' == 'phone'    Click Element    id:menu-open
+    # The phone menu's lighter surface is checked and pictured in 14_layout (#134).
     Wait Until Element Is Visible    id:howto-open    timeout=15s
     Click Element    id:howto-open
     Wait Until Element Is Visible    id:howto
