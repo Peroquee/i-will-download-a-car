@@ -314,6 +314,20 @@ def test_a_single_quoted_hash_reaches_the_proxy_literally(tmp_path: Path):
 
 
 @pytest.mark.security
+def test_the_app_renders_hardened_with_limits_and_a_stop_grace_period():
+    """#113: Compose itself accepts the hardening and turns the limits into numbers."""
+    app = rendered_config()["services"]["app"]
+    assert app["read_only"] is True
+    assert app["tmpfs"] == ["/tmp"]
+    assert app["cap_drop"] == ["ALL"]
+    assert app["security_opt"] == ["no-new-privileges:true"]
+    # Compose 2.x prints an int, Compose 5.x prints the bytes as a string; both are 1 GiB.
+    assert int(app["mem_limit"]) == 1073741824
+    assert app["pids_limit"] == 512
+    assert app["stop_grace_period"] == "30s"
+
+
+@pytest.mark.security
 def test_the_app_config_mount_is_never_created_by_docker():
     """A missing ./config/app must stop `up` instead of becoming a root-owned folder."""
     volumes = rendered_config()["services"]["app"]["volumes"]

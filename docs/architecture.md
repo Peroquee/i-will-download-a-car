@@ -41,7 +41,7 @@ sees the media folders; the app calls its API to refresh a library.
 |---|---|---|---|
 | `gluetun` | The VPN tunnel and a firewall that blocks everything not going through it. Also an HTTP proxy for yt-dlp (`:8888`, inside the stack only) and a control server (`:8000`, read-only key for the watchdog). | default bridge; publishes the qBittorrent UI port on `127.0.0.1` only | healthy only while the tunnel works |
 | `qbittorrent` | Torrent client. | **gluetun's network namespace** (`network_mode: service:gluetun`) | no network of its own: if gluetun is down it has none. Starts only when gluetun is healthy. |
-| `app` | FastAPI app (`app/ytp`): API, web page, SQLite job queue, schedulers, workers. | default bridge | runs as `PUID:PGID`; no published port |
+| `app` | FastAPI app (`app/ytp`): API, web page, SQLite job queue, schedulers, workers. | default bridge | runs as `PUID:PGID`; no published port; read-only root, no capabilities, `no-new-privileges`, 1 GiB / 512 pids, 30 s stop grace (#113) |
 | `proxy` | Caddy: the only way in. Refuses clients outside `LAN_SUBNET`, then asks for the login. Port 80 = the app, 8081 = the qBittorrent UI. | default bridge; published on `PROXY_BIND` only | starts after the app is healthy |
 | `watchdog` | Second layer: pauses all torrents when the VPN drops, checks the exit address, sends alerts, serves the status for the page's VPN bar. | default bridge | same image as the app; read-only, no capabilities |
 
