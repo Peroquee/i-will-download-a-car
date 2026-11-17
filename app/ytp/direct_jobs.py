@@ -257,39 +257,8 @@ class DirectWorker(QueueWorker):
         if job.external_id != job_external_id(meta.source, meta.item_id):
             self._fail(job, "the stored job data does not match its result; pick it again")
             return
-        try:
-            parts = urlsplit(meta.url)
-            host = parts.hostname or ""
-        except ValueError:
-            self._fail(job, "the download address is not one this source may use")
-            return
-        # The address was checked when the job was made; it is checked again now, with the
-        # current registry, because a stored address is not trusted for being stored (#86).
-        try:
-            host_allowed = self._host_allowed(meta.source, host)
-        except UnknownSource:
-            # The registry changed between queueing and running: say so, do not crash the job.
-            self._fail(job, "the search source is no longer available; pick the result again")
-            return
-        if (
-            parts.scheme != "https"
-            or not host
-            or parts.username is not None
-            or parts.password is not None
-            or not host_allowed
-        ):
-            self._fail(job, "the download address is not one this source may use")
-            return
-
-        def redirect_allowed(redirect_host: str) -> bool:
-            """The same registry rule on every redirect hop (review of #91)."""
-            try:
-                return self._host_allowed(meta.source, redirect_host)
-            except UnknownSource:
-                return False
-
-        if looks_like_playlist(meta.url, "", b""):
-            self._fail(job, "the result is a stream playlist, not a file")
+        redirect_allowed = self._check_address(job, meta)
+        if redirect_allowed is None:
             return
         library_key = LIBRARY_KEYS[meta.target]
         library = self.settings.library_path(library_key)
@@ -309,64 +278,21 @@ class DirectWorker(QueueWorker):
             shutil.rmtree(workdir)
         workdir_module.create(workdir)
         try:
-            free = shutil.disk_usage(workdir).free
-            needed = max(self._min_free, (meta.size_bytes or 0) + self._min_free)
-            if free < needed:
-                self._fail(
-                    job,
-                    f"not enough free space on the media volume ({free // 1024**2} MiB left, "
-                    f"{needed // 1024**2} MiB needed to start)",
-                )
+            downloaded = self._download(job, meta, workdir, max_bytes, redirect_allowed)
+            if downloaded is None:
                 return
-            logger.info("direct download starts", extra={"job_id": job.id, "source": meta.source})
-            part = workdir / "download.part"
-            try:
-                fetched = self.fetcher.download(
-                    meta.url,
-                    part,
-                    kind="media",
-                    max_bytes=max_bytes,
-                    deadline_seconds=DEADLINE_SECONDS,
-                    progress=self._progress(job),
-                    require_https=True,  # a redirect must not downgrade the download (#91 review)
-                    allow_host=redirect_allowed,  # ... and must stay on the source's hosts
-                )
-            except FetchError as error:
-                self._fail(job, error.message)
-                return
-            with part.open("rb") as handle:
-                head = handle.read(64)
-            if looks_like_playlist(fetched.url, fetched.content_type, head):
-                self._fail(job, "the server sent a stream playlist, not a file")
-                return
-            extension = choose_extension(
-                meta.extension_hint, meta.url, fetched.url, fetched.content_type
-            )
-            if extension is None:
-                self._fail(job, "the file type of this download is not recognised")
-                return
+            part, extension = downloaded
             if not jobs.transition(self.db, job.id, "organizing", expected=("downloading",)):
                 return  # someone else changed the job; leave it alone
-            # The planners pick video or audio files by extension: give the file its real one.
-            # The name is ours (the title), never the server's; cut it to the file system's
-            # BYTE limit so a long non-ASCII title cannot lose the finished download.
-            stem = _fit_name(
-                sanitize_name(meta.title, "download"),
-                len(extension.encode()) + (5 if meta.target == "video" else 0),
-            )
-            source_file = workdir / f"{stem}{extension}"
             try:
-                part.rename(source_file)
-            except OSError as error:
-                self._fail(job, f"could not name the file: {error.strerror or error}")
-                return
-            try:
-                note = self._file(meta, source_file, library)
+                named, note = self._name_and_file(job, meta, part, extension, workdir, library)
             except (OrganizeError, PodcastError) as error:
                 self._fail(job, getattr(error, "message", None) or str(error))
                 return
             except OSError as error:
                 self._fail(job, f"could not file it: {error.strerror or error}")
+                return
+            if not named:
                 return
             if jobs.transition(self.db, job.id, "done", expected=("organizing",), note=note):
                 logger.info("job done", extra={"job_id": job.id})
@@ -378,6 +304,120 @@ class DirectWorker(QueueWorker):
                     self._on_done()
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
+
+    def _check_address(self, job: Job, meta: DirectJobMetadata) -> Callable[[str], bool] | None:
+        """Validate the stored address; the redirect rule, or None after failing the job.
+
+        The address was checked when the job was made; it is checked again now, with the
+        current registry, because a stored address is not trusted for being stored (#86).
+        """
+        try:
+            parts = urlsplit(meta.url)
+            host = parts.hostname or ""
+        except ValueError:
+            self._fail(job, "the download address is not one this source may use")
+            return None
+        try:
+            host_allowed = self._host_allowed(meta.source, host)
+        except UnknownSource:
+            # The registry changed between queueing and running: say so, do not crash the job.
+            self._fail(job, "the search source is no longer available; pick the result again")
+            return None
+        if (
+            parts.scheme != "https"
+            or not host
+            or parts.username is not None
+            or parts.password is not None
+            or not host_allowed
+        ):
+            self._fail(job, "the download address is not one this source may use")
+            return None
+
+        def redirect_allowed(redirect_host: str) -> bool:
+            """The same registry rule on every redirect hop (review of #91)."""
+            try:
+                return self._host_allowed(meta.source, redirect_host)
+            except UnknownSource:
+                return False
+
+        if looks_like_playlist(meta.url, "", b""):
+            self._fail(job, "the result is a stream playlist, not a file")
+            return None
+        return redirect_allowed
+
+    def _download(
+        self,
+        job: Job,
+        meta: DirectJobMetadata,
+        workdir: Path,
+        max_bytes: int,
+        redirect_allowed: Callable[[str], bool],
+    ) -> tuple[Path, str] | None:
+        """Fetch the file into the work folder; `(part, extension)`, or None after failing."""
+        free = shutil.disk_usage(workdir).free
+        needed = max(self._min_free, (meta.size_bytes or 0) + self._min_free)
+        if free < needed:
+            self._fail(
+                job,
+                f"not enough free space on the media volume ({free // 1024**2} MiB left, "
+                f"{needed // 1024**2} MiB needed to start)",
+            )
+            return None
+        logger.info("direct download starts", extra={"job_id": job.id, "source": meta.source})
+        part = workdir / "download.part"
+        try:
+            fetched = self.fetcher.download(
+                meta.url,
+                part,
+                kind="media",
+                max_bytes=max_bytes,
+                deadline_seconds=DEADLINE_SECONDS,
+                progress=self._progress(job),
+                require_https=True,  # a redirect must not downgrade the download (#91 review)
+                allow_host=redirect_allowed,  # ... and must stay on the source's hosts
+            )
+        except FetchError as error:
+            self._fail(job, error.message)
+            return None
+        with part.open("rb") as handle:
+            head = handle.read(64)
+        if looks_like_playlist(fetched.url, fetched.content_type, head):
+            self._fail(job, "the server sent a stream playlist, not a file")
+            return None
+        extension = choose_extension(
+            meta.extension_hint, meta.url, fetched.url, fetched.content_type
+        )
+        if extension is None:
+            self._fail(job, "the file type of this download is not recognised")
+            return None
+        return part, extension
+
+    def _name_and_file(
+        self,
+        job: Job,
+        meta: DirectJobMetadata,
+        part: Path,
+        extension: str,
+        workdir: Path,
+        library: Path,
+    ) -> tuple[bool, str | None]:
+        """Give the download its final name, then file it; `(named, note)`.
+
+        The planners pick video or audio files by extension: give the file its real one. The
+        name is ours (the title), never the server's; cut it to the file system's BYTE limit so
+        a long non-ASCII title cannot lose the finished download.
+        """
+        stem = _fit_name(
+            sanitize_name(meta.title, "download"),
+            len(extension.encode()) + (5 if meta.target == "video" else 0),
+        )
+        source_file = workdir / f"{stem}{extension}"
+        try:
+            part.rename(source_file)
+        except OSError as error:
+            self._fail(job, f"could not name the file: {error.strerror or error}")
+            return False, None
+        return True, self._file(meta, source_file, library)
 
     def _file(self, meta: DirectJobMetadata, source: Path, library: Path) -> str | None:
         """Put the one file where the torrent organizer would put it. Returns the job note.

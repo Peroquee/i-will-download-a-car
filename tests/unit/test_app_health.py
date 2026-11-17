@@ -15,7 +15,7 @@ from starlette.testclient import TestClient
 from tests.helpers.app import ENV
 from ytp import __version__, jobs
 from ytp.config import Settings
-from ytp.db import Database
+from ytp.db import Database, DatabaseError
 from ytp.main import create_app
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -245,6 +245,27 @@ def test_health_is_503_when_the_database_folder_is_missing(tmp_path, capfd):
     log = capfd.readouterr().out
     assert '"msg": "database unavailable"' in log
     assert "make layout" in log
+
+
+def test_a_second_start_with_a_failing_open_degrades_instead_of_using_the_closed_database(
+    tmp_path, monkeypatch
+):
+    """#122: the per-run reset must not leave the previous, closed Database in AppState."""
+    config = tmp_path / "config"
+    config.mkdir(exist_ok=True)
+    settings = Settings.from_env({**ENV, "DATA_ROOT": str(tmp_path), "CONFIG_DIR": str(config)})
+    app = create_app(settings)
+    with TestClient(app) as client:  # opens the database, and closes it on exit
+        assert client.get("/health").status_code == 200
+
+    def fail(*args, **kwargs):
+        raise DatabaseError("boom", hint="fix it")
+
+    monkeypatch.setattr("ytp.main.Database.open", fail)
+    with TestClient(app) as client:
+        response = client.get("/health")
+    assert response.status_code == 503
+    assert response.json()["checks"]["database"].startswith("unavailable: boom")
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root can write anywhere")
