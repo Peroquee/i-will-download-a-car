@@ -32,6 +32,7 @@ from .direct_jobs import DirectWorker
 from .feeds import FeedClient
 from .jobs_api import TorrentProgress
 from .logging_setup import configure_logging
+from .logos import LogoService
 from .monitor import MONITOR_JOB_ID, MONITOR_SECONDS, AlertMonitor
 from .netstatus import InternetChecker
 from .organizer import FileOrganizer
@@ -85,6 +86,7 @@ class AppState:
     poller: SubscriptionPoller | None = None
     podcast_feeds: PodcastFeedClient | None = None
     fetcher: SafeFetcher | None = None
+    logos: LogoService | None = None
     search: SearchService | None = None
     podcast_worker: PodcastWorker | None = None
     podcast_poller: PodcastPoller | None = None
@@ -181,6 +183,27 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     fetcher = SafeFetcher(settings.podcast_proxy, blocked_networks=settings.fetch_blocked_networks)
     state.fetcher = fetcher
     state.podcast_feeds = PodcastFeedClient(fetcher)
+    # Subscription logos (#133): a podcast logo takes the feed's egress (PODCAST_PROXY), a channel
+    # logo the channel lookup's (YTDLP_PROXY). SafeFetcher speaks HTTP proxies only; with a
+    # socks5 proxy configured for yt-dlp, channel logos are simply not fetched rather than sent
+    # around the VPN.
+    channel_proxy = settings.ytdlp_proxy
+    channel_fetcher = (
+        SafeFetcher(channel_proxy, blocked_networks=settings.fetch_blocked_networks)
+        if not channel_proxy or channel_proxy.startswith("http://")
+        else None
+    )
+    state.logos = LogoService(
+        state.db,
+        settings.logo_dir,
+        channel_fetcher=channel_fetcher,
+        podcast_fetcher=fetcher,
+        resolver=state.channels,
+    )
+    if state.db is not None:
+        # Remove pictures of subscriptions that a crash ended without their delete route
+        # running (#133).
+        await asyncio.to_thread(state.logos.prune_orphans)
     # The search page (#86): the sources are fixed in code (ytp.search.REGISTRY).
     state.search = SearchService(
         SEARCH_REGISTRY,
@@ -295,6 +318,7 @@ def _start_scheduler(state: AppState, settings: Settings) -> None:
         # The list of a channel's newest videos comes from yt-dlp (the RSS feed is the
         # fallback: YouTube answers it with 404 for whole networks), through the same proxy.
         lister=ChannelLister(state.youtube, cookie_file=youtube_cookies.cookie_path(settings)),
+        logos=state.logos,
     )
     # New videos of subscribed channels go into the YouTube queue (#20). The feeds are
     # fetched through the same proxy as yt-dlp. The job always runs: which channels are due
@@ -311,6 +335,7 @@ def _start_scheduler(state: AppState, settings: Settings) -> None:
         state.podcast_worker,
         poll_minutes=settings.podcast_poll_minutes or 240,
         defaults=state.defaults,
+        logos=state.logos,
     )
     # "All episodes" of a feed (#45): a few at a time into the queue, only while there is room.
     state.backlog_feeder = BacklogFeeder(state.db, state.podcast_worker, settings)

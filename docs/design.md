@@ -105,6 +105,15 @@ arrow toggles. Rules:
   counts. A new search opens everything again; the state is not remembered.
 - No frame and no card: the section is separated by a line above it (`border-top`), as before.
 
+## Subscription logos (#133)
+
+A YouTube or podcast subscription shows its stored logo as a circle left of its name: 72 × 72 px,
+`border-radius: 50%`, `object-fit: cover`, the same on a computer and on a phone. Without a stored
+picture the same circle shows the first letter of the name on `--button`, so a row keeps its
+height. The logo is no control: no action, no focus ring, no button size of its own. It is one of
+the elements that may have rounded corners and a background (see below), not a frame around a
+section.
+
 ## Lines, not frames
 
 | Element | Separator |
@@ -115,7 +124,8 @@ arrow toggles. Rules:
 | a failed row | a 3 px red bar on the left (`.job-failed`), no outline |
 
 These may have a frame or rounded corners, and nothing else: form controls (`button`, `input`,
-`select`, `textarea`, `.segmented`), the logo and account chip, the status dots and the VPN dot, the
+`select`, `textarea`, `.segmented`), the logo and account chip, the subscription logo
+(`.sub-logo`, the picture and its fallback circle), the status dots and the VPN dot, the
 navigation highlight (`.nav-item`, `.nav-sub-item`), the storage bar with its swatches, the priority
 badge, windows (`dialog`) and the code chip inside the how-to window. The list is `framed` in
 `design_rules.json`; adding to it is a design decision.

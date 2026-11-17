@@ -115,6 +115,7 @@ def test_the_app_exposes_only_the_known_routes(tmp_path):
         "/api/jobs/dismiss-failed",
         "/api/subscriptions",  # channel subscriptions (#19)
         "/api/subscriptions/{subscription_id}",
+        "/api/subscriptions/{subscription_id}/logo",  # the stored channel avatar (#133)
         "/api/subscriptions/{subscription_id}/poll",  # check now (#27)
         "/api/podcasts/probe",  # podcasts (#34)
         "/api/podcasts/episode",
@@ -122,6 +123,7 @@ def test_the_app_exposes_only_the_known_routes(tmp_path):
         "/api/podcasts/backlog/{backlog_id}",
         "/api/podcasts",
         "/api/podcasts/{subscription_id}",
+        "/api/podcasts/{subscription_id}/logo",  # the stored feed image (#133)
         "/api/podcasts/{subscription_id}/poll",
         "/api/alerts",  # the alert log (#38)
         "/api/alerts/ack-all",

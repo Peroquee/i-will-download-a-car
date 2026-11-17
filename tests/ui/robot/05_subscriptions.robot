@@ -31,9 +31,46 @@ Removing A Subscription Takes Two Clicks
     Wait Until Keyword Succeeds    20s    0.5s    Subscription Rows Decrease    ${rows}
 
 Removing For Everyone Takes Two Clicks
-    ${row}=    Set Variable    xpath=//li[contains(@class,'job')][contains(.,'Seeded Channel')]
+    ${row}=    Set Variable    xpath=//li[contains(@class,'job')][contains(.,'Removable Channel')]
     Wait Until Element Is Visible    ${row}
     Click Button    ${row}//button[normalize-space(.)='Remove for everyone']
     Wait Until Element Is Visible    ${row}//button[normalize-space(.)='Really remove for everyone?']
     Click Button    ${row}//button[normalize-space(.)='Really remove for everyone?']
-    Wait Until Keyword Succeeds    20s    0.5s    Page Should Not Contain    Seeded Channel
+    Wait Until Keyword Succeeds    20s    0.5s    Page Should Not Contain    Removable Channel
+
+A Subscription Shows Its Logo As A Circle Left Of The Name
+    Wait Until Keyword Succeeds    15s    0.5s    The Subscription Logo Is Loaded
+    ${look}=    Execute Javascript
+    ...    const img = document.querySelector('#subs-youtube-list img.sub-logo');
+    ...    const name = img.closest('li').querySelector('.job-name');
+    ...    const style = getComputedStyle(img);
+    ...    return { radius: style.borderRadius, fit: style.objectFit,
+    ...             left: img.getBoundingClientRect().left,
+    ...             nameLeft: name.getBoundingClientRect().left,
+    ...             height: img.getBoundingClientRect().height };
+    Should Be Equal    ${look}[radius]    50%
+    Should Be Equal    ${look}[fit]    cover
+    Should Be True    ${look}[left] < ${look}[nameLeft]    msg=The logo is not left of the name.
+    Should Be True    ${look}[height] >= 60    msg=The logo is too small for the row.
+
+Without A Logo The First Letter Sits In The Same Circle
+    ${row}=    The Settings Channel Row
+    ${circle}=    Set Variable    ${row}//span[contains(@class,'sub-logo-fallback')]
+    Wait Until Element Is Visible    ${circle}
+    ${letter}=    Get Text    ${circle}
+    Should Be Equal    ${letter}    S    msg=The fallback circle does not show the first letter.
+
+The Subscription Rows Do Not Scroll Sideways On A Phone
+    [Setup]    Open A Phone    360    740
+    [Teardown]    Close The Phone
+    Go To    ${BASE_URL}/#subscriptions
+    Wait Until Element Is Visible    id:subs-youtube-group
+    Wait Until Keyword Succeeds    15s    0.5s    The Subscription Logo Is Loaded
+    Page Should Not Scroll Sideways    the subscriptions    360
+
+*** Keywords ***
+The Subscription Logo Is Loaded
+    ${loaded}=    Execute Javascript
+    ...    const img = document.querySelector('#subs-youtube-list img.sub-logo');
+    ...    return !!img && img.complete && img.naturalWidth > 0;
+    Should Be True    ${loaded}

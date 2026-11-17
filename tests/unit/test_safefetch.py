@@ -253,6 +253,7 @@ def test_ipv4_is_tried_before_ipv6():
         ("media", "image/png", False),
         ("image", "image/jpeg", True),
         ("image", "image/png", True),
+        ("image", "image/webp", True),
         ("image", "image/svg+xml", False),
         ("image", "text/html", False),
         ("json", "application/json; charset=utf-8", True),

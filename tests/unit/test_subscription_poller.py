@@ -156,6 +156,37 @@ def queued(db):
     return [(j.external_id, j.status, j.metadata) for j in jobs.list_jobs(db, limit=100)]
 
 
+class RecordingLogos:
+    def __init__(self):
+        self.channels: list[int] = []
+
+    def refresh_channel(self, sub):
+        self.channels.append(sub.id)
+        return True
+
+
+class BrokenLogos:
+    def refresh_channel(self, sub):
+        raise RuntimeError("the logo service broke")
+
+
+def test_a_poll_asks_for_the_subscription_logo(db):
+    sub_ = add(db)
+    feeds = FakeFeeds()
+    feeds.answers[CID] = feed(NEW)
+    logos = RecordingLogos()
+    make_poller(db, feeds, logos=logos).run_once()
+    assert logos.channels == [sub_.id]
+
+
+def test_a_logo_problem_never_fails_the_poll(db):
+    add(db)
+    feeds = FakeFeeds()
+    feeds.answers[CID] = feed(NEW)
+    result = make_poller(db, feeds, logos=BrokenLogos()).run_once()
+    assert (result.polled, result.queued, result.failed) == (1, 1, 0)
+
+
 def test_new_videos_are_queued_as_youtube_jobs_the_worker_can_run(db):
     sub_ = add(db)
     feeds = FakeFeeds()

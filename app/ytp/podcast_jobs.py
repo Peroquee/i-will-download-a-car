@@ -285,6 +285,7 @@ class PodcastPoller(SubscriptionPoller):
                 accounts.add_job_owner(self.db, job.id, follower)
             queued += outcome == "created"
         self._record(sub, None)
+        self._refresh_logo(sub, podcast.image_url)
         logger.info(
             "podcast polled",
             extra={"podcast_id": sub.id, "episodes": len(podcast.episodes), "queued": queued},

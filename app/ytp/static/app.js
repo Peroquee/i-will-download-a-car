@@ -845,16 +845,45 @@
     return label === key ? value + "p" : label;
   }
 
+  /* The logo of a subscription (#133): the picture the app stored, or the same circle with the
+     first letter of the name. `sub.logo` says whether a stored file exists. The browser never
+     asks YouTube or the podcast host: the picture comes from this app's own route. */
+  function subLogo(sub) {
+    var name = (subName(sub) || "").trim();
+    function fallback() {
+      var circle = document.createElement("span");
+      circle.className = "sub-logo sub-logo-fallback";
+      circle.setAttribute("aria-hidden", "true");
+      circle.textContent = (Array.from(name)[0] || "?").toUpperCase();
+      return circle;
+    }
+    if (!sub.logo) return fallback();
+    var image = document.createElement("img");
+    image.className = "sub-logo";
+    image.src = subPath(sub) + "/logo";
+    image.alt = "";
+    image.width = 72;
+    image.height = 72;
+    image.addEventListener("error", function () {
+      if (image.parentNode) image.parentNode.replaceChild(fallback(), image);
+    });
+    return image;
+  }
+
   function subRow(sub) {
     var li = document.createElement("li");
     li.className = "job" + (sub.last_error ? " job-failed" : "");
 
     var top = document.createElement("div");
     top.className = "job-top";
+    var head = document.createElement("div");
+    head.className = "sub-head";
+    head.appendChild(subLogo(sub));
     var name = document.createElement("span");
     name.className = "job-name";
     name.textContent = subName(sub);
-    top.appendChild(name);
+    head.appendChild(name);
+    top.appendChild(head);
     li.appendChild(top);
 
     var meta = document.createElement("div");

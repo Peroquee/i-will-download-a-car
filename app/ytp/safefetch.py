@@ -396,7 +396,7 @@ def make_dialer(proxy: str = "", ssl_context: ssl.SSLContext | None = None) -> D
 _FEED_OK = re.compile(r"(xml|rss|atom)$")
 _GENERIC_BINARY = {"application/octet-stream", "binary/octet-stream", "application/binary"}
 _MEDIA_EXTRA = {"application/ogg"}
-_IMAGE_OK = {"image/jpeg", "image/jpg", "image/png"}
+_IMAGE_OK = {"image/jpeg", "image/jpg", "image/png", "image/webp"}
 _TORRENT_OK = {"application/x-bittorrent"}
 _JSON_OK = {"application/json", "text/json", "text/plain"}
 # A JSON API may label its answer application/ld+json, application/problem+json, ...; every
@@ -437,6 +437,11 @@ def is_jpeg(head: bytes) -> bool:
 
 def is_png(head: bytes) -> bool:
     return head.startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def is_webp(head: bytes) -> bool:
+    """A WebP file: a RIFF container whose form type is WEBP."""
+    return len(head) >= 12 and head.startswith(b"RIFF") and head[8:12] == b"WEBP"
 
 
 def _size_text(max_bytes: int) -> str:

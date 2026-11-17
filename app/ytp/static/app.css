@@ -267,6 +267,19 @@ button.queue-handle { cursor: grab; touch-action: none; }
 .subs-groups { display: grid; gap: 16px; }
 .subs-group-title { margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--muted); letter-spacing: 0.04em; text-transform: uppercase; }
 .subs-group .job-list { margin-top: 0; }
+/* The logo of a subscription (#133): a circle left of the name. Without a stored picture, the
+   first letter sits in the same circle, so the row keeps its height either way. */
+.sub-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.sub-logo { flex: none; width: 72px; height: 72px; border-radius: 50%; object-fit: cover; }
+.sub-logo-fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--button);
+  color: var(--ink);
+  font-size: 24px;
+  font-weight: 600;
+}
 .skipped { font-size: 13px; color: var(--muted); }
 .skipped summary { cursor: pointer; }
 .skipped ul { margin: 6px 0 6px 18px; padding: 0; }

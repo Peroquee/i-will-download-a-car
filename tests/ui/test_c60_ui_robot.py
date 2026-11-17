@@ -42,8 +42,9 @@ from tests.helpers.fake_search import (
     result,
     spec_for,
 )
+from tests.helpers.images import png
 from tests.helpers.net import free_port
-from ytp import accounts, alertlog, subscriptions
+from ytp import accounts, alertlog, logos, subscriptions
 from ytp import jobs as job_store
 from ytp.channels import ChannelResolver
 from ytp.config import Settings
@@ -231,7 +232,7 @@ RSS = b"""<?xml version="1.0"?>
 
 
 class StubFeedFetcher:
-    def fetch_bytes(self, url, *, kind, max_bytes):
+    def fetch_bytes(self, url, *, kind, max_bytes, **options):
         return Fetched(str(url), "application/rss+xml", RSS, len(RSS))
 
 
@@ -308,6 +309,21 @@ def base_url(tmp_path_factory: pytest.TempPathFactory):
         app.state.podcast_worker.feeds = app.state.podcast_feeds
     if app.state.podcast_poller is not None:
         app.state.podcast_poller.feeds = app.state.podcast_feeds
+    # Subscription logos never leave the test app (#133): no channel resolver (the stand-in probe
+    # has no avatar anyway) and the stub fetcher for both kinds. The seeded picture is written
+    # straight to the logo folder below.
+    stub_fetcher = StubFeedFetcher()
+    app.state.logos = logos.LogoService(
+        app.state.db,
+        settings.logo_dir,
+        channel_fetcher=stub_fetcher,
+        podcast_fetcher=stub_fetcher,
+        resolver=None,
+    )
+    for name in ("poller", "podcast_poller"):
+        poller = getattr(app.state, name, None)
+        if poller is not None:
+            poller.logos = app.state.logos
 
     MAIN_APP["app"] = app
     db = app.state.db
@@ -317,6 +333,13 @@ def base_url(tmp_path_factory: pytest.TempPathFactory):
     channel, _ = subscriptions.add(db, "UC-SEEDED", "Seeded Channel")
     accounts.follow(db, "channel", channel.id, admin.id)
     accounts.follow(db, "channel", channel.id, alice.id)
+    # The stored logo the screenshot of the subscriptions page shows (#133); no fetch in a test.
+    logos.save(app.state.settings.logo_dir, "channel", channel.id, png())
+    # A channel the "remove for everyone" case takes away, so Seeded Channel (with its logo)
+    # is still on the page for the design guard's screenshots.
+    removable, _ = subscriptions.add(db, "UC-REMOVABLE", "Removable Channel")
+    accounts.follow(db, "channel", removable.id, admin.id)
+    accounts.follow(db, "channel", removable.id, alice.id)
     # The channel whose Settings window the subscription cases open (their starting state is reset
     # through the API before each case; no other case touches it).
     settings_channel, _ = subscriptions.add(db, "UC-SETTINGS", "Settings Channel")
