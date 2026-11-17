@@ -190,19 +190,18 @@ exists and its mutation was run.
 
 ### Which layer owns which behaviour (#126)
 
-The owner's rule, so that a UI change has one test to fix:
+The owner's rule (decision of 2026-11-16): both layers stay, and each owns a clear part.
 
-- **Node page tests own the page's pure rules.** `tests/unit/test_page_scripts.py` and the
-  browser-side tests in `tests/unit/test_web_ui.py` call `logic.js`/`dashboard.js` helpers directly:
-  path and tab parsing, counters, date and size formatting, escaping, and state that has no page.
-  Edge cases that are slow or impossible to stage in a browser belong here too.
-- **Robot owns every page flow.** Anything a person does — type, submit, tick, navigate, open a
-  dialog, see a result — is a `tests/ui/robot/` case. A node test must not replay one.
-
-When a node test only repeats a Robot case, delete it. The MR must prove the Robot case really
-covers it: break the production code the node test pinned, watch the Robot case fail (a **reverse
-mutation**), restore the code, and record the failing Robot case and the mutation in the MR
-description. The first deletions are the search and settings flows.
+- **Node/unit tests own the details.** `tests/unit/test_page_scripts.py`, the browser-side tests in
+  `tests/unit/test_web_ui.py` and the Python unit tests cover every edge case, limit ("exactly at the
+  limit", "one above"), error text and input variant. They are cheap, so be thorough here.
+- **Robot owns the flows.** Each page flow (type, submit, tick, navigate, open a dialog, see a
+  result) works end to end in a real browser in `tests/ui/robot/`: the happy path plus the most
+  important error path. The design guard is part of Robot.
+- **Overlap is allowed.** A node test is deleted only if it checks exactly what a Robot case checks
+  and nothing more. The MR must prove the Robot case really covers it: break the production code the
+  node test pinned, watch the Robot case fail (a **reverse mutation**), restore the code, and record
+  the failing Robot case and the mutation in the MR description. When in doubt, keep the test.
 
 ## Rules
 
