@@ -862,8 +862,8 @@
     image.className = "sub-logo";
     image.src = subPath(sub) + "/logo";
     image.alt = "";
-    image.width = 72;
-    image.height = 72;
+    image.width = 112;
+    image.height = 112;
     image.addEventListener("error", function () {
       if (image.parentNode) image.parentNode.replaceChild(fallback(), image);
     });
@@ -872,19 +872,12 @@
 
   function subRow(sub) {
     var li = document.createElement("li");
-    li.className = "job" + (sub.last_error ? " job-failed" : "");
+    li.className = "job sub-row" + (sub.last_error ? " job-failed" : "");
 
-    var top = document.createElement("div");
-    top.className = "job-top";
-    var head = document.createElement("div");
-    head.className = "sub-head";
-    head.appendChild(subLogo(sub));
     var name = document.createElement("span");
     name.className = "job-name";
     name.textContent = subName(sub);
-    head.appendChild(name);
-    top.appendChild(head);
-    li.appendChild(top);
+    li.appendChild(name);
 
     var meta = document.createElement("div");
     meta.className = "job-meta";
@@ -969,6 +962,13 @@
       buttons.appendChild(everyone);
     }
     li.appendChild(buttons);
+    // The row is two columns: the circle in its own column (as tall as the row lets it be) and
+    // everything else stacked on the right (#133).
+    var body = document.createElement("div");
+    body.className = "sub-body";
+    while (li.firstChild) body.appendChild(li.firstChild);
+    li.appendChild(subLogo(sub));
+    li.appendChild(body);
     return li;
   }
 

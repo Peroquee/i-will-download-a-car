@@ -267,10 +267,17 @@ button.queue-handle { cursor: grab; touch-action: none; }
 .subs-groups { display: grid; gap: 16px; }
 .subs-group-title { margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--muted); letter-spacing: 0.04em; text-transform: uppercase; }
 .subs-group .job-list { margin-top: 0; }
-/* The logo of a subscription (#133): a circle left of the name. Without a stored picture, the
-   first letter sits in the same circle, so the row keeps its height either way. */
-.sub-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.sub-logo { flex: none; width: 72px; height: 72px; border-radius: 50%; object-fit: cover; }
+/* The logo of a subscription (#133): its own column on the left, vertically centred and about
+   the row height minus the row's padding; the name, meta lines and actions stack on the right.
+   Without a stored picture the same circle and position show the first letter, so rows with and
+   without a logo line up. */
+.job.sub-row { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; }
+.sub-body { display: grid; gap: 6px; min-width: 0; }
+.sub-logo { width: 112px; height: 112px; border-radius: 50%; object-fit: cover; }
+@media (max-width: 520px) {
+  /* Two columns still leave the text column room on a 360 px phone. */
+  .sub-logo { width: 72px; height: 72px; }
+}
 .sub-logo-fallback {
   display: inline-flex;
   align-items: center;
