@@ -35,6 +35,42 @@ LIBRARY_VARS = {
     "youtube": "MEDIA_DIR_YOUTUBE",
 }
 
+# Every environment name `from_env` reads. One list, so `.env.example`, compose and
+# docs/configuration.md can be checked against it (tests/unit/test_app_config.py).
+ENV_SETTINGS = (
+    "LOG_LEVEL",
+    "APP_HOST",
+    "APP_PORT",
+    "DATA_ROOT",
+    "CONFIG_DIR",
+    *LIBRARY_VARS.values(),
+    "JELLYFIN_URL",
+    "JELLYFIN_API_KEY",
+    "QBIT_URL",
+    "QBIT_USER",
+    "QBIT_PASSWORD",
+    "UMASK",
+    "WATCHDOG_STATUS_URL",
+    "TRUSTED_PROXY",
+    "YTDLP_PROXY",
+    "YOUTUBE_PROBE_TIMEOUT",
+    "YOUTUBE_MAX_HEIGHT",
+    "SUBSCRIPTION_POLL_MINUTES",
+    "PODCAST_PROXY",
+    "PODCAST_POLL_MINUTES",
+    "MAGNET_STALL_DAYS",
+    "APP_ADMIN_USER",
+    "APP_ADMIN_PASSWORD_HASH",
+    "INTERNET_CHECK_HOST",
+    "INTERNET_CHECK_PORT",
+    "HOME_PUBLIC_IP",
+    "FETCH_BLOCKED_NETWORKS",
+    "SEARCH_SOURCES",
+    "SEARCH_DIRECT_MAX_GB",
+)
+# Development/test-only names: compose never passes them (docs/configuration.md says so).
+ENV_DEV_ONLY = frozenset({"APP_HOST", "APP_PORT", "CONFIG_DIR"})
+
 
 class ConfigError(Exception):
     """The environment is not usable. `problems` lists every reason, one per line."""
@@ -42,6 +78,16 @@ class ConfigError(Exception):
     def __init__(self, problems: list[str]):
         self.problems = problems
         super().__init__("invalid configuration:\n  " + "\n  ".join(problems))
+
+
+def _bounded_int(
+    raw: str, *, low: int, high: int, default: int, problems: list[str], message: str
+) -> int:
+    """A whole number in `low..high` from `raw`, or the default and a problem."""
+    if raw.isdigit() and low <= int(raw) <= high:
+        return int(raw)
+    problems.append(message)
+    return default
 
 
 @dataclass(frozen=True)
@@ -174,12 +220,15 @@ class Settings:
         # passes them. The image, its health check and the Caddyfile hard-code port 8000
         # (`EXPOSE 8000`, `/health` on 127.0.0.1:8000, `reverse_proxy app:8000`), so changing
         # the port in `.env` would not work anyway (#73).
-        port = 8000
         raw_port = text("APP_PORT", "8000")
-        if raw_port.isdigit() and 1 <= int(raw_port) <= 65535:
-            port = int(raw_port)
-        else:
-            problems.append(f"APP_PORT must be a port number (1-65535), got {raw_port!r}")
+        port = _bounded_int(
+            raw_port,
+            low=1,
+            high=65535,
+            default=8000,
+            problems=problems,
+            message=f"APP_PORT must be a port number (1-65535), got {raw_port!r}",
+        )
 
         # The path INSIDE the container. In `.env` the same name is the HOST path of the media
         # volume: compose mounts that at /data and never passes DATA_ROOT to the app (#73).
@@ -291,11 +340,14 @@ class Settings:
             problems.append("PODCAST_POLL_MINUTES must be 0 (off) or between 30 and 1440")
 
         raw_stall = text("MAGNET_STALL_DAYS", "7")
-        stall_days = 7
-        if raw_stall.isdigit() and 0 <= int(raw_stall) <= 365:
-            stall_days = int(raw_stall)
-        else:
-            problems.append("MAGNET_STALL_DAYS must be 0 (never) or a number of days up to 365")
+        stall_days = _bounded_int(
+            raw_stall,
+            low=0,
+            high=365,
+            default=7,
+            problems=problems,
+            message="MAGNET_STALL_DAYS must be 0 (never) or a number of days up to 365",
+        )
 
         admin_user = text("APP_ADMIN_USER", "admin")
         if accounts.check_username(admin_user):
@@ -313,13 +365,14 @@ class Settings:
         if check_host and not valid_host(check_host):
             problems.append("INTERNET_CHECK_HOST must be a host name or IP address, or empty")
         raw_check_port = text("INTERNET_CHECK_PORT", "443")
-        check_port = 443
-        if raw_check_port.isdigit() and 1 <= int(raw_check_port) <= 65535:
-            check_port = int(raw_check_port)
-        else:
-            problems.append(
-                f"INTERNET_CHECK_PORT must be a port number (1-65535), got {raw_check_port!r}"
-            )
+        check_port = _bounded_int(
+            raw_check_port,
+            low=1,
+            high=65535,
+            default=443,
+            problems=problems,
+            message=f"INTERNET_CHECK_PORT must be a port number (1-65535), got {raw_check_port!r}",
+        )
 
         blocked: list = []
         for name in ("HOME_PUBLIC_IP", "FETCH_BLOCKED_NETWORKS"):
@@ -342,11 +395,14 @@ class Settings:
             elif name not in search_sources:
                 search_sources.append(name)
         raw_max_gb = text("SEARCH_DIRECT_MAX_GB", "90")
-        direct_max_gb = 90
-        if raw_max_gb.isdigit() and 1 <= int(raw_max_gb) <= 2000:
-            direct_max_gb = int(raw_max_gb)
-        else:
-            problems.append("SEARCH_DIRECT_MAX_GB must be a number of GB between 1 and 2000")
+        direct_max_gb = _bounded_int(
+            raw_max_gb,
+            low=1,
+            high=2000,
+            default=90,
+            problems=problems,
+            message="SEARCH_DIRECT_MAX_GB must be a number of GB between 1 and 2000",
+        )
 
         if problems:
             raise ConfigError(problems)

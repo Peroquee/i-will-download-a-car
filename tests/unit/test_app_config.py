@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -9,7 +10,14 @@ import pytest
 from tests.helpers.app import ENV
 from tests.helpers.compose import environment_as_dict, load_compose, parse_env_file, services
 from tests.helpers.compose_cli import ENV_EXAMPLE, REPO_ROOT
-from ytp.config import LIBRARY_VARS, ConfigError, Settings, valid_folder_name
+from ytp.config import (
+    ENV_DEV_ONLY,
+    ENV_SETTINGS,
+    LIBRARY_VARS,
+    ConfigError,
+    Settings,
+    valid_folder_name,
+)
 
 
 def settings(**overrides: str | None) -> Settings:
@@ -190,6 +198,37 @@ def test_the_app_never_gets_the_host_side_settings():
     three are dev-only (the image and the Caddyfile fix the port at 8000) (#73)."""
     app = environment_as_dict(services(load_compose(REPO_ROOT / "docker-compose.yml"))["app"])
     assert not {"APP_HOST", "APP_PORT", "CONFIG_DIR", "DATA_ROOT"} & set(app)
+
+
+def test_every_environment_setting_is_named_where_it_is_documented():
+    """#122: one list in config.py, checked in both directions and against the real surfaces.
+
+    `from_env` must read exactly the names in the list; docs name all of them, the compose app
+    service receives all but the dev-only names and `DATA_ROOT` (the host path is mounted), and
+    `.env.example` names all but the dev-only names and the two addresses compose fixes itself.
+    """
+    source = (REPO_ROOT / "app/ytp/config.py").read_text(encoding="utf-8")
+    from_env = source.split("def from_env", 1)[1]
+    read = set(re.findall(r'(?:text|env\.get)\("([A-Z][A-Z0-9_]+)"', from_env))
+    read |= set(LIBRARY_VARS.values())  # read through the loop, not a literal
+    read |= {"HOME_PUBLIC_IP", "FETCH_BLOCKED_NETWORKS"}  # read through the loop
+    assert read == set(ENV_SETTINGS)
+
+    docs = (REPO_ROOT / "docs/configuration.md").read_text(encoding="utf-8")
+    for name in ENV_SETTINGS:
+        assert name in docs, f"{name} is not in docs/configuration.md"
+
+    app_env = set(
+        environment_as_dict(services(load_compose(REPO_ROOT / "docker-compose.yml"))["app"])
+    )
+    assert "DATA_ROOT" not in app_env, "the host path must not reach the app"
+    for name in set(ENV_SETTINGS) - ENV_DEV_ONLY - {"DATA_ROOT"}:
+        assert name in app_env, f"{name} is not in the compose app service"
+
+    example = parse_env_file(ENV_EXAMPLE)
+    compose_fixed = {"QBIT_URL", "WATCHDOG_STATUS_URL"}
+    for name in set(ENV_SETTINGS) - ENV_DEV_ONLY - compose_fixed:
+        assert name in example, f"{name} is not in .env.example"
 
 
 # --- networks podcast fetches never go to (issue #34 follow-up) --------------------------------

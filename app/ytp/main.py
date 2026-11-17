@@ -14,6 +14,7 @@ import threading
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 
 from fastapi import FastAPI, Response, status
 
@@ -62,10 +63,73 @@ logger = logging.getLogger(__name__)
 WORKER_STOP_SECONDS = 25
 
 
+@dataclass
+class AppState:
+    """Everything with a lifetime, declared once (issue #122).
+
+    `create_app` sets what can exist before startup; the lifespan fills the rest. One field
+    here replaces the same attribute being set to `None` in both places.
+    """
+
+    settings: Settings
+    started_at: float
+    db: Database | None = None
+    db_error: str | None = None
+    qbit: QbitClient | None = None
+    torrent_progress: TorrentProgress | None = None
+    scheduler: AppScheduler | None = None
+    jellyfin: LibraryRefresher | None = None
+    reconciler: Reconciler | None = None
+    priority: PriorityManager | None = None
+    defaults: ServerDefaults | None = None
+    poller: SubscriptionPoller | None = None
+    podcast_feeds: PodcastFeedClient | None = None
+    fetcher: SafeFetcher | None = None
+    search: SearchService | None = None
+    podcast_worker: PodcastWorker | None = None
+    podcast_poller: PodcastPoller | None = None
+    backlog_feeder: BacklogFeeder | None = None
+    monitor: AlertMonitor | None = None
+    watchdog_status: WatchdogStatusClient | None = None
+    internet: InternetChecker | None = None
+    youtube: YoutubeProbe | None = None
+    channels: ChannelResolver | None = None
+    youtube_worker: YoutubeWorker | None = None
+    youtube_worker_thread: threading.Thread | None = None
+    podcast_worker_thread: threading.Thread | None = None
+    direct_worker: DirectWorker | None = None
+    direct_worker_thread: threading.Thread | None = None
+    organizer: FileOrganizer | None = None
+    storage: StorageSampler | None = None
+    limiter: LoginLimiter | None = None
+    test_account: accounts.Account | None = None
+    trusted_proxies: auth.TrustedProxies | None = None
+    worker_stop: threading.Event | None = None
+    static_version: str = ""
+
+
+@dataclass(frozen=True)
+class WorkerRole:
+    """One worker thread: its label, and the AppState attributes of the worker and its thread."""
+
+    label: str
+    worker: str
+    thread: str
+
+
+# /health and the shutdown iterate this one list, so they cannot fall out of step.
+WORKERS = (
+    WorkerRole("youtube", "youtube_worker", "youtube_worker_thread"),
+    WorkerRole("podcasts", "podcast_worker", "podcast_worker_thread"),
+    WorkerRole("direct", "direct_worker", "direct_worker_thread"),
+)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    app.state.started_at = time.monotonic()  # /api/vpn says "starting" for a minute (#43)
-    settings: Settings = app.state.settings
+    state: AppState = app.state
+    state.started_at = time.monotonic()  # /api/vpn says "starting" for a minute (#43)
+    settings: Settings = state.settings
     configure_logging(settings.log_level)
     logger.info("starting", extra={"version": __version__, **settings.summary()})
     if not settings.jellyfin_configured:
@@ -89,8 +153,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.organizer = FileOrganizer(settings, app.state.jellyfin)
     # A database that cannot be opened must not hide behind a crash loop: the app stays up
     # "degraded", logs the reason and the fix, and /health answers 503 until it is restarted.
-    app.state.db = None
-    app.state.db_error = None
+    # Reset per run: a second lifespan (a TestClient entered twice) must not keep the closed
+    # database or the old error from the previous run when this open fails.
+    state.db = None
+    state.db_error = None
     try:
         app.state.db = Database.open(settings.database_path)
         logger.info("database ready", extra={"path": str(settings.database_path)})
@@ -105,214 +171,209 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         jobs.set_magnet_transferring(app.state.db, False)
     # The dashboard's storage sizes (#82): a background walk after downloads finish (debounced)
     # and once at start when nothing is cached yet. Never while the dashboard polls.
-    app.state.storage = None
+    state.storage = None
     if app.state.db is not None:
         app.state.storage = StorageSampler(app.state.db, settings)
         app.state.storage.start()
         app.state.storage.ensure_cached()
-    # YouTube downloads (#18): the database is the queue, one worker thread runs it.
-    app.state.youtube_worker = None
-    app.state.youtube_worker_thread = None
-    worker_stop = threading.Event()
-    if app.state.db is not None:
-        app.state.youtube_worker = YoutubeWorker(
-            app.state.db,
-            settings,
-            YoutubeDownloader(
-                proxy=settings.ytdlp_proxy,
-                max_height=settings.youtube_max_height,
-                # What an admin set as the server-wide default (#79) wins over the .env value.
-                max_height_source=app.state.defaults.max_height,
-                # The admin's YouTube login cookies, if one was stored (#46).
-                cookie_file=youtube_cookies.cookie_path(settings),
-            ),
-            app.state.jellyfin,
-            on_done=app.state.storage.request,
-        )
-        app.state.youtube_worker_thread = threading.Thread(
-            target=app.state.youtube_worker.run, args=(worker_stop,), name="youtube", daemon=True
-        )
-        app.state.youtube_worker_thread.start()
-    # Podcast episodes (#34): the same kind of queue and worker thread. Feeds and files are
-    # fetched through SafeFetcher (public addresses only, through the VPN proxy).
+    # The one SafeFetcher (podcasts, search sources, .torrent files): public addresses only,
+    # through the VPN proxy.
     fetcher = SafeFetcher(settings.podcast_proxy, blocked_networks=settings.fetch_blocked_networks)
-    app.state.fetcher = fetcher  # .torrent files from a search source come through it too (#90)
-    app.state.podcast_feeds = PodcastFeedClient(fetcher)
-    # The search page (#86): the sources are fixed in code (ytp.search.REGISTRY); their requests
-    # go out through the same fetcher as the podcasts, i.e. public addresses only, through the VPN.
-    app.state.search = SearchService(
+    state.fetcher = fetcher
+    state.podcast_feeds = PodcastFeedClient(fetcher)
+    # The search page (#86): the sources are fixed in code (ytp.search.REGISTRY).
+    state.search = SearchService(
         SEARCH_REGISTRY,
         settings,
-        lambda: app.state.db,
+        lambda: state.db,
         AdapterContext(settings=settings, fetcher=fetcher),
     )
-    logger.info("search sources", extra={"enabled": app.state.search.enabled_names()})
-    # Direct downloads from the search page (#91): the same kind of queue and worker thread; the
-    # file comes through the same fetcher and is filed with the organizer's planners.
-    app.state.direct_worker = None
-    app.state.direct_worker_thread = None
-    if app.state.db is not None:
-        search = app.state.search
-        app.state.direct_worker = DirectWorker(
-            app.state.db,
-            settings,
-            fetcher,
-            app.state.jellyfin,
-            host_allowed=lambda source, host: search.spec(source).allows_host(host),
-            on_done=app.state.storage.request,
-        )
-        app.state.direct_worker_thread = threading.Thread(
-            target=app.state.direct_worker.run, args=(worker_stop,), name="direct", daemon=True
-        )
-        app.state.direct_worker_thread.start()
-    app.state.podcast_worker = None
-    app.state.podcast_worker_thread = None
-    if app.state.db is not None:
-        app.state.podcast_worker = PodcastWorker(
-            app.state.db,
-            settings,
-            app.state.podcast_feeds,
-            app.state.jellyfin,
-            on_done=app.state.storage.request,
-        )
-        app.state.podcast_worker_thread = threading.Thread(
-            target=app.state.podcast_worker.run, args=(worker_stop,), name="podcasts", daemon=True
-        )
-        app.state.podcast_worker_thread.start()
-    # The scheduler needs the database (its jobs keep their state there).
-    app.state.scheduler = None
-    app.state.reconciler = None
-    app.state.priority = None
-    app.state.poller = None
-    app.state.podcast_poller = None
-    app.state.backlog_feeder = None
-    app.state.monitor = None
-    if app.state.db is not None:
-        app.state.scheduler = AppScheduler(app.state.db)
-        app.state.scheduler.start()
-        if app.state.qbit is not None:
-            # Turns finished torrents into organized files (#15); the organizer arrives with #16.
-            app.state.reconciler = Reconciler(
-                app.state.db,
-                app.state.qbit,
-                app.state.organizer,
-                on_organized=app.state.storage.request,
-                stall_seconds=settings.magnet_stall_days * 86400,
-                downloads_dir=settings.downloads_dir,
-            )
-            app.state.scheduler.add_interval_job(
-                app.state.reconciler.run_once,
-                job_id=RECONCILE_JOB_ID,
-                seconds=RECONCILE_SECONDS,
-                run_immediately=True,
-            )
-            # Holds normal torrents back while a high-priority job downloads (#51). The
-            # watchdog status keeps a VPN/egress pause intact (the watchdog's policy wins).
-            app.state.priority = PriorityManager(
-                app.state.db, app.state.qbit, app.state.watchdog_status
-            )
-            app.state.scheduler.add_interval_job(
-                app.state.priority.tick,
-                job_id=PRIORITY_JOB_ID,
-                seconds=PRIORITY_SECONDS,
-                run_immediately=True,
-            )
-        # The poller also serves the "check now" button, so it exists even when the schedule is off.
-        app.state.poller = SubscriptionPoller(
-            app.state.db,
-            FeedClient(settings.ytdlp_proxy),
-            app.state.youtube_worker,
-            poll_minutes=settings.subscription_poll_minutes or 60,
-            defaults=app.state.defaults,
-            probe=app.state.youtube,  # lives, premieres and Shorts are left out (#39)
-            # The list of a channel's newest videos comes from yt-dlp (the RSS feed is the
-            # fallback: YouTube answers it with 404 for whole networks), through the same proxy.
-            lister=ChannelLister(
-                app.state.youtube, cookie_file=youtube_cookies.cookie_path(settings)
-            ),
-        )
-        # New videos of subscribed channels go into the YouTube queue (#20). The feeds are
-        # fetched through the same proxy as yt-dlp. The job always runs: which channels are due
-        # is decided per subscription (#79), and an admin can switch polling on later.
-        app.state.scheduler.add_interval_job(
-            app.state.poller.run_once, job_id=POLL_JOB_ID, seconds=POLL_JOB_SECONDS
-        )
-        if settings.subscription_poll_minutes == 0:
-            logger.info("channel polling is paused by default (SUBSCRIPTION_POLL_MINUTES=0)")
-        # Podcast feeds, the same way (#34); slower, and the "check now" button works regardless.
-        app.state.podcast_poller = PodcastPoller(
-            app.state.db,
-            app.state.podcast_feeds,
-            app.state.podcast_worker,
-            poll_minutes=settings.podcast_poll_minutes or 240,
-            defaults=app.state.defaults,
-        )
-        # "All episodes" of a feed (#45): a few at a time into the queue, only while there is room.
-        app.state.backlog_feeder = BacklogFeeder(app.state.db, app.state.podcast_worker, settings)
-        app.state.scheduler.add_interval_job(
-            app.state.backlog_feeder.tick, job_id=BACKLOG_JOB_ID, seconds=BACKLOG_SECONDS
-        )
-        app.state.scheduler.add_interval_job(
-            app.state.podcast_poller.run_once,
-            job_id=PODCAST_POLL_JOB_ID,
-            seconds=POLL_JOB_SECONDS,
-        )
-        if settings.podcast_poll_minutes == 0:
-            logger.info("podcast polling is paused by default (PODCAST_POLL_MINUTES=0)")
-        # Notices what a person should know about and writes the alert log (#38).
-        app.state.monitor = AlertMonitor(
-            app.state.db, app.state.watchdog_status, settings.data_root
-        )
-        app.state.scheduler.add_interval_job(
-            app.state.monitor.run_once,
-            job_id=MONITOR_JOB_ID,
-            seconds=MONITOR_SECONDS,
-        )
-        if app.state.jellyfin.enabled:
-            # Sends the debounced library refresh once things have been quiet for a while.
-            app.state.scheduler.add_interval_job(
-                app.state.jellyfin.flush_due, job_id="jellyfin-refresh", seconds=5
-            )
+    logger.info("search sources", extra={"enabled": state.search.enabled_names()})
+    # The workers and the scheduler are two groups; each starts and stops as a unit (#122).
+    state.worker_stop = threading.Event()
+    _start_workers(state, settings)
+    _start_scheduler(state, settings)
     try:
         yield
     finally:
-        worker_stop.set()
-        # Stop the running downloads through their own CancelToken (reason SHUTDOWN, #128), and
-        # wake idle workers: otherwise each would sit in its idle wait for up to five seconds.
-        # `run_one` returns an interrupted job to `queued`, not `cancelled` (#117).
-        workers = (
-            (app.state.youtube_worker, app.state.youtube_worker_thread),
-            (app.state.podcast_worker, app.state.podcast_worker_thread),
-            (app.state.direct_worker, app.state.direct_worker_thread),
+        _stop(state)
+
+
+def _start_thread(worker, stop: threading.Event, name: str) -> threading.Thread:
+    thread = threading.Thread(target=worker.run, args=(stop,), name=name, daemon=True)
+    thread.start()
+    return thread
+
+
+def _start_workers(state: AppState, settings: Settings) -> None:
+    """Create and start the three download workers (#18, #34, #91)."""
+    if state.db is None:
+        return
+    stop = state.worker_stop
+    assert stop is not None
+    on_done = state.storage.request if state.storage is not None else None
+    # YouTube downloads (#18): the database is the queue, one worker thread runs it.
+    state.youtube_worker = YoutubeWorker(
+        state.db,
+        settings,
+        YoutubeDownloader(
+            proxy=settings.ytdlp_proxy,
+            max_height=settings.youtube_max_height,
+            # What an admin set as the server-wide default (#79) wins over the .env value.
+            max_height_source=state.defaults.max_height,
+            # The admin's YouTube login cookies, if one was stored (#46).
+            cookie_file=youtube_cookies.cookie_path(settings),
+        ),
+        state.jellyfin,
+        on_done=on_done,
+    )
+    state.youtube_worker_thread = _start_thread(state.youtube_worker, stop, "youtube")
+    # Direct downloads from the search page (#91): the same kind of queue and worker thread.
+    assert state.fetcher is not None
+    assert state.search is not None
+    search = state.search
+    state.direct_worker = DirectWorker(
+        state.db,
+        settings,
+        state.fetcher,
+        state.jellyfin,
+        host_allowed=lambda source, host: search.spec(source).allows_host(host),
+        on_done=on_done,
+    )
+    state.direct_worker_thread = _start_thread(state.direct_worker, stop, "direct")
+    # Podcast episodes (#34): the same kind of queue and worker thread.
+    assert state.podcast_feeds is not None
+    state.podcast_worker = PodcastWorker(
+        state.db,
+        settings,
+        state.podcast_feeds,
+        state.jellyfin,
+        on_done=on_done,
+    )
+    state.podcast_worker_thread = _start_thread(state.podcast_worker, stop, "podcasts")
+
+
+def _start_scheduler(state: AppState, settings: Settings) -> None:
+    """Start the scheduler and everything that runs on it (#12, #15, #20, #34, #38, #45)."""
+    if state.db is None:
+        return
+    state.scheduler = AppScheduler(state.db)
+    state.scheduler.start()
+    if state.qbit is not None:
+        # Turns finished torrents into organized files (#15); the organizer arrives with #16.
+        state.reconciler = Reconciler(
+            state.db,
+            state.qbit,
+            state.organizer,
+            on_organized=state.storage.request if state.storage is not None else None,
+            stall_seconds=settings.magnet_stall_days * 86400,
+            downloads_dir=settings.downloads_dir,
         )
-        for worker, _thread in workers:
-            if worker is not None:
-                stop = getattr(worker, "stop_all", None)
-                if stop is not None:
-                    stop()
-                else:  # a test double without the cancel machinery: at least wake it
-                    worker.wake()
-        deadline = time.monotonic() + WORKER_STOP_SECONDS
-        for worker, thread in workers:
-            if thread is None:
-                continue
-            thread.join(max(0.0, deadline - time.monotonic()))
-            if thread.is_alive():
-                logger.warning(
-                    "worker thread still running at shutdown",
-                    extra={"worker": worker.label if worker is not None else "?"},
-                )
-        if app.state.poller is not None:
-            app.state.poller.stop.set()  # a run in progress ends after its current channel
-        if app.state.podcast_poller is not None:
-            app.state.podcast_poller.stop.set()
-        if app.state.scheduler is not None:
-            app.state.scheduler.shutdown()
-        if app.state.storage is not None:
-            app.state.storage.stop()
-        if app.state.db is not None:
-            app.state.db.close()
-        logger.info("stopped")
+        state.scheduler.add_interval_job(
+            state.reconciler.run_once,
+            job_id=RECONCILE_JOB_ID,
+            seconds=RECONCILE_SECONDS,
+            run_immediately=True,
+        )
+        # Holds normal torrents back while a high-priority job downloads (#51). The
+        # watchdog status keeps a VPN/egress pause intact (the watchdog's policy wins).
+        state.priority = PriorityManager(state.db, state.qbit, state.watchdog_status)
+        state.scheduler.add_interval_job(
+            state.priority.tick,
+            job_id=PRIORITY_JOB_ID,
+            seconds=PRIORITY_SECONDS,
+            run_immediately=True,
+        )
+    # The poller also serves the "check now" button, so it exists even when the schedule is off.
+    state.poller = SubscriptionPoller(
+        state.db,
+        FeedClient(settings.ytdlp_proxy),
+        state.youtube_worker,
+        poll_minutes=settings.subscription_poll_minutes or 60,
+        defaults=state.defaults,
+        probe=state.youtube,  # lives, premieres and Shorts are left out (#39)
+        # The list of a channel's newest videos comes from yt-dlp (the RSS feed is the
+        # fallback: YouTube answers it with 404 for whole networks), through the same proxy.
+        lister=ChannelLister(state.youtube, cookie_file=youtube_cookies.cookie_path(settings)),
+    )
+    # New videos of subscribed channels go into the YouTube queue (#20). The feeds are
+    # fetched through the same proxy as yt-dlp. The job always runs: which channels are due
+    # is decided per subscription (#79), and an admin can switch polling on later.
+    state.scheduler.add_interval_job(
+        state.poller.run_once, job_id=POLL_JOB_ID, seconds=POLL_JOB_SECONDS
+    )
+    if settings.subscription_poll_minutes == 0:
+        logger.info("channel polling is paused by default (SUBSCRIPTION_POLL_MINUTES=0)")
+    # Podcast feeds, the same way (#34); slower, and the "check now" button works regardless.
+    state.podcast_poller = PodcastPoller(
+        state.db,
+        state.podcast_feeds,
+        state.podcast_worker,
+        poll_minutes=settings.podcast_poll_minutes or 240,
+        defaults=state.defaults,
+    )
+    # "All episodes" of a feed (#45): a few at a time into the queue, only while there is room.
+    state.backlog_feeder = BacklogFeeder(state.db, state.podcast_worker, settings)
+    state.scheduler.add_interval_job(
+        state.backlog_feeder.tick, job_id=BACKLOG_JOB_ID, seconds=BACKLOG_SECONDS
+    )
+    state.scheduler.add_interval_job(
+        state.podcast_poller.run_once,
+        job_id=PODCAST_POLL_JOB_ID,
+        seconds=POLL_JOB_SECONDS,
+    )
+    if settings.podcast_poll_minutes == 0:
+        logger.info("podcast polling is paused by default (PODCAST_POLL_MINUTES=0)")
+    # Notices what a person should know about and writes the alert log (#38).
+    state.monitor = AlertMonitor(state.db, state.watchdog_status, settings.data_root)
+    state.scheduler.add_interval_job(
+        state.monitor.run_once,
+        job_id=MONITOR_JOB_ID,
+        seconds=MONITOR_SECONDS,
+    )
+    if state.jellyfin is not None and state.jellyfin.enabled:
+        # Sends the debounced library refresh once things have been quiet for a while.
+        state.scheduler.add_interval_job(
+            state.jellyfin.flush_due, job_id="jellyfin-refresh", seconds=5
+        )
+
+
+def _stop(state: AppState) -> None:
+    """Stop the workers, the pollers, the scheduler, the storage sampler and the database."""
+    if state.worker_stop is not None:
+        state.worker_stop.set()
+    # Stop the running downloads through their own CancelToken (reason SHUTDOWN, #128), and
+    # wake idle workers: otherwise each would sit in its idle wait for up to five seconds.
+    # `run_one` returns an interrupted job to `queued`, not `cancelled` (#117).
+    workers = [(role, getattr(state, role.worker), getattr(state, role.thread)) for role in WORKERS]
+    for _role, worker, _thread in workers:
+        if worker is not None:
+            stop_all = getattr(worker, "stop_all", None)
+            if stop_all is not None:
+                stop_all()
+            else:  # a test double without the cancel machinery: at least wake it
+                worker.wake()
+    deadline = time.monotonic() + WORKER_STOP_SECONDS
+    for _role, worker, thread in workers:
+        if thread is None:
+            continue
+        thread.join(max(0.0, deadline - time.monotonic()))
+        if thread.is_alive():
+            logger.warning(
+                "worker thread still running at shutdown",
+                extra={"worker": worker.label if worker is not None else "?"},
+            )
+    if state.poller is not None:
+        state.poller.stop.set()  # a run in progress ends after its current channel
+    if state.podcast_poller is not None:
+        state.podcast_poller.stop.set()
+    if state.scheduler is not None:
+        state.scheduler.shutdown()
+    if state.storage is not None:
+        state.storage.stop()
+    if state.db is not None:
+        state.db.close()
+    logger.info("stopped")
 
 
 def _set_up_accounts(
@@ -338,17 +399,15 @@ def _set_up_accounts(
         )
 
 
-def _workers_state(state) -> str:
+def _workers_state(state: AppState) -> str:
     """Whether the download worker threads are alive (for /health, #69).
 
     A worker whose thread died would leave the API accepting jobs (201) that nobody ever runs;
     the app must say so instead of looking healthy.
     """
-    workers = (
-        ("youtube", state.youtube_worker, state.youtube_worker_thread),
-        ("podcasts", state.podcast_worker, state.podcast_worker_thread),
-        ("direct", state.direct_worker, state.direct_worker_thread),
-    )
+    workers = [
+        (role.label, getattr(state, role.worker), getattr(state, role.thread)) for role in WORKERS
+    ]
     dead = [
         name
         for name, worker, thread in workers
@@ -379,41 +438,19 @@ def create_app(
         redoc_url=None,
         openapi_url=None,
     )
-    app.state.settings = resolved
-    app.state.started_at = time.monotonic()
-    app.state.db = None
-    app.state.db_error = None
-    app.state.qbit = None
-    app.state.torrent_progress = TorrentProgress(None)
-    app.state.scheduler = None
-    app.state.jellyfin = LibraryRefresher(None)
-    app.state.reconciler = None
-    app.state.priority = None
-    app.state.defaults = ServerDefaults(lambda: app.state.db, resolved)
-    app.state.poller = None
-    app.state.podcast_feeds = None
-    app.state.fetcher = None  # the one SafeFetcher (podcasts, search sources, .torrent files)
-    app.state.search = None  # set in the lifespan (#86)
-    app.state.podcast_worker = None
-    app.state.podcast_poller = None
-    app.state.backlog_feeder = None
-    app.state.monitor = None
-    app.state.watchdog_status = None
-    app.state.internet = InternetChecker(  # independent of the watchdog (#63)
-        resolved.internet_check_host, resolved.internet_check_port
+    app.state = AppState(
+        settings=resolved,
+        started_at=time.monotonic(),
+        torrent_progress=TorrentProgress(None),
+        jellyfin=LibraryRefresher(None),
+        defaults=ServerDefaults(lambda: app.state.db, resolved),
+        internet=InternetChecker(  # independent of the watchdog (#63)
+            resolved.internet_check_host, resolved.internet_check_port
+        ),
+        limiter=LoginLimiter(),
+        test_account=test_account,  # tests only (#76)
+        trusted_proxies=auth.TrustedProxies(resolved.trusted_proxy),
     )
-    app.state.youtube = None
-    app.state.channels = None
-    app.state.youtube_worker = None
-    app.state.youtube_worker_thread = None
-    app.state.podcast_worker_thread = None
-    app.state.direct_worker = None  # the search page's direct downloads (#91)
-    app.state.direct_worker_thread = None
-    app.state.organizer = None  # set by #16: organize(job, torrent) -> None
-    app.state.storage = None  # the dashboard's cached category sizes (#82)
-    app.state.limiter = LoginLimiter()
-    app.state.test_account = test_account  # tests only (#76)
-    app.state.trusted_proxies = auth.TrustedProxies(resolved.trusted_proxy)
     api.register(app)
     auth_api.register(app)
     register_ui(app)

@@ -27,7 +27,7 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import SplitResult, urlsplit
 
 from .youtube import (
     MAX_URL_LENGTH,
@@ -77,8 +77,8 @@ class Channel:
     name: str
 
 
-def parse_channel_ref(text: str) -> ChannelRef:
-    """What a pasted text points to; raises InvalidChannel."""
+def _channel_text(text: object) -> str:
+    """The pasted text, checked: text, not empty, not too long, one printable line."""
     if not isinstance(text, str):
         raise InvalidChannel("the channel must be text")
     value = text.strip()
@@ -88,11 +88,11 @@ def parse_channel_ref(text: str) -> ChannelRef:
         raise InvalidChannel(f"the text is longer than {MAX_URL_LENGTH} characters")
     if not value.isprintable() or any(ch.isspace() for ch in value):
         raise InvalidChannel("the channel must be a single line without spaces")
-    if CHANNEL_ID.fullmatch(value):
-        return ChannelRef("id", value)
-    if HANDLE.fullmatch(value):
-        return ChannelRef("handle", value)
+    return value
 
+
+def _address_parts(value: str) -> SplitResult:
+    """`urlsplit` of an accepted YouTube address; scheme, login, port and host are checked."""
     parts = urlsplit(value)
     if parts.scheme not in {"http", "https"}:
         raise InvalidChannel("expected a channel id, an @handle or a youtube.com address")
@@ -107,31 +107,51 @@ def parse_channel_ref(text: str) -> ChannelRef:
     host = (parts.hostname or "").lower()
     if host not in WATCH_HOSTS and host not in {"youtu.be", "www.youtu.be"}:
         raise InvalidChannel("only youtube.com addresses are accepted")
+    return parts
 
+
+def _channel_path(parts: SplitResult) -> ChannelRef | None:
+    """The channel a youtube.com path names, or None when it names no channel of ours."""
+    host = (parts.hostname or "").lower()
     segments = [s for s in parts.path.split("/") if s]
-    if host in WATCH_HOSTS and segments:
-        first = segments[0]
-        tab = segments[2] if len(segments) > 2 else ""
-        if first == "channel" and len(segments) >= 2 and CHANNEL_ID.fullmatch(segments[1]):
-            if len(segments) <= 3 and tab in CHANNEL_TABS:
-                return ChannelRef("id", segments[1])
-        elif first.startswith("@") and HANDLE.fullmatch(first):
-            if len(segments) <= 2 and (segments[1] if len(segments) > 1 else "") in CHANNEL_TABS:
-                return ChannelRef("handle", first)
-        elif first in {"c", "user"}:
-            name = segments[1] if len(segments) > 1 else ""
-            if (
-                LEGACY_NAME.fullmatch(name)
-                and len(segments) <= 3
-                and (segments[2] if len(segments) > 2 else "") in CHANNEL_TABS
-            ):
-                return ChannelRef("legacy", f"{first}/{name}")
-            raise InvalidChannel(
-                "this old-style channel address is not valid: paste the @handle address, "
-                "the /channel/UC... address, or a video of the channel"
-            )
-        elif first in {"playlist"}:
-            raise InvalidChannel("this is a playlist: paste a channel address or a video of it")
+    if host not in WATCH_HOSTS or not segments:
+        return None
+    first = segments[0]
+    tab = segments[2] if len(segments) > 2 else ""
+    if first == "channel" and len(segments) >= 2 and CHANNEL_ID.fullmatch(segments[1]):
+        if len(segments) <= 3 and tab in CHANNEL_TABS:
+            return ChannelRef("id", segments[1])
+    elif first.startswith("@") and HANDLE.fullmatch(first):
+        if len(segments) <= 2 and (segments[1] if len(segments) > 1 else "") in CHANNEL_TABS:
+            return ChannelRef("handle", first)
+    elif first in {"c", "user"}:
+        name = segments[1] if len(segments) > 1 else ""
+        if (
+            LEGACY_NAME.fullmatch(name)
+            and len(segments) <= 3
+            and (segments[2] if len(segments) > 2 else "") in CHANNEL_TABS
+        ):
+            return ChannelRef("legacy", f"{first}/{name}")
+        raise InvalidChannel(
+            "this old-style channel address is not valid: paste the @handle address, "
+            "the /channel/UC... address, or a video of the channel"
+        )
+    elif first in {"playlist"}:
+        raise InvalidChannel("this is a playlist: paste a channel address or a video of it")
+    return None
+
+
+def parse_channel_ref(text: str) -> ChannelRef:
+    """What a pasted text points to; raises InvalidChannel."""
+    value = _channel_text(text)
+    if CHANNEL_ID.fullmatch(value):
+        return ChannelRef("id", value)
+    if HANDLE.fullmatch(value):
+        return ChannelRef("handle", value)
+    parts = _address_parts(value)
+    ref = _channel_path(parts)
+    if ref is not None:
+        return ref
     try:
         return ChannelRef("video", parse_video_url(value).video_id)
     except InvalidVideoUrl:
