@@ -177,18 +177,20 @@ class QueueWorker:
         qBittorrent's temp path too."""
         workdir.sweep(self.settings.downloads_dir / "incomplete" / self.workdir_name)
 
-    def _fail(self, job: Job, reason: str) -> None:
+    def _fail(self, job: Job, reason: str, *, kind: str | None = None) -> bool:
         if not jobs.transition(
             self.db,
             job.id,
             "failed",
             expected=("queued", "downloading", "organizing"),
             error=reason,
+            failure_kind=kind,
         ):
             # Someone else ended the job first (a cancel, #128): its status stays as it is.
             logger.info("%s job ended otherwise", self.label, extra={"job_id": job.id})
-            return
+            return False
         logger.warning("%s job failed", self.label, extra={"job_id": job.id, "reason": reason})
+        return True
 
     def _process(self, job: Job) -> None:
         raise NotImplementedError

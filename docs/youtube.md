@@ -240,7 +240,10 @@ up with failures. The rules (`app/ytp/video_filter.py`):
    the rest of the poll's probes are not tried and the videos are judged at the next poll;
    a timeout postpones only that video. Nothing is remembered for them and nothing is queued.
    Any other failure (private, deleted, members-only, ...) queues the video as before, so the
-   download names the real reason in the job list.
+   download names the real reason in the job list. A **members-only** failure is expected and
+   creates no alert: a job that came from a subscription is dismissed for its followers right
+   away (the failed row and its reason stay), while a video submitted by hand stays visible
+   with the reason (#131).
 
 Because the verdict is final, a **premiere is also skipped after it has aired** (it was judged
 when it was announced), and so is a live stream after it has ended. Such a video can be fetched

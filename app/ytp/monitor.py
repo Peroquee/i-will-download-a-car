@@ -212,6 +212,10 @@ class AlertMonitor:
         newest = cursor
         for row in rows:
             job = jobs.Job.from_row(row)
+            newest = max(newest, job.updated_at)
+            if job.failure_kind == "members":
+                # Expected for a subscription (and for a hand-submitted video): no alert (#131).
+                continue
             label = job_label(job)
             reason = job.error or ""
             alertlog.add(
@@ -223,7 +227,6 @@ class AlertMonitor:
                 {"job_id": job.id, "label": label, "reason": reason, "type": job.type},
                 key=f"job:{job.id}:{job.updated_at}",
             )
-            newest = max(newest, job.updated_at)
         if newest != cursor:
             set_state(self.db, KEY_JOBS, newest)
 

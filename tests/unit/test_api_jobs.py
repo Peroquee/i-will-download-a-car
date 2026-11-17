@@ -316,6 +316,18 @@ def test_retrying_a_download_job_takes_the_same_path_for_both_types(
     assert response.json()["status"] == "queued"
 
 
+def test_retrying_a_subscription_youtube_job_makes_it_a_manual_attempt(client):
+    """#131: after a person retries, a members-only failure must stay visible to them."""
+    db = client.app.state.db
+    job, _ = jobs.submit_job(db, "youtube", VIDEO, json.dumps({**YT, "from_subscription": True}))
+    jobs.mark_failed(db, job.id, "the video is not available in this form")
+    response = client.post(f"/api/jobs/{job.id}/retry")
+    assert response.status_code == 200
+    stored = jobs.get_job(db, job.id)
+    assert stored is not None
+    assert "from_subscription" not in stored.metadata
+
+
 def test_retrying_a_failed_magnet_queues_it_again_and_hands_it_to_qbittorrent(client, fake):
     job = add_magnet_job(client, status="failed", error="qBittorrent was down")
     response = client.post(f"/api/jobs/{job.id}/retry")

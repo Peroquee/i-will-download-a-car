@@ -93,6 +93,9 @@ class YoutubeJobMetadata(BaseModel):
     album: Name | None = None  # music only (issue #36)
     # YYYY-MM-DD, when the feed told us (the poller); the download's own upload date wins.
     published: str | None = None
+    # A job queued by the channel poller, not by a person (#131): a members-only failure of such
+    # a job is dismissed right away. Absent (false) for manual submissions and older jobs.
+    from_subscription: bool = False
 
     @field_validator("max_height")
     @classmethod
@@ -119,6 +122,10 @@ class YoutubeJobMetadata(BaseModel):
             del data["target"]
         if not self.audio_only:
             del data["audio_only"]
+        if self.from_subscription:
+            data["from_subscription"] = True
+        else:
+            data.pop("from_subscription", None)
         return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
 
     @model_validator(mode="after")
@@ -199,7 +206,11 @@ class YoutubeWorker(QueueWorker):
             self._file(job, ref, meta, downloaded, library)
         except (ProbeError, DownloadFailed) as exc:
             message = exc.message if isinstance(exc, ProbeError) else str(exc)
-            self._fail(job, message)
+            kind = exc.kind if isinstance(exc, ProbeError) else None
+            if self._fail(job, message, kind=kind) and kind == "members" and meta.from_subscription:
+                # Expected for a subscription: keep the failed row with its reason, but hide it
+                # from the follower's "recently failed" list and its failure count (#131).
+                jobs.dismiss_for_owners(self.db, job.id)
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
 
