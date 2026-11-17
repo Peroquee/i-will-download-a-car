@@ -181,6 +181,23 @@ services:
       # the size cap of a direct download in GB.
       SEARCH_SOURCES: ${SEARCH_SOURCES:-}
       SEARCH_DIRECT_MAX_GB: ${SEARCH_DIRECT_MAX_GB:-90}
+    # Defence in depth (#113): the app parses untrusted feeds, search answers and .torrent
+    # files and runs yt-dlp/ffmpeg, and it can write the whole media library. The image writes
+    # nothing outside /data and /config (PYTHONDONTWRITEBYTECODE; yt-dlp cachedir false), and
+    # temp files live in the download folders, so the root filesystem is read-only.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # A runaway download or ffmpeg run cannot take the whole VM: 1 GiB and 512 threads/processes.
+    mem_limit: 1g
+    pids_limit: 512
+    # A worker may be in the middle of a download or an ffmpeg run when Docker stops it; 30 s
+    # matches the app's own shutdown wait (#117) and stays below systemd's default 90 s.
+    stop_grace_period: 30s
     volumes:
       # The app's database folder (#9). The app runs as PUID:PGID and cannot create or chown it,
       # and Docker would create a MISSING source as root:root, which the app can then not write.

@@ -76,6 +76,20 @@ def test_gluetun_can_create_the_tunnel():
     assert "/dev/net/tun:/dev/net/tun" in gluetun.get("devices", [])
 
 
+@pytest.mark.security
+def test_the_app_runs_hardened_like_the_watchdog_and_proxy():
+    """#113: the app parses hostile input and runs yt-dlp/ffmpeg. Its root filesystem is
+    read-only, it has no capabilities and cannot gain any, and a runaway run cannot take the VM."""
+    app = services(COMPOSE)["app"]
+    assert app["read_only"] is True
+    assert app["tmpfs"] == ["/tmp"]
+    assert app["cap_drop"] == ["ALL"]
+    assert app["security_opt"] == ["no-new-privileges:true"]
+    assert app["mem_limit"] == "1g"
+    assert app["pids_limit"] == 512
+    assert app["stop_grace_period"] == "30s"
+
+
 REQUIRED = re.compile(r"\$\{[A-Z_]+:\?[^}]+\}")
 # Which secrets belong to which VPN type, and what gluetun's own variables are called.
 VPN_SECRETS = {
