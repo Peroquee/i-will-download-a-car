@@ -109,6 +109,11 @@
    "why": "the mode switch of the input page is as high as a normal button (#129)"
   }
  ],
+ "surfaces": {
+  "nav": ".sidebar, .topnav.open",
+  "page": "body",
+  "why": "the menu is lighter than the page (#134); the phone's open menu is checked in 14_layout"
+ },
  "selection": {
   "checked": "rgb(233, 228, 216)",
   "chosen": [

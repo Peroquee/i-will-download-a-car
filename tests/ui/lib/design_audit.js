@@ -10,6 +10,8 @@
  *            none of `allowed.buttons` (the variants of docs/design.md for this screen kind);
  *   focusring the element that has the focus is no control (a status line the script focused) and
  *            shows an outline or a shadow ring;
+ *   surface  a visible navigation surface (`allowed.surfaces`) is not lighter than the page, or
+ *            has no background of its own;
  *   wrap     the buttons of a `.row-actions` line are not in one line.
  *
  * Nothing here is app specific except the selectors in `allowed`: the list lives in
@@ -39,6 +41,36 @@
   }
 
   function px(value) { return Math.round(parseFloat(value) || 0); }
+
+  /* A computed CSS colour as its channels (rgb(...) or rgba(...)). */
+  function channels(text) {
+    var match = /rgba?\(([^)]+)\)/.exec(text || "");
+    if (!match) return null;
+    var parts = match[1].split(",").map(function (value) { return parseFloat(value); });
+    if (parts.length < 3 || parts.some(function (value) { return isNaN(value); })) return null;
+    return { r: parts[0], g: parts[1], b: parts[2], a: parts.length > 3 ? parts[3] : 1 };
+  }
+
+  /* WCAG relative luminance: how light a surface is (a translucent colour is composited over
+     `over`, the surface underneath). */
+  function luminance(text, over) {
+    var colour = channels(text);
+    if (!colour) return null;
+    if (colour.a < 1) {
+      var base = channels(over || "") || { r: 0, g: 0, b: 0 };
+      colour = {
+        r: colour.r * colour.a + base.r * (1 - colour.a),
+        g: colour.g * colour.a + base.g * (1 - colour.a),
+        b: colour.b * colour.a + base.b * (1 - colour.a),
+        a: 1,
+      };
+    }
+    function linear(value) {
+      value = value / 255;
+      return value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
+    }
+    return 0.2126 * linear(colour.r) + 0.7152 * linear(colour.g) + 0.0722 * linear(colour.b);
+  }
 
   /* The look of a button as a comparable text. The minimum height, not the drawn one: a button in a
      line is stretched to its tallest neighbour, which is no look of its own. */
@@ -133,6 +165,31 @@
       }
     });
   });
+
+  /* The navigation has its own surface (#134): it must be lighter than the page. Measured, not
+     read from a token, so a page background that drifts away from the rule is caught. */
+  if (allowed.surfaces) {
+    var page = document.querySelector(allowed.surfaces.page || "body");
+    var pageColour = page ? getComputedStyle(page).backgroundColor : "";
+    var pageLuminance = luminance(pageColour);
+    Array.prototype.forEach.call(document.querySelectorAll(allowed.surfaces.nav), function (nav) {
+      if (!visible(nav)) return;
+      var navColour = getComputedStyle(nav).backgroundColor;
+      var colour = channels(navColour);
+      if (!colour) return;
+      if (colour.a === 0) {
+        found.push("surface: " + describe(nav) + " has no background of its own (" + navColour +
+          " on " + pageColour + ")");
+        return;
+      }
+      var navLuminance = luminance(navColour, pageColour);
+      if (pageLuminance === null || navLuminance === null) return;
+      if (navLuminance <= pageLuminance) {
+        found.push("surface: " + describe(nav) + " is not lighter than the page (" + navColour +
+          " on " + pageColour + ")");
+      }
+    });
+  }
 
   /* The focus the script moved to a text (a status line) shows no ring: only real controls do. */
   var focused = document.activeElement;
