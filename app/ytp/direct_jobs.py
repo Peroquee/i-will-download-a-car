@@ -70,6 +70,7 @@ from .organizer import (
 from .podcasts import TYPE_EXTENSIONS, PodcastError, file_into
 from .safefetch import FetchError
 from .search.service import UnknownSource
+from .targets import LIBRARY_KEYS
 
 logger = logging.getLogger(__name__)
 
@@ -77,14 +78,6 @@ JOB_TYPE = "direct"
 MIN_FREE_BYTES = 1024**3  # refuse to start with less than 1 GiB free
 FREE_SPACE_CHECK_BYTES = 64 * 1024**2  # while streaming, look at the free space this often
 DEADLINE_SECONDS = 4 * 3600.0
-# target -> the library it is filed into (the LIBRARY_VARS keys of config.py)
-LIBRARY_KEYS = {
-    "movies": "movies",
-    "series": "series",
-    "audiobooks": "audiobooks",
-    "music": "music",
-    "video": "youtube",
-}
 Target = Literal["movies", "series", "audiobooks", "music", "video"]
 
 _EXTENSIONS = VIDEO_EXTENSIONS | AUDIO_EXTENSIONS

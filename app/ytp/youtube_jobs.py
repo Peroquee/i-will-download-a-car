@@ -56,6 +56,7 @@ from .metadata import Name
 from .music import place_track
 from .podcasts import PodcastError, place_episode
 from .resolution import MAX_HEIGHTS
+from .targets import LIBRARY_KEYS
 from .youtube import InvalidVideoUrl, ProbeError, VideoRef, parse_video_url
 from .youtube_download import (
     Downloaded,
@@ -68,7 +69,6 @@ from .youtube_download import (
 logger = logging.getLogger(__name__)
 
 JOB_TYPE = "youtube"
-LIBRARY_KEYS = {"video": "youtube", "podcast": "podcasts", "music": "music"}
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 

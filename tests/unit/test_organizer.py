@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from tests.helpers.app import ENV
+from ytp import fileplace
 from ytp import organizer as org
 from ytp.clients.jellyfin import LibraryRefresher
 from ytp.clients.qbittorrent import Torrent
@@ -374,7 +375,7 @@ def test_a_failing_copy_leaves_no_partial_file(world, monkeypatch):
         Path(dst).write_bytes(b"half")
         raise OSError(errno.ENOSPC, "No space left on device")
 
-    monkeypatch.setattr(org.shutil, "copyfile", broken_copy)
+    monkeypatch.setattr(fileplace.shutil, "copyfile", broken_copy)
     with pytest.raises(OrganizeError, match="No space left"):
         world.run(MOVIE, "rel")
     assert world.tree("Filme") == []
