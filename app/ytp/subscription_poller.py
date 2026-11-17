@@ -325,6 +325,7 @@ class SubscriptionPoller:
                 # The channel's own cap (#65); None = the server default.
                 max_height=sub.max_height,
                 published=published_day.date().isoformat() if published_day else None,
+                from_subscription=True,
             )
             job, outcome = jobs.submit_job(
                 self.db,

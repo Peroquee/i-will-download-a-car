@@ -45,6 +45,7 @@ class Job:
     priority: int = 0  # 1 = high priority (#51); 0 = a normal download
     note: str | None = None  # a short line about a finished job (#69), e.g. skipped files
     queue_position: int | None = None  # place in the waiting queue (#85); NULL = unordered
+    failure_kind: str | None = None  # youtube: the classify() kind of a failed job (#131)
 
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> Job:
@@ -62,6 +63,7 @@ class Job:
             priority=row["priority"],
             note=row["note"],
             queue_position=row["queue_position"],
+            failure_kind=row["failure_kind"],
         )
 
 
@@ -125,7 +127,8 @@ def submit_job(
         ).fetchone()
         if outcome == "duplicate" and row["status"] in RESTARTABLE and retry_failed:
             conn.execute(
-                "UPDATE jobs SET status = 'queued', error = NULL, note = NULL, metadata = ?, "
+                "UPDATE jobs SET status = 'queued', error = NULL, note = NULL, "
+                "failure_kind = NULL, metadata = ?, "
                 "source = COALESCE(?, source), progress_bytes = NULL, progress_at = NULL, "
                 "queue_position = (SELECT COALESCE(MAX(queue_position), 0) + 1 "
                 "                  FROM jobs WHERE status = 'queued') "
@@ -277,7 +280,7 @@ def mark_failed(db: Database, job_id: int, error: str) -> None:
     torrent was being handed over must not turn into a failure, #128)."""
     with db.transaction() as conn:
         conn.execute(
-            "UPDATE jobs SET status = 'failed', error = ? "
+            "UPDATE jobs SET status = 'failed', error = ?, failure_kind = NULL "
             "WHERE id = ? AND status IN ('queued', 'downloading', 'organizing', 'failed')",
             (error[:MAX_ERROR_LENGTH], job_id),
         )
@@ -319,6 +322,7 @@ def transition(
     expected: tuple[str, ...],
     error: str | None = None,
     note: str | None = None,
+    failure_kind: str | None = None,
 ) -> bool:
     """Move a job to status `to` only if it is still in one of the `expected` statuses.
 
@@ -326,15 +330,19 @@ def transition(
     `error` is stored (cut to length) for `failed`, and cleared for every other status.
     `note` is the short line a finished job may carry (#69); it is stored on `done` and
     cleared on every other transition (a job that runs again starts clean).
+    `failure_kind` is the classify() kind of a failed YouTube job (#131), stored only with
+    `failed` and cleared on every other transition.
     """
     marks = ", ".join("?" for _ in expected)
     with db.transaction() as conn:
         cursor = conn.execute(
-            f"UPDATE jobs SET status = ?, error = ?, note = ? WHERE id = ? AND status IN ({marks})",
+            f"UPDATE jobs SET status = ?, error = ?, note = ?, failure_kind = ? "
+            f"WHERE id = ? AND status IN ({marks})",
             (
                 to,
                 error[:MAX_ERROR_LENGTH] if error else None,
                 note[:MAX_NOTE_LENGTH] if note else None,
+                (failure_kind or None) if to == "failed" else None,
                 job_id,
                 *expected,
             ),
@@ -478,6 +486,21 @@ def dismiss(db: Database, job_id: int, account_id: int) -> bool:
             (job_id, account_id),
         )
         return True
+
+
+def dismiss_for_owners(db: Database, job_id: int) -> int:
+    """Hide a failed job for every account that owns it (a subscription's members-only job, #131).
+
+    Returns how many dismissals were newly stored. A job with no owner stays visible to an
+    admin, who is the only one who can see it then."""
+    with db.transaction() as conn:
+        cursor = conn.execute(
+            "INSERT OR IGNORE INTO job_dismissals (job_id, account_id) "
+            "SELECT ?, account_id FROM job_owners WHERE job_id = ? AND EXISTS "
+            "(SELECT 1 FROM jobs WHERE id = ? AND status = 'failed')",
+            (job_id, job_id, job_id),
+        )
+        return cursor.rowcount
 
 
 def restore(db: Database, job_id: int, account_id: int) -> None:

@@ -300,7 +300,12 @@ async def retry_job(job_id: int, request: Request):
     db = request.app.state.db
     if job.status not in jobs.RESTARTABLE:
         return problem(409, "only a failed or cancelled job can be retried", job.id)
-    metadata_json = json.dumps(job.metadata)
+    metadata = dict(job.metadata)
+    if job.type == YOUTUBE_JOB_TYPE:
+        # A retry is a manual attempt now: a members-only failure is no longer the
+        # subscription's expected case, so it stays visible to the person who retried (#131).
+        metadata.pop("from_subscription", None)
+    metadata_json = json.dumps(metadata)
     # The download queues look the same from here; only the worker is different (#75).
     if job.type in OWN_WORK:
         worker = worker_for(request, job.type)

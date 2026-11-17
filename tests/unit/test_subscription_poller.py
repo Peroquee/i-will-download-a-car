@@ -169,7 +169,7 @@ def test_new_videos_are_queued_as_youtube_jobs_the_worker_can_run(db):
     assert status == "queued"
     assert meta == {
         "type": "youtube", "video_id": "aaaaaaaaaaa", "channel": "Blender",
-        "title": "A-B: the “new” one",
+        "title": "A-B: the “new” one", "from_subscription": True,
     }  # fmt: skip
     YoutubeJobMetadata.model_validate(meta)
     assert worker.woken == 1, "the worker is woken once for the whole batch"

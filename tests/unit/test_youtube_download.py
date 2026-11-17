@@ -22,7 +22,7 @@ from tests.helpers.app import ENV, started_client
 from tests.helpers.clock import Clock
 from tests.helpers.fake_jellyfin import API_KEY as JELLYFIN_KEY
 from tests.helpers.fake_jellyfin import FakeJellyfin
-from ytp import jobs
+from ytp import accounts, jobs
 from ytp.clients.jellyfin import LibraryRefresher
 from ytp.config import ConfigError, Settings
 from ytp.db import Database
@@ -101,8 +101,8 @@ class World:
         )
         return YoutubeWorker(self.db, self.settings, downloader, self.refresher, **kw)
 
-    def submit(self, channel="Blender", title="Big Buck Bunny", video_id=ID):
-        meta = YoutubeJobMetadata(video_id=video_id, channel=channel, title=title)
+    def submit(self, channel="Blender", title="Big Buck Bunny", video_id=ID, **fields):
+        meta = YoutubeJobMetadata(video_id=video_id, channel=channel, title=title, **fields)
         return jobs.submit_job(self.db, JOB_TYPE, video_id, meta.model_dump_json())[0]
 
     def library(self) -> list[str]:
@@ -964,3 +964,46 @@ def test_ffmpeg_is_installed_in_the_image():
     dockerfile = (Path(__file__).resolve().parents[2] / "app" / "Dockerfile").read_text()
     assert "ffmpeg" in dockerfile
     assert "--no-install-recommends" in dockerfile
+
+
+# --- members-only failures (#131) -------------------------------------------------------------
+
+MEMBERS = "This video is for channel members only."
+
+
+def members_failure(world, *, from_subscription: bool, owners: int = 1):
+    followers = [
+        accounts.create_with_hash(world.db, f"user{index}", "hash", "user")
+        for index in range(owners)
+    ]
+    job = world.submit(from_subscription=from_subscription)
+    for follower in followers:
+        accounts.add_job_owner(world.db, job.id, follower.id)
+    worker = world.worker(download=fake_download(error=ProbeError("members", MEMBERS)))
+    assert worker.run_one() is True
+    return followers, jobs.get_job(world.db, job.id)
+
+
+def test_a_members_failure_from_a_subscription_is_dismissed_for_its_follower(world):
+    (account,), job = members_failure(world, from_subscription=True)
+    assert (job.status, job.error, job.failure_kind) == ("failed", MEMBERS, "members")
+    assert jobs.dismissed_ids(world.db, account.id, [job.id]) == {job.id}
+
+
+def test_a_members_failure_is_dismissed_for_every_owner(world):
+    (first, second), job = members_failure(world, from_subscription=True, owners=2)
+    assert jobs.dismissed_ids(world.db, first.id, [job.id]) == {job.id}
+    assert jobs.dismissed_ids(world.db, second.id, [job.id]) == {job.id}
+
+
+def test_a_members_failure_without_an_owner_is_not_dismissed(world):
+    _, job = members_failure(world, from_subscription=True, owners=0)
+    onlooker = accounts.create_with_hash(world.db, "onlooker", "hash", "user")
+    assert job.status == "failed"
+    assert jobs.dismissed_ids(world.db, onlooker.id, [job.id]) == set()
+
+
+def test_a_hand_submitted_members_failure_stays_visible(world):
+    (account,), job = members_failure(world, from_subscription=False)
+    assert (job.status, job.error, job.failure_kind) == ("failed", MEMBERS, "members")
+    assert jobs.dismissed_ids(world.db, account.id, [job.id]) == set()

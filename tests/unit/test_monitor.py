@@ -225,12 +225,14 @@ def fail_job(
     when,
     job_type="magnet",
     metadata='{"type": "movies", "title": "X", "year": 2000}',
+    failure_kind=None,
 ):
     job, _ = jobs.submit_job(db, job_type, external_id, metadata, "magnet:?xt=urn:btih:secret")
     with db.transaction() as conn:
         conn.execute(
-            "UPDATE jobs SET status = 'failed', error = ?, updated_at = ? WHERE id = ?",
-            (reason, when, job.id),
+            "UPDATE jobs SET status = 'failed', error = ?, updated_at = ?, failure_kind = ? "
+            "WHERE id = ?",
+            (reason, when, failure_kind, job.id),
         )
     return job
 
@@ -273,6 +275,61 @@ def test_a_retried_job_that_fails_again_is_announced_again(db):
         )
     m.run_once()
     assert kinds(db) == ["job_failed", "job_failed"]
+
+
+def test_a_members_only_youtube_failure_is_not_announced(db):
+    """#131: members-only is expected (a subscription repeats it); it needs no warning.
+
+    The reason deliberately does not say "members": only the stored kind suppresses the alert.
+    """
+    m = monitor(db)
+    m.run_once()
+    fail_job(
+        db,
+        "membervid01",
+        "the video is not available in this form",
+        stamp(1),
+        job_type="youtube",
+        metadata='{"type": "youtube", "video_id": "membervid01", "channel": "C", "title": "T"}',
+        failure_kind="members",
+    )
+    m.run_once()
+    assert kinds(db) == []
+    assert get_state(db, KEY_JOBS) == stamp(1)  # the cursor still moved past it
+
+
+def test_a_members_worded_error_without_the_kind_still_alerts(db):
+    """#131: matching uses `classify()`'s kind, never the error text."""
+    m = monitor(db)
+    m.run_once()
+    fail_job(
+        db,
+        "lookalike01",
+        "This video is for channel members only.",
+        stamp(1),
+        job_type="youtube",
+        metadata='{"type": "youtube", "video_id": "lookalike01", "channel": "C", "title": "T"}',
+        failure_kind=None,
+    )
+    m.run_once()
+    assert kinds(db) == ["job_failed"]
+
+
+def test_an_age_restricted_youtube_failure_is_still_announced(db):
+    """#131: only the members kind is quiet; every other kind keeps its alert."""
+    m = monitor(db)
+    m.run_once()
+    fail_job(
+        db,
+        "agevid0001",
+        "This video is age-restricted and cannot be read without a YouTube login.",
+        stamp(1),
+        job_type="youtube",
+        metadata='{"type": "youtube", "video_id": "agevid0001", "channel": "C", "title": "T"}',
+        failure_kind="age",
+    )
+    m.run_once()
+    assert kinds(db) == ["job_failed"]
 
 
 def test_youtube_and_podcast_failures_are_announced_too(db):
