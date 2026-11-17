@@ -20,9 +20,10 @@ for ten minutes (`ytp.search.service.CACHE_SECONDS`). All HTTP goes through the 
 **Downloading.** A search result carries `url_video_hd`, `url_video` and `url_video_low`; the plan
 prefers the HD address, then `url_video`, then the low one. The address must be https, carry no
 login, not name a stream playlist or a web page, and its host must be on `SPEC.allowed_hosts`.
-That list is derived from recorded real answers and names only the broadcasters' pages and their
-CDNs. A host that is not on it is refused with a readable message (naming the host) and logged, so
-the list can be extended by a reviewed merge request; the hit itself is still shown.
+That list is derived from recorded and current real answers and names only the download CDNs of
+the broadcasters this adapter is reviewed for. A host that is not on it is refused with a
+readable message (naming the host) and logged, so the list can be extended by a reviewed merge
+request; the hit itself is still shown.
 
 **Resolving an item id.** The API has no lookup by id. `resolve()` therefore reads a bounded,
 ten-minute cache of the items the adapter's last searches returned (`_RecentItems`, at most
@@ -144,11 +145,13 @@ SPEC = SourceSpec(
         "ard-mcdn.de",  # ARD stations' progressive CDN (mdr-, ndr-, swr-, tagesschau-…)
         "br.de",  # Bayerischer Rundfunk's CDN (cdn-storage.br.de)
         "zdf.de",  # ZDF's own CDN
-        # The exact Akamai hostnames seen in the recorded answers. The apex akamaihd.net would
-        # allow every Akamai customer's subdomain; keep the list minimal.
+        # The exact Akamai hostnames seen in recorded and current real answers. The apex
+        # akamaihd.net would allow every Akamai customer's subdomain; keep the list minimal.
         "nrodlzdf-a.akamaihd.net",
+        "rbprogressivedl-a.akamaihd.net",  # Radio Bremen's progressive download host (#132)
         "rodlzdf-a.akamaihd.net",
         "srstorage01-a.akamaihd.net",
+        "wdrmedien-a.akamaihd.net",  # WDR's own media CDN (seen in a real answer, #132)
     ),
     kinds=("direct",),
     default_target="movies",
