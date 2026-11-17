@@ -1025,8 +1025,9 @@ def test_the_account_is_a_circle_with_the_first_letter_of_the_name():
 
 def test_the_colours_and_the_rounding_follow_the_new_palette():
     """Issue #56: a lighter background, buttons a little lighter than it, former yellow buttons
-    almost white, delete buttons pastel red, and inputs rounded like buttons."""
-    assert "--bg: #17232f" in CSS
+    almost white, delete buttons pastel red, and inputs rounded like buttons. The page's value was
+    darkened later by #134; this keeps pinning the palette to a variable."""
+    assert "--bg: #121b24" in CSS
     inputs = re.search(
         r'input\[type="text"\], input\[type="password"\], input\[type="number"\], '
         r'input\[type="time"\], select \{[^}]*\}',
@@ -1040,6 +1041,20 @@ def test_the_colours_and_the_rounding_follow_the_new_palette():
     assert "background: var(--button)" in ghost
     danger = re.search(r"button\.danger \{[^}]*\}", CSS).group(0)
     assert "background: var(--danger-bg)" in danger
+
+
+def test_the_navigation_has_its_own_lighter_grey_surface():
+    """Issue #134: the menu (computer sidebar and phone panel) is lighter and greyer than the
+    darker page, and the keyboard focus ring is solid gold on either surface."""
+    assert "--nav-bg: #252b2f" in CSS
+    phone = re.search(r"\.topnav\.open \{[^}]*\}", CSS).group(0)
+    assert "background: var(--nav-bg)" in phone
+    desktop = CSS[CSS.index("@media (min-width: 800px)") :]
+    sidebar = re.search(r"\.sidebar \{[^}]*\}", desktop).group(0)
+    assert "background: var(--nav-bg)" in sidebar
+    assert "box-shadow: 0 0 0 3px var(--gold);" in CSS
+    assert "box-shadow: 0 0 0 3px var(--gold-soft" not in CSS
+    assert "inset 0 0 0 3px var(--gold-soft" not in CSS
 
 
 def test_the_subscriptions_are_a_view_for_managing_them_without_a_form():

@@ -22,6 +22,7 @@ Nothing here knows the app: it is all keyword plumbing, so a case reads as what 
 from __future__ import annotations
 
 import json
+import re
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -35,6 +36,39 @@ from selenium.webdriver.chrome.service import Service
 LIB = Path(__file__).resolve().parent
 DESIGN_AUDIT = LIB / "design_audit.js"
 DESIGN_RULES = LIB / "design_rules.json"
+
+_RGB = re.compile(r"rgba?\(([^)]+)\)")
+
+
+def _rgb(text: str) -> tuple[float, float, float, float] | None:
+    """The channels of a computed `rgb(...)`/`rgba(...)` colour, or None."""
+    match = _RGB.search(text or "")
+    if match is None:
+        return None
+    parts = [float(value) for value in match.group(1).split(",")]
+    if len(parts) < 3:
+        return None
+    return parts[0], parts[1], parts[2], parts[3] if len(parts) > 3 else 1.0
+
+
+def _luminance(colour: str, over: str = "") -> float | None:
+    """WCAG relative luminance of a computed colour, composited over `over` when translucent."""
+    found = _rgb(colour)
+    if found is None:
+        return None
+    red, green, blue, alpha = found
+    if alpha < 1:
+        base = _rgb(over) or (0.0, 0.0, 0.0, 1.0)
+        red = red * alpha + base[0] * (1 - alpha)
+        green = green * alpha + base[1] * (1 - alpha)
+        blue = blue * alpha + base[2] * (1 - alpha)
+
+    def linear(value: float) -> float:
+        value = value / 255
+        return value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+
+    return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+
 
 STAGE_SCRIPT = """
 (function () {
@@ -428,6 +462,25 @@ class YtpBrowser:
 
     # ------------------------------------------------------------------ the design rules (#129)
 
+    @keyword("Menu Is Lighter Than The Page")
+    def menu_is_lighter_than_the_page(self) -> dict[str, Any]:
+        """The phone menu's computed background against the page's (#134), with WCAG luminance.
+
+        The calculation happens here, not in a Robot `Execute Javascript` cell: Robot unescapes
+        backslashes in cells, and the regex of an inline version silently arrived in the browser
+        without them. Returns `menu`, `page` and the two luminances, so a case can say what it saw.
+        """
+        menu, page = self.sl.driver.execute_script(
+            "return [getComputedStyle(document.getElementById('topnav')).backgroundColor,"
+            " getComputedStyle(document.body).backgroundColor];"
+        )
+        return {
+            "menu": menu,
+            "page": page,
+            "menu_luminance": _luminance(menu, page),
+            "page_luminance": _luminance(page),
+        }
+
     @keyword("Forget Design Heights")
     def forget_design_heights(self) -> None:
         """Start the `sameheight` memory of `Design Violations` afresh."""
@@ -436,16 +489,17 @@ class YtpBrowser:
     @keyword("Design Violations")
     def design_violations(self, kind: str, screen: str, rules_file: str = "") -> list[str]:
         """What the page on the screen breaks of docs/design.md (see design_audit.js): frames,
-        button looks that are no variant, a download row whose actions wrap, and a variant that is
-        not as high as the same variant on a screen seen before. `kind` is `desktop` or `phone`
-        (the variants differ in size); `screen` names the page for the messages. Empty means the
-        screen follows the rules."""
+        button looks that are no variant, a download row whose actions wrap, a navigation surface
+        that is not lighter than the page, and a variant that is not as high as the same variant
+        on a screen seen before. `kind` is `desktop` or `phone` (the variants differ in size);
+        `screen` names the page for the messages. Empty means the screen follows the rules."""
         rules = json.loads(Path(rules_file or DESIGN_RULES).read_text(encoding="utf-8"))
         allowed = {
             "framed": rules["framed"],
             "oneLine": rules["oneLine"],
             "selection": rules["selection"],
             "heightLike": rules.get("heightLike", []),
+            "surfaces": rules.get("surfaces"),
             "variants": rules["variants"][kind],
         }
         script = (

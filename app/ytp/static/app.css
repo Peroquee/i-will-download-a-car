@@ -1,5 +1,6 @@
 :root {
-  --bg: #17232f;            /* less dark than before (#56) */
+  --bg: #121b24;            /* the page: a little darker than before (#134) */
+  --nav-bg: #252b2f;        /* the menu: lighter and greyer than the page (#134) */
   --panel: #1d2b39;
   --button: #243444;        /* a little lighter than the background (#56) */
   --ink: #e9e4d8;
@@ -9,7 +10,7 @@
   --selected: #31465a;        /* a chosen button: lighter than --button (#129) */
   --selected-line: rgba(233, 228, 216, 0.45);
   --warn: #e8913a;          /* orange for warnings (#64) */
-  --line: rgba(233, 228, 216, 0.12);
+  --line: #70777c;          /* 3.8:1 on --bg, 3.2:1 on --nav-bg and --panel (#134) */
   --bad: #e4806f;
   --good: #7fc58b;
   --danger-bg: #ba1436;     /* crimson for delete buttons (#56, #58) */
@@ -47,7 +48,7 @@ html, body {
   border-radius: 50%;
   text-decoration: none;
 }
-.vpn-indicator:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--gold-soft); }
+.vpn-indicator:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--gold); }
 .vpn-dot { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--good); }
 .vpn-indicator:not(.vpn-ok) .vpn-dot { background: var(--danger-bg); }
 /* Down, leaking or blind: the unmissable banner at the top, with the text and details. */
@@ -130,7 +131,7 @@ select option { background: var(--panel); color: var(--ink); }
 input[type="text"]:focus, input[type="password"]:focus, input[type="number"]:focus,
 input[type="time"]:focus, select:focus, button:focus-visible, .segmented input:focus-visible + label {
   outline: none;
-  box-shadow: 0 0 0 3px var(--gold-soft);
+  box-shadow: 0 0 0 3px var(--gold);
   border-color: rgba(201, 162, 39, 0.55);
 }
 input[aria-invalid="true"] { border-color: var(--bad); }
@@ -473,7 +474,7 @@ body:not([data-role="admin"]) .dash-status + .dash-summary + .dash-summary { bor
   stroke-width: 1.8;
   stroke-linecap: round;
 }
-.nav-menu:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--gold-soft); }
+.nav-menu:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--gold); }
 .topnav { display: none; }
 .topnav.open {
   display: flex;
@@ -487,7 +488,7 @@ body:not([data-role="admin"]) .dash-status + .dash-summary + .dash-summary { bor
   max-height: calc(100vh - 76px);
   overflow-y: auto;
   padding: 10px;
-  background: var(--panel);
+  background: var(--nav-bg);   /* the same menu surface as the computer's sidebar (#134) */
   border: 1px solid var(--line);
   border-radius: 12px;
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
@@ -525,7 +526,7 @@ body.nav-open { overflow: hidden; }
   font-weight: 600;
   background: var(--button);
 }
-.nav-item:focus-visible { outline: none; box-shadow: inset 0 0 0 3px var(--gold-soft); }
+.nav-item:focus-visible { outline: none; box-shadow: inset 0 0 0 3px var(--gold); }
 .nav-group-current { color: var(--ink); font-weight: 600; }
 .nav-group { display: grid; gap: 2px; min-width: 0; }
 .nav-group-head { display: flex; align-items: center; gap: 2px; min-width: 0; }
@@ -545,7 +546,7 @@ body.nav-open { overflow: hidden; }
   cursor: pointer;
 }
 .nav-toggle:hover { color: var(--ink); }
-.nav-toggle:focus-visible { outline: none; box-shadow: inset 0 0 0 3px var(--gold-soft); }
+.nav-toggle:focus-visible { outline: none; box-shadow: inset 0 0 0 3px var(--gold); }
 .nav-chevron {
   width: 16px;
   height: 16px;
@@ -574,7 +575,7 @@ body.nav-open { overflow: hidden; }
   font-weight: 600;
   background: var(--button);
 }
-.nav-sub-item:focus-visible { outline: none; box-shadow: inset 0 0 0 3px var(--gold-soft); }
+.nav-sub-item:focus-visible { outline: none; box-shadow: inset 0 0 0 3px var(--gold); }
 .nav-howto { color: var(--gold); margin-top: 8px; }
 @media (prefers-reduced-motion: reduce) {
   .nav-chevron { transition: none; }
@@ -591,7 +592,7 @@ body.nav-open { overflow: hidden; }
     display: flex;
     flex-direction: column;
     gap: 14px;
-    background: var(--bg);
+    background: var(--nav-bg);   /* the menu stands apart from the page (#134) */
     border-right: 1px solid var(--line);
     overflow-y: auto;
   }
@@ -683,7 +684,7 @@ body:not([data-auth="in"]) .page-head { display: none; }
 }
 .jobs-mini:hover { border-top-color: rgba(201, 162, 39, 0.45); }
 .jobs-mini:hover .jobs-mini-more { text-decoration: underline; }
-.jobs-mini:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--gold-soft); }
+.jobs-mini:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--gold); }
 .jobs-mini-label { color: var(--ink); font-weight: 600; }
 .jobs-mini-text { min-width: 0; overflow-wrap: anywhere; }
 .jobs-mini-busy .jobs-mini-text { color: var(--ink); }

@@ -23,9 +23,9 @@ below the priority button. The owner had asked for none of it, and it had been f
 4. **Questions are inline.** A question about an action ("Cancel this download?") appears in the
    row itself as plain text with its buttons: no browser dialog, no frame. A two-step button
    ("Remove" then "Really remove?") changes its own label instead (`ghost small danger`).
-5. **Colours only from the variables** in `:root` of `app/ytp/static/app.css` (`--ink`, `--muted`,
-   `--line`, `--gold`, `--bad`, `--good`, `--danger-bg` ...). A colour that is not there yet is added
-   there first, with a comment.
+5. **Colours only from the variables** in `:root` of `app/ytp/static/app.css` (`--bg`, `--nav-bg`,
+   `--ink`, `--muted`, `--line`, `--gold`, `--bad`, `--good`, `--danger-bg` ...). A colour that is not
+   there yet is added there first, with a comment.
 6. **Sizes come from the class, not from the feature.** No `min-height`, `padding`, `font-size` or
    `border-radius` on a rule that is named after a feature (`button.cancel-yes`). If a button looks
    wrong, it has the wrong class.
@@ -105,6 +105,18 @@ arrow toggles. Rules:
   counts. A new search opens everything again; the state is not remembered.
 - No frame and no card: the section is separated by a line above it (`border-top`), as before.
 
+## Surfaces (#134)
+
+The page sits on `--bg`, a little darker than before. The navigation — the computer's `.sidebar`
+and the phone's menu panel (`.topnav.open`) — has its own surface, `--nav-bg`: lighter and greyer,
+so the menu stands apart from the content. Only colours change: no new frame, border or layout.
+
+Contrast on the two surfaces (WCAG): ink 13.7:1 / 11.3:1, muted text 7.0:1 / 5.8:1, links and the
+gold focus ring 7.2:1 / 5.9:1, `--line` (control and separator lines) 3.8:1 / 3.2:1. The navigation
+highlight keeps its light text and semibold weight on `--button` (10.0:1). The guard checks that a
+visible navigation surface is **lighter than the page** (`surface`); the phone's open menu makes the
+same check in `14_layout.robot`, which also keeps its picture.
+
 ## Lines, not frames
 
 | Element | Separator |
@@ -149,6 +161,8 @@ the how-to window):
 - **variant**: a visible button whose computed look is none of the variants above, or is a
   variant that is reserved (`only`) for other buttons;
 - **focusring**: the focused element is no control but shows a focus ring;
+- **surface**: a visible navigation surface (`.sidebar`, the phone's open `.topnav`) is not lighter
+  than the page's background;
 - **oneline**: the buttons of a download row (`#dash-active-list`, `#dash-recent-list`) or of the
   header of a search source (`.search-group-head`) are not in one line. (The rows of the subscriptions and the users may wrap on a narrow phone; they have
   four buttons.)

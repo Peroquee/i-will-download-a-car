@@ -36,6 +36,12 @@ On A Phone The Navigation Is Touchable And The Page Does Not Scroll Sideways
     Click Element    id:menu-open
     Wait Until Element Is Visible    id:topnav
     Element Attribute Value Should Be    id:menu-open    aria-expanded    true
+    # The phone's menu is the same lighter surface as the computer's sidebar (#134), and a
+    # picture of it is kept for the reviewer (the desktop sidebar is in every desktop picture).
+    ${surface}=    Menu Is Lighter Than The Page
+    Should Be True    ${surface}[menu_luminance] > ${surface}[page_luminance]
+    ...    msg=The phone menu is not lighter than the page: ${surface}
+    Capture Page Screenshot    screenshots/phone-menu-open.png
     ${items}=    Boxes Of Visible Elements    css:#topnav a, #topnav button
     Should Not Be Empty    ${items}
     FOR    ${item}    IN    @{items}
