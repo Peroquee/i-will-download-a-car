@@ -32,6 +32,13 @@ Search For Bunny
     # layout shift between the click and the key (an alert strip appearing, #127) loses the Enter.
     Press Key    id:search-query    \\13
     Wait Until Keyword Succeeds    20s    0.5s    Search Shows Three Hits
+    Wait For The Search To Finish
+
+Wait For The Search To Finish
+    [Documentation]    The stream is done when the results list is no longer aria-busy (#142). A
+    ...    test that searches again or moves the focus must wait: finishSearch focuses the status.
+    Wait Until Keyword Succeeds    20s    0.5s
+    ...    Element Attribute Value Should Be    id:search-results    aria-busy    false
 
 Search Shows Three Hits
     ${count}=    Get Element Count    xpath=//li[contains(@class,'search-hit')]
@@ -174,7 +181,7 @@ The Hit Count Shares The Search Button's Line
 The Fast Section Appears While The Slow Source Is Still Loading
     [Tags]    c43
     Input Text    id:search-query    bunny
-    Press Key    id:search-query    \13
+    Press Key    id:search-query    \\13
     Wait Until Element Is Visible    id:search-group-archive-hits
     Element Should Be Visible    id:search-group-slow-loading
     Element Text Should Be    id:search-group-slow-loading    loading …
@@ -348,6 +355,7 @@ Load All Gets Every Hit Of A Source And Select All Takes Them
     Element Text Should Be    id:search-options-summary    4 sources
     Press Key    id:search-query    \\13
     Wait Until Keyword Succeeds    20s    0.5s    Group Should Hold Hits    many    10
+    Wait For The Search To Finish
     Element Text Should Be    id:search-group-many-count    10 of 120
     ${more}=    Bounding Box    id:search-group-many-more
     ${last}=    Bounding Box    xpath=//*[@id='search-group-many-hits']/li[last()]
@@ -426,6 +434,7 @@ Load More Sits Inside Its Own Source Group And The Counter Follows
     Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='slow']
     Press Key    id:search-query    \\13
     Wait Until Keyword Succeeds    20s    0.5s    Group Should Hold Hits    many    10
+    Wait For The Search To Finish
     Element Should Be Visible
     ...    xpath=//section[@id='search-group-many']//div[contains(@class,'search-group-foot')]//button[@id='search-group-many-more']
     Element Should Be Visible
@@ -706,8 +715,11 @@ A Source Header Sticks To The Top While Its Section Scrolls
     Scroll Element Into The Middle    id:search-submit
     Click Button    id:search-submit
     Wait Until Keyword Succeeds    20s    0.5s    Group Should Hold Hits    many    10
+    Wait For The Search To Finish
+    Click Button    id:search-group-many-more
+    Wait Until Keyword Succeeds    20s    0.5s    Group Should Hold Hits    many    35
     Execute Javascript
-    ...    document.getElementById('search-group-many-hits').children[5].scrollIntoView({block: 'center'})
+    ...    var section = document.getElementById('search-group-many'); window.scrollTo(0, section.getBoundingClientRect().top + window.scrollY + 200);
     Sleep    0.3s
     ${header}=    Bounding Box    id:search-group-many-head
     Should Be True    abs(${header}[y]) <= 1    msg=The header is not stuck to the top: ${header}
