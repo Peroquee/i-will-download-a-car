@@ -176,11 +176,6 @@ Subscription Rows Decrease
     ${now}=    Get Element Count    xpath=//li[contains(@class,'job')][contains(.,'Seeded Podcast')]
     Should Be True    ${now} < ${before}
 
-Alert Buttons Decrease
-    [Arguments]    ${before}
-    ${now}=    Get Element Count    xpath=//li[contains(@class,'alert-item')]//button[normalize-space(.)='Mark as read']
-    Should Be True    ${now} < ${before}
-
 Admin Device
     [Documentation]    A device (plain HTTP client) that is signed in as the admin.
     ${device}=    New Device    ${BASE_URL}

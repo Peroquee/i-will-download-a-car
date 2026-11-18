@@ -55,11 +55,17 @@ A Failed Job Can Be Dismissed And Restored
 An Alert Can Be Marked As Read On The Alert Tab
     Click Element    id:dash-tab-alerts
     Wait Until Element Is Visible    id:dash-alerts-view
-    Wait Until Keyword Succeeds    15s    0.5s    Element Should Be Visible    xpath=(//li[contains(@class,'alert-item')]//button[normalize-space(.)='Mark as read'])[1]
-    ${count}=    Get Element Count    xpath=//li[contains(@class,'alert-item')]//button[normalize-space(.)='Mark as read']
-    Should Be True    ${count} >= 1
-    Click Button    xpath=(//li[contains(@class,'alert-item')]//button[normalize-space(.)='Mark as read'])[1]
-    Wait Until Keyword Succeeds    10s    0.5s    Alert Buttons Decrease    ${count}
+    ${button}=    Set Variable
+    ...    xpath=(//li[contains(@class,'alert-item')]//button[normalize-space(.)='Mark as read'])[1]
+    Wait Until Keyword Succeeds    15s    0.5s    Element Should Be Visible    ${button}
+    # The row's own id, not the number of buttons: another alert may arrive while this one is
+    # acknowledged, and the count would then stay the same or grow (#143 pipeline run).
+    ${alert}=    Get Element Attribute    ${button}/ancestor::li[1]    id
+    Click Button    ${button}
+    Wait Until Keyword Succeeds    10s    0.5s
+    ...    Page Should Not Contain Element
+    ...    xpath=//li[@id='${alert}']//button[normalize-space(.)='Mark as read']
+    Element Should Be Visible    xpath=//li[@id='${alert}']
 
 The High Priority Of A Download Can Be Switched On And Off
     Click Element    id:dash-tab-jobs
