@@ -181,6 +181,10 @@ services:
       # the size cap of a direct download in GB.
       SEARCH_SOURCES: ${SEARCH_SOURCES:-}
       SEARCH_DIRECT_MAX_GB: ${SEARCH_DIRECT_MAX_GB:-90}
+      # The Podcast Index API key and secret (#136), registered by the owner; empty = the podcast
+      # search is listed as unavailable ("API key missing"). Never logged.
+      PODCASTINDEX_API_KEY: ${PODCASTINDEX_API_KEY:-}
+      PODCASTINDEX_API_SECRET: ${PODCASTINDEX_API_SECRET:-}
     # Defence in depth (#113): the app parses untrusted feeds, search answers and .torrent
     # files and runs yt-dlp/ffmpeg, and it can write the whole media library. The image writes
     # nothing outside /data and /config (PYTHONDONTWRITEBYTECODE; yt-dlp cachedir false), and

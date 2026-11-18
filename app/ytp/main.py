@@ -32,6 +32,7 @@ from .direct_jobs import DirectWorker
 from .feeds import FeedClient
 from .jobs_api import TorrentProgress
 from .logging_setup import configure_logging
+from .logos import LogoService
 from .monitor import MONITOR_JOB_ID, MONITOR_SECONDS, AlertMonitor
 from .netstatus import InternetChecker
 from .organizer import FileOrganizer
@@ -51,6 +52,7 @@ from .search.service import SearchService
 from .server_defaults import ServerDefaults
 from .storage import StorageSampler
 from .subscription_poller import POLL_JOB_ID, POLL_JOB_SECONDS, SubscriptionPoller
+from .thumbs import ThumbCache, ThumbService
 from .web import SecurityMiddleware, register_ui
 from .youtube import YoutubeProbe
 from .youtube_download import YoutubeDownloader
@@ -85,6 +87,8 @@ class AppState:
     poller: SubscriptionPoller | None = None
     podcast_feeds: PodcastFeedClient | None = None
     fetcher: SafeFetcher | None = None
+    logos: LogoService | None = None
+    thumbs: ThumbService | None = None
     search: SearchService | None = None
     podcast_worker: PodcastWorker | None = None
     podcast_poller: PodcastPoller | None = None
@@ -134,6 +138,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     logger.info("starting", extra={"version": __version__, **settings.summary()})
     if not settings.jellyfin_configured:
         logger.warning("jellyfin is not configured: library refreshes are disabled")
+    if settings.podcastindex_problems:
+        # Names only, never a value: the source is listed as unavailable, the app starts (#136).
+        logger.warning(
+            "the Podcast Index credentials are not usable (set both, without spaces): "
+            "the podcast search is unavailable",
+            extra={"names": list(settings.podcastindex_problems)},
+        )
     # The qBittorrent client does not touch the network until it is used (no login at startup:
     # the VPN may be down, and a failed login counts towards qBittorrent's ban).
     app.state.qbit = QbitClient.from_settings(settings) if settings.qbit_configured else None
@@ -181,13 +192,48 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     fetcher = SafeFetcher(settings.podcast_proxy, blocked_networks=settings.fetch_blocked_networks)
     state.fetcher = fetcher
     state.podcast_feeds = PodcastFeedClient(fetcher)
+    # Subscription logos (#133): a podcast logo takes the feed's egress (PODCAST_PROXY), a channel
+    # logo the channel lookup's (YTDLP_PROXY). SafeFetcher speaks HTTP proxies only; with a
+    # socks5 proxy configured for yt-dlp, channel logos are simply not fetched rather than sent
+    # around the VPN.
+    channel_proxy = settings.ytdlp_proxy
+    channel_fetcher = (
+        SafeFetcher(channel_proxy, blocked_networks=settings.fetch_blocked_networks)
+        if not channel_proxy or channel_proxy.startswith("http://")
+        else None
+    )
+    state.logos = LogoService(
+        state.db,
+        settings.logo_dir,
+        channel_fetcher=channel_fetcher,
+        podcast_fetcher=fetcher,
+        resolver=state.channels,
+    )
+    if state.db is not None:
+        # Remove pictures of subscriptions that a crash ended without their delete route
+        # running (#133).
+        await asyncio.to_thread(state.logos.prune_orphans)
     # The search page (#86): the sources are fixed in code (ytp.search.REGISTRY).
     state.search = SearchService(
         SEARCH_REGISTRY,
         settings,
         lambda: state.db,
         AdapterContext(settings=settings, fetcher=fetcher),
+        # YouTube's thumbnails take the same egress as its search (YTDLP_PROXY); with a socks5
+        # proxy SafeFetcher cannot be used, so that source simply has none (#135).
+        thumb_sources=[
+            entry.spec.name
+            for entry in SEARCH_REGISTRY
+            if entry.spec.name != "youtube" or channel_fetcher is not None
+        ],
     )
+    state.thumbs = ThumbService(
+        state.search,
+        ThumbCache(settings.thumb_dir),
+        default_fetcher=fetcher,
+        fetchers={"youtube": channel_fetcher} if channel_fetcher is not None else {},
+    )
+    await asyncio.to_thread(state.thumbs.sweep)
     logger.info("search sources", extra={"enabled": state.search.enabled_names()})
     # The workers and the scheduler are two groups; each starts and stops as a unit (#122).
     state.worker_stop = threading.Event()
@@ -295,6 +341,7 @@ def _start_scheduler(state: AppState, settings: Settings) -> None:
         # The list of a channel's newest videos comes from yt-dlp (the RSS feed is the
         # fallback: YouTube answers it with 404 for whole networks), through the same proxy.
         lister=ChannelLister(state.youtube, cookie_file=youtube_cookies.cookie_path(settings)),
+        logos=state.logos,
     )
     # New videos of subscribed channels go into the YouTube queue (#20). The feeds are
     # fetched through the same proxy as yt-dlp. The job always runs: which channels are due
@@ -311,6 +358,7 @@ def _start_scheduler(state: AppState, settings: Settings) -> None:
         state.podcast_worker,
         poll_minutes=settings.podcast_poll_minutes or 240,
         defaults=state.defaults,
+        logos=state.logos,
     )
     # "All episodes" of a feed (#45): a few at a time into the queue, only while there is room.
     state.backlog_feeder = BacklogFeeder(state.db, state.podcast_worker, settings)
@@ -363,6 +411,8 @@ def _stop(state: AppState) -> None:
                 "worker thread still running at shutdown",
                 extra={"worker": worker.label if worker is not None else "?"},
             )
+    if state.thumbs is not None:
+        state.thumbs.close()
     if state.poller is not None:
         state.poller.stop.set()  # a run in progress ends after its current channel
     if state.podcast_poller is not None:

@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from . import accounts, jobs, smart_info
 from .clients.qbittorrent import QbitAuthError, QbitClient, QbitError, QbitUnavailable
@@ -185,6 +185,34 @@ async def may_use(db: Database, kind: str, subscription_id: int, account) -> boo
     if account.is_admin:
         return True
     return await asyncio.to_thread(accounts.follows, db, kind, subscription_id, account.id)
+
+
+async def logo_response(request: Request, kind: str, subscription_id: int) -> Response:
+    """A subscription's stored logo (#133), with the same access as the subscription list.
+
+    The content type is the one detected from the stored bytes (the extension chosen when it
+    was saved), `nosniff` stops the browser from re-reading the bytes as something else, and the
+    private cache keeps the picture out of shared caches. A subscription that the account may
+    not see, and one without a logo, both answer 404: nothing is revealed.
+    """
+    db = request.app.state.db
+    service = request.app.state.logos
+    if db is None or service is None:
+        return problem(503, "The database is not available; see /health.")
+    if not await may_use(db, kind, subscription_id, request.state.account):
+        return problem(404, "no such subscription")
+    stored = await asyncio.to_thread(service.read, kind, subscription_id)
+    if stored is None:
+        return problem(404, "no logo")
+    body, content_type = stored
+    return Response(
+        content=body,
+        media_type=content_type,
+        headers={
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, max-age=3600",
+        },
+    )
 
 
 def smart_views(defaults, db: Database, kind: str, rows: dict[int, Any]) -> dict[int, dict]:

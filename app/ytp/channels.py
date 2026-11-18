@@ -75,6 +75,7 @@ class ChannelRef:
 class Channel:
     channel_id: str
     name: str
+    avatar_url: str | None = None  # yt-dlp's channel avatar (#133), if the answer had one
 
 
 def _channel_text(text: object) -> str:
@@ -161,15 +162,49 @@ def parse_channel_ref(text: str) -> ChannelRef:
         ) from None
 
 
+def _https_url(value: object) -> str | None:
+    """`value` when it is an https address; None for anything else, including an address that
+    `urlsplit` cannot read (yt-dlp may pass on an odd thumbnail URL)."""
+    if not isinstance(value, str):
+        return None
+    try:
+        return value if urlsplit(value).scheme == "https" else None
+    except ValueError:
+        return None
+
+
+def _avatar_url(info: dict[str, Any]) -> str | None:
+    """The channel avatar from yt-dlp's channel info (#133): the uncropped one when it is there,
+    else the largest square thumbnail. None when the answer has neither."""
+    thumbnails = [item for item in info.get("thumbnails") or [] if isinstance(item, dict)]
+    for thumbnail in thumbnails:
+        url = _https_url(thumbnail.get("url"))
+        if thumbnail.get("id") == "avatar_uncropped" and url is not None:
+            return url
+    squares = [
+        thumbnail
+        for thumbnail in thumbnails
+        if _https_url(thumbnail.get("url")) is not None
+        and isinstance(thumbnail.get("width"), int)  # bool is an int: exclude it explicitly
+        and not isinstance(thumbnail.get("width"), bool)
+        and thumbnail.get("width") == thumbnail.get("height")
+        and thumbnail["width"] > 0
+    ]
+    if not squares:
+        return None
+    return max(squares, key=lambda thumbnail: thumbnail["width"])["url"]
+
+
 def _channel_from_info(info: dict[str, Any], expected_id: str | None = None) -> Channel:
-    """Pull id and name out of yt-dlp's answer for a channel page; ProbeError when unusable."""
+    """Pull id, name and avatar out of yt-dlp's answer for a channel page; ProbeError when
+    unusable."""
     channel_id = info.get("channel_id") or info.get("uploader_id") or info.get("id")
     if not isinstance(channel_id, str) or not CHANNEL_ID.fullmatch(channel_id):
         raise ProbeError("unknown", "YouTube did not tell which channel this is.")
     if expected_id is not None and channel_id != expected_id:
         raise ProbeError("unknown", "YouTube answered with a different channel than asked for.")
     name = _clean(info.get("channel") or info.get("uploader") or info.get("title"))
-    return Channel(channel_id, name or channel_id)
+    return Channel(channel_id, name or channel_id, _avatar_url(info))
 
 
 class ChannelResolver:
@@ -226,3 +261,9 @@ class ChannelResolver:
             raise ProbeError(
                 "timeout", f"YouTube did not answer within {int(self.timeout)} seconds."
             ) from None
+
+    def resolve_blocking(self, ref: ChannelRef) -> Channel:
+        """`resolve` in the calling thread, for the poller and the logo service (#133), which
+        already run off the event loop. Uses the same overall timeout, so one stalled YouTube
+        answer cannot hold the poller (or a resolver slot) for longer than `self.timeout`."""
+        return asyncio.run(self.resolve(ref))

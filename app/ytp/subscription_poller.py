@@ -65,6 +65,7 @@ from .feeds import (
     parse_feed,
     parse_time,
 )
+from .logos import LogoService
 from .metadata import sanitize_name
 from .poll_schedule import Schedule, Smart, decide, effective, local_zone
 from .server_defaults import DEFAULT_MODE, ServerDefaults, SmartSettings
@@ -139,6 +140,7 @@ class SubscriptionPoller:
         probe: YoutubeProbe | None = None,
         probe_pause: tuple[float, float] = PROBE_PAUSE_SECONDS,
         lister: ChannelLister | None = None,
+        logos: LogoService | None = None,
     ):
         self.db = db
         self.feeds = feeds
@@ -152,6 +154,7 @@ class SubscriptionPoller:
         self._pause = pause
         self.probe = probe  # None: no filtering (every new video is queued)
         self.lister = lister  # None: the RSS feed alone (the list from yt-dlp comes first)
+        self.logos = logos  # None: no logo upkeep (#133)
         self._probe_pause = probe_pause
         self.stop = threading.Event()  # set at shutdown: a run in progress ends early
         self._manual = threading.Lock()
@@ -341,6 +344,7 @@ class SubscriptionPoller:
             seen_videos.add(self.db, sub.id, [e.video_id for e in entries])
         self._remember_publications(sub, [(e.video_id, e.published) for e in entries], judge)
         subscriptions.record_poll(self.db, sub.id, None, self._now())
+        self._refresh_logo(sub)
         logger.info(
             "channel polled",
             extra={
@@ -406,6 +410,23 @@ class SubscriptionPoller:
         if queued and self.worker is not None:
             self.worker.wake()
         return queued
+
+    # -- the subscription's logo (#133) ---------------------------------------------------------
+
+    def _refresh_logo(self, sub, image_url: str | None = None) -> None:
+        """Give a subscription its logo (or refresh an old one) at the end of its poll. A logo
+        is never worth a failed poll: every failure is caught and logged, not raised."""
+        if self.logos is None:
+            return
+        try:
+            if self.kind == "podcast":
+                self.logos.refresh_podcast(sub, image_url)
+            else:
+                self.logos.refresh_channel(sub)
+        except Exception:
+            logger.warning(
+                "subscription logo not refreshed", exc_info=True, extra={"subscription_id": sub.id}
+            )
 
     def _recent_checks(self) -> list[datetime]:
         """The checks of the last minute (the global cap counts them)."""

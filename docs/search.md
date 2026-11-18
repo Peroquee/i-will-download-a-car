@@ -100,8 +100,8 @@ database (`app_state`, key `search.<name>.enabled`) and wins over `.env`.
 ## The sources
 
 The registry holds #92 Internet Archive, #93 MediathekView, #94 YouTube (off by default),
-#98 LibriVox, #99 Wikimedia Commons and The Pirate Bay (testing only, off by default). This
-table lists every merged adapter.
+#98 LibriVox, #99 Wikimedia Commons, #136 Podcast Index (needs an API key) and The Pirate Bay
+(testing only, off by default). This table lists every merged adapter.
 
 | Name | What | Legal basis | Download kind |
 |---|---|---|---|
@@ -110,6 +110,7 @@ table lists every merged adapter.
 | `youtube` | Public video search through yt-dlp's `ytsearchN:`, at most 100 hits (off by default) | Standard YouTube licence; public search results only | `youtube` |
 | `librivox` | LibriVox: public-domain audiobooks read by volunteers, through its JSON API | LibriVox releases every recording into the public domain; the hit carries no licence (#121) | torrent, direct |
 | `wikimedia_commons` | Wikimedia Commons: freely licensed video and audio files through the MediaWiki API | Free licences, one per file; the app does not read or carry them (#121) | `direct` |
+| `podcastindex` | Podcast Index (`podcastindex.org`): shows and their episodes through its JSON API, **needs the owner's API key** (#136) | An open directory of public podcast feeds; subscribing and downloading use the show's own feed, not a file from the directory | `podcast` (subscribe, per-episode download) |
 | `piratebay` | The Pirate Bay, through the JSON API its own front end uses (`apibay.org`); **testing only, off by default** | **None stated.** Only content that may legally be downloaded (free software, public domain, Creative Commons) may be fetched — see the warning below | `torrent` (magnet) |
 
 LibriVox's API has a documented `id` lookup, so `resolve()` asks for the single record again
@@ -128,6 +129,48 @@ Wikimedia Commons is asked through its MediaWiki API only, with one request per 
 `upload.wikimedia.org` — a file served from anywhere else is skipped in the list and refused when
 a download is prepared (the description pages on `commons.wikimedia.org` are not download
 addresses). The adapter asks for `extmetadata` neither in search nor in resolve (#121).
+
+### Podcasts in the search (#136)
+
+A hit of the `podcastindex` source is a **show** (hit kind `podcast`), with its artwork, author,
+number of episodes, last update and a description. It cannot be selected or downloaded as a file.
+Its actions are **Subscribe** (and "Subscribed" when the account follows it already) and
+**Episodes**; a YouTube video hit also gets **Subscribe to channel**.
+
+* **The key.** The API wants a key and secret that the owner registers at podcastindex.org and
+  enters as `PODCASTINDEX_API_KEY` and `PODCASTINDEX_API_SECRET` in `.env` (see
+  [configuration.md](configuration.md)). Without both, the source is listed as unavailable
+  ("API key missing"): greyed out on the search page and in the admin's source list, never asked,
+  not switchable (`PATCH /api/settings/search` answers 409 with the reason) and no error; the app
+  starts as usual. The values live in `Settings` with `repr=False`, are only in the request
+  headers and never in a log, an error, a message or a test (tests use made-up values).
+* **The headers.** `X-Auth-Date`, `X-Auth-Key` and `Authorization` (SHA-1 of key + secret + date)
+  are handed to `SafeFetcher` as `extra_headers` **bound to the exact host `api.podcastindex.org`
+  over https**: any other host, a redirect target included, gets none of them.
+* **Nothing from the browser.** The page names a hit by `{source, item_id}`. The feed address, the
+  channel id and an episode's guid and file are kept server-side (`SearchService.hit_index`, like
+  the thumbnail addresses, one hour) and looked up again; an unknown or forgotten hit is a 404.
+  `POST /api/search/subscribe` ends in the same functions as the subscription pages
+  (`podcasts_api.subscribe_podcast`, `subscriptions_api.subscribe_channel`): the same options,
+  limits, followers and errors, and the feed is read through the podcast feed client
+  (`SafeFetcher`, the existing feed checks). Whether the account follows a hit is added to the
+  answer per request, because the cached hits are shared between accounts.
+* **Episodes.** `POST /api/search/episodes` lists the newest 5, then 20 per request, at most 100
+  of a show (the directory has no offset: the adapter asks for `offset + limit` and keeps the
+  tail), through the source's token bucket and a ten-minute cache. An episode is downloaded with
+  `POST /api/search/episode-download`, which reads the show's feed itself and picks the episode by
+  the app's own `episode_key`, so an episode that the input page or a subscription queued is a
+  duplicate here too, and one the feed no longer lists is a clear 404.
+* **Artwork from any host.** A show's artwork lives on the show's own host or CDN, so no list of
+  `thumbnail_hosts` can name them. This one source therefore has `thumbnail_any_host` (a reviewed
+  exception: `SourceSpec` refuses the flag for any other source name, and the registry test pins
+  it). It is acceptable for the same reason the subscription logos of #133 are: those already come
+  from arbitrary feed hosts through the same `SafeFetcher`. The fetch is https only, public
+  addresses only (checked again on every hop), at most three redirects, 512 KB and magic bytes,
+  over the same egress as the podcast feeds, and it carries no credentials or cookies.
+* **The recorded answers** under `tests/fixtures/search/podcastindex/` are written by hand from
+  the documented shapes (recording needs the key); `scripts/dev/record_search_podcastindex.py`
+  replaces them with real ones when the owner runs it with his key.
 
 ### The Pirate Bay (testing only)
 
@@ -181,6 +224,45 @@ from the hit's `suggested_metadata`; confirming sends
 download address. Changes to `static/search.js` keep the CSP (`script-src 'self'`, no inline
 code) as it is.
 
+## Thumbnails (issue #135)
+
+A hit of a source with pictures (YouTube, Internet Archive, Wikimedia Commons, LibriVox) is shown
+with a 16:9 thumbnail, the duration as a badge on it, a download icon over it and a description
+of at most two lines; the other sources look as before (layout: [design.md](design.md)). How it
+works, and why it is safe:
+
+* The adapter sets `SearchResult.thumbnail_url` (server only; plus `description`, plain text of at
+  most 300 characters, markup stripped by `clean_description`). The page is only told
+  `thumb: true`. YouTube: `https://i.ytimg.com/vi/<id>/mqdefault.jpg`, rebuilt from the validated
+  video id (the extractor's own URLs are never used). Internet Archive and LibriVox (through the
+  Archive identifier of the book): `https://archive.org/services/img/<identifier>`. Wikimedia
+  Commons: the API's `thumburl` (`iiurlwidth=240`; a sound file has none). MediathekView and The
+  Pirate Bay have no thumbnails; no page is ever scraped for an image.
+* Each spec lists its own `thumbnail_hosts` (a host and its subdomains, like `allowed_hosts`:
+  `i.ytimg.com`, `archive.org` because its image service redirects to a numbered server,
+  `upload.wikimedia.org`). An address off that list, not https or with a login in it is dropped
+  when the hit is listed, and every redirect hop of the fetch is checked again.
+* The browser loads only `GET /api/search/thumb?source=&item_id=` (signed-in accounts, like the
+  search). The server looks the address up in the index of the hits of recent searches
+  (`ThumbIndex`, 5000 entries, one hour); a hit it did not list lately, an unknown source, a
+  refused host and a broken or unusable picture are all a `404` (the page shows a placeholder of
+  the same size with the icon; the reason is logged at INFO with the source, never the address's
+  query string or any search term); too many fetches at once is a `503`. The CSP stays as it is.
+* The fetch goes through `SafeFetcher` with the source's own User-Agent and over the egress of
+  that source's search (YouTube through `YTDLP_PROXY`; with a socks5 proxy, which `SafeFetcher`
+  cannot use, YouTube simply has no thumbnails). At most **512 KB**; PNG, JPEG or WebP decided by
+  the first bytes (the check of the subscription logos, `ytp.logos.sniff_image`), never by the
+  server's Content-Type; the answer carries `X-Content-Type-Options: nosniff` and
+  `Cache-Control: private, max-age=86400`.
+* **Load.** `loading="lazy"` on every picture, at most **4 fetches at the same time**
+  server-wide, and a token bucket of its own per source (`thumb_rate_limit_per_second`, 4 per
+  second, Internet Archive and LibriVox 2) that is not the search's bucket: a page of pictures
+  never delays a search. A request waits at most 10 seconds for a slot or a token, then `503`.
+* **Disk cache** under `/config/cache/thumbs/` (never `/tmp`: that is a tmpfs inside the
+  container's memory limit): one file per hit, named by a SHA-256 of source and item id, 24 hours,
+  at most 200 MB in total, the oldest first out; written atomically, removed when expired,
+  checked again when read. A folder that cannot be written only means no cache.
+
 ## How a search runs
 
 1. `POST /api/search {query, sources?, page?}`: the query is 2 to 120 printable characters.
@@ -219,6 +301,10 @@ persisted. The browser sends the query only in the POST body to this app, never 
 page loads no third-party script. The query does go to the source APIs that are asked; that is
 what searching them means.
 
+A thumbnail is loaded from this app too: the browser asks `/api/search/thumb` with the same
+`{source, item_id}` and never loads a picture from a source's own host. The log of a thumbnail has
+the source and the reason, never the address's query string and never a search term.
+
 The browser never sends a download address. It sends `{source, item_id}`; the server resolves the
 address through the adapter and checks it against the source's `allowed_hosts` before anything is
 fetched. A direct job stores that resolved address, but the DirectWorker checks it again with the
@@ -232,7 +318,8 @@ current registry before the fetch — a stored address is not trusted for being 
   grace); a source that misses it becomes a warning, the other sources' hits are returned.
 * Every source is asked at the rate in its `SourceSpec` (currently one request per second, burst
   one); the same bucket is taken for a download's `resolve()`, so a page cannot bypass it.
-* Answers are cached for 10 minutes, at most 200 (source, query) pairs.
+* Answers are cached for 10 minutes, at most 200 (source, query) pairs. Thumbnails: 512 KB per
+  picture, 4 fetches at the same time, 24 hours and 200 MB on disk (see "Thumbnails").
 * One search per account runs at a time; a second one answers `429`. At most two download
   resolves run at a time for one account; a third answers `429`.
 * A direct download is at most **`SEARCH_DIRECT_MAX_GB` = 90 GB** by default (1 to 2000 GB, set
@@ -249,7 +336,10 @@ current registry before the fetch — a stored address is not trusted for being 
    default target) and a class with `search(query, limit, deadline)` and
    `resolve(item_id, deadline)` (`ytp.search.base.SourceAdapter`). `resolve()` validates the
    `item_id` again and returns a `DownloadPlan` whose address the server checks against
-   `allowed_hosts`. All HTTP goes through the `SafeFetcher` the adapter is given.
+   `allowed_hosts`. All HTTP goes through the `SafeFetcher` the adapter is given. A source with
+   pictures also sets `thumbnail_hosts` (and `thumbnail_url` on its results, built from the
+   validated id or taken from an answer field that is checked against those hosts); without
+   `thumbnail_hosts` it has none.
 3. Register it in `ytp.search.REGISTRY`.
 4. Record real answers **once** with a small script under `scripts/dev/` into
    `tests/fixtures/search/<name>/`, including a hostile one (see below). CI never uses the
@@ -284,6 +374,11 @@ Every merge request that adds or changes a source answers each point, in the des
 - [ ] The `User-Agent` is honest: it names this project and a way to reach the owner.
 - [ ] The rate limit is implemented through the service's token bucket and tested.
 - [ ] `allowed_hosts` is minimal: only the hosts downloads really come from.
+- [ ] If the source needs an API key: it is read from `Settings` (`repr=False`), the source is
+      unavailable without it, the credentials are only sent through `extra_headers` bound to the
+      API's exact host, and no test, log or message holds a real value.
+- [ ] If the source has thumbnails: `thumbnail_hosts` is minimal and exact, the address is built
+      from the validated id or checked against it, and no page is scraped for an image.
 - [ ] Fixtures are recorded with a script under `scripts/dev/`; no test uses the network.
 - [ ] No credentials, no bypassing of access controls (no login, no cookie tricks, no paywall).
 - [ ] The adapter pages through the source's own API (`offset` of a whole page) and says in

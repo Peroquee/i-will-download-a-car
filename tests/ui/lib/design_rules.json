@@ -16,6 +16,8 @@
   ".storage-bar",
   ".storage-swatch",
   ".priority-badge",
+  ".sub-logo",
+  ".search-thumb",
   "dialog",
   "code.howto-code"
  ],
@@ -56,6 +58,11 @@
     "name": "nav entry (how-to)",
     "look": "minh44 minw0 pad0/12 font15/400 radius10 bg rgba(0, 0, 0, 0) ink rgb(201, 162, 39) border0",
     "only": "button.nav-howto"
+   },
+   {
+    "name": "thumbnail download icon",
+    "look": "minh32 minw32 pad0/0 font14/400 radius50 bg rgba(10, 16, 24, 0.78) ink rgb(233, 228, 216) border0",
+    "only": "button.search-thumb-download"
    }
   ],
   "phone": [
@@ -99,6 +106,11 @@
     "name": "nav entry (how-to)",
     "look": "minh44 minw0 pad0/12 font15/400 radius10 bg rgba(0, 0, 0, 0) ink rgb(201, 162, 39) border0",
     "only": "button.nav-howto"
+   },
+   {
+    "name": "thumbnail download icon",
+    "look": "minh44 minw44 pad0/0 font16/400 radius50 bg rgba(10, 16, 24, 0.78) ink rgb(233, 228, 216) border0",
+    "only": "button.search-thumb-download"
    }
   ]
  },

@@ -845,17 +845,39 @@
     return label === key ? value + "p" : label;
   }
 
+  /* The logo of a subscription (#133): the picture the app stored, or the same circle with the
+     first letter of the name. `sub.logo` says whether a stored file exists. The browser never
+     asks YouTube or the podcast host: the picture comes from this app's own route. */
+  function subLogo(sub) {
+    var name = (subName(sub) || "").trim();
+    function fallback() {
+      var circle = document.createElement("span");
+      circle.className = "sub-logo sub-logo-fallback";
+      circle.setAttribute("aria-hidden", "true");
+      circle.textContent = (Array.from(name)[0] || "?").toUpperCase();
+      return circle;
+    }
+    if (!sub.logo) return fallback();
+    var image = document.createElement("img");
+    image.className = "sub-logo";
+    image.src = subPath(sub) + "/logo";
+    image.alt = "";
+    image.width = 112;
+    image.height = 112;
+    image.addEventListener("error", function () {
+      if (image.parentNode) image.parentNode.replaceChild(fallback(), image);
+    });
+    return image;
+  }
+
   function subRow(sub) {
     var li = document.createElement("li");
-    li.className = "job" + (sub.last_error ? " job-failed" : "");
+    li.className = "job sub-row" + (sub.last_error ? " job-failed" : "");
 
-    var top = document.createElement("div");
-    top.className = "job-top";
     var name = document.createElement("span");
     name.className = "job-name";
     name.textContent = subName(sub);
-    top.appendChild(name);
-    li.appendChild(top);
+    li.appendChild(name);
 
     var meta = document.createElement("div");
     meta.className = "job-meta";
@@ -940,6 +962,13 @@
       buttons.appendChild(everyone);
     }
     li.appendChild(buttons);
+    // The row is two columns: the circle in its own column (as tall as the row lets it be) and
+    // everything else stacked on the right (#133).
+    var body = document.createElement("div");
+    body.className = "sub-body";
+    while (li.firstChild) body.appendChild(li.firstChild);
+    li.appendChild(subLogo(sub));
+    li.appendChild(body);
     return li;
   }
 

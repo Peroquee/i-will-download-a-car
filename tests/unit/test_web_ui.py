@@ -459,6 +459,7 @@ def test_no_translation_is_empty_and_german_differs_from_english():
         "vpn.details",
         "login.user",  # "Name"
         "accounts.name",
+        "search.sub_name",  # "Name" (#136)
         "role.admin",  # "Administrator"
         "dash.vpn",
         "dash.vpn_tab",
@@ -2845,3 +2846,110 @@ def test_the_form_limits_are_the_servers_limits():
         ("MAX_PODCAST_BACKFILL", MAX_PODCAST_BACKFILL),
     ]:
         assert run_node(f"L.{name}") == expected, name
+
+
+# --- a search result with a thumbnail (#135) -----------------------------------------------------
+
+
+def test_a_thumbnail_is_16_by_9_a_little_smaller_on_a_phone_and_keeps_its_box_when_it_fails():
+    thumb = css_rule(".search-thumb")
+    assert "aspect-ratio: 16 / 9" in thumb
+    assert "width: 220px" in thumb  # 200 to 240 on a computer
+    assert "overflow: hidden" in thumb
+    assert "var(--panel)" in thumb, "a picture that fails or is still loading is a neutral box"
+    assert "object-fit: cover" in css_rule(".search-thumb img")
+    phone = re.search(
+        r"@media \(max-width: 520px\) \{\n  \.search-thumb \{ width: (\d+)px; \}", CSS
+    )
+    assert phone, "the phone's own width"
+    assert 120 <= int(phone.group(1)) <= 140
+    assert "visibility: hidden" in css_rule(".search-thumb-missing img")
+
+
+def test_the_download_icon_is_transparent_until_hover_or_focus_and_always_there_on_touch():
+    icon = re.search(r"\.search-thumb \.search-thumb-download \{[^}]*\}", CSS).group(0)
+    assert "opacity: 0" in icon, "hidden on a computer until the pointer or the focus is there"
+    assert "display: none" not in icon, "it stays in the tab order"
+    assert "visibility" not in icon
+    shown = re.search(
+        r"\.search-thumb:hover \.search-thumb-download, \.search-thumb-download:focus-visible,\n"
+        r"\.search-thumb-download\[aria-expanded=\"true\"\] \{ opacity: 1; \}",
+        CSS,
+    )
+    assert shown, "hover, keyboard focus and an open editor show it"
+    touch = re.search(
+        r"@media \(max-width: 520px\), \(pointer: coarse\) \{\n(.*?)\n\}\n", CSS, re.S
+    )
+    assert touch, "the phone and touch rule of the icon"
+    assert "opacity: 1" in touch.group(1)
+    assert "min-height: 44px" in touch.group(1)
+    assert "outline: none" not in CSS[CSS.index(".search-thumb .search-thumb-download") :][:600], (
+        "the normal focus ring stays"
+    )
+
+
+def test_the_thumbnail_row_uses_the_apps_route_and_never_an_address_of_the_source():
+    build = SEARCH_JS[
+        SEARCH_JS.index("function buildThumb") : SEARCH_JS.index("function downloadIcon")
+    ]
+    assert '"/api/search/thumb?source="' in build
+    assert 'setAttribute("loading", "lazy")' in build
+    assert 'setAttribute("alt", "")' in build
+    for foreign in ("http://", "https://", "ytimg", "archive.org", "wikimedia"):
+        assert foreign not in build, foreign
+    assert "innerHTML" not in SEARCH_JS, "a description and a title are text, never markup"
+    assert "hit.thumbnail_url" not in SEARCH_JS, "the page never gets the address"
+
+
+def test_the_csp_still_allows_only_the_apps_own_pictures(client):
+    policy = client.get("/").headers["content-security-policy"]
+    assert "img-src 'self';" in policy
+    assert "img-src 'self' " not in policy
+
+
+# --- podcasts in the search (#136) ---------------------------------------------------------------
+
+
+def test_the_podcast_actions_are_existing_row_buttons_and_no_new_size_or_frame():
+    for classes in (
+        '"ghost small search-subscribe-button"',
+        '"ghost small search-episodes-toggle"',
+        '"ghost small search-episodes-more"',
+    ):
+        assert classes in SEARCH_JS, classes
+    # the editor's buttons are the ones of the download editor
+    assert '"primary search-confirm"' in SEARCH_JS
+    for rule in (
+        ".search-subscribe-button",
+        ".search-episodes-toggle",
+        ".search-episodes-more",
+    ):
+        for own in ("min-height", "padding", "font-size", "border-radius"):
+            body = "".join(re.findall(re.escape(rule) + r" \{[^}]*\}", CSS))
+            assert own not in body, (rule, own)
+
+
+def test_the_episode_list_is_a_line_separated_section_without_a_frame():
+    episodes = css_rule(".search-episodes")
+    assert "border-top: 1px solid var(--line)" in episodes
+    assert "border: " not in episodes
+    assert "border-radius" not in episodes
+    assert "background" not in episodes
+    assert "border-bottom: 1px solid var(--line)" in css_rule(".search-episode")
+    assert 'aria-expanded="true"' in CSS[CSS.index(".search-episodes-toggle[") :][:200]
+
+
+def test_a_followed_show_says_subscribed_as_high_as_the_button_it_replaces():
+    assert "min-height: 32px" in css_rule(".search-subscribed")
+
+
+def test_the_page_never_builds_a_feed_or_channel_address_for_the_server():
+    section = SEARCH_JS[
+        SEARCH_JS.index("function attachSubscribe") : SEARCH_JS.index("function buildShow")
+    ]
+    assert "feed_url" not in section
+    assert "channel_id" not in section
+    assert '"/api/search/subscribe"' in section
+    assert '"/api/search/episodes"' in section
+    assert '"/api/search/episode-download"' in section
+    assert "innerHTML" not in SEARCH_JS

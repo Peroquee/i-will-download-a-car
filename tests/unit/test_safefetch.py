@@ -253,6 +253,7 @@ def test_ipv4_is_tried_before_ipv6():
         ("media", "image/png", False),
         ("image", "image/jpeg", True),
         ("image", "image/png", True),
+        ("image", "image/webp", True),
         ("image", "image/svg+xml", False),
         ("image", "text/html", False),
         ("json", "application/json; charset=utf-8", True),
@@ -1271,3 +1272,138 @@ def test_the_hosts_own_networks_are_re_read_after_a_while():
     with pytest.raises(FetchError) as later:
         fetcher.fetch_bytes("http://podcast.example/x", kind="feed", max_bytes=10)
     assert later.value.kind == "blocked"
+
+
+# --- credentials for ONE exact host, and a lower redirect limit (#136) ------------------------------
+
+API_HOST = "api.podcastindex.org"
+SECRET_HEADERS = {"X-Auth-Key": "fake-key", "Authorization": "fake-sha1"}
+
+
+def api_world(world):
+    world.names[API_HOST] = [PUBLIC]
+    return world
+
+
+@pytest.mark.security
+def test_extra_headers_go_to_the_one_named_host_over_https(world, server):
+    api_world(world)
+    server.routes["/q"] = (200, {"Content-Type": "application/json"}, b"{}")
+    world.fetcher().fetch_bytes(
+        f"https://{API_HOST}/q",
+        kind="json",
+        max_bytes=100,
+        extra_headers=SECRET_HEADERS,
+        extra_headers_host=API_HOST,
+    )
+    assert server.request_headers[-1]["X-Auth-Key"] == "fake-key"
+    assert server.request_headers[-1]["Authorization"] == "fake-sha1"
+
+
+@pytest.mark.security
+def test_a_redirect_to_another_host_gets_none_of_the_headers(world, server):
+    api_world(world)
+    server.routes["/q"] = (302, {"Location": "https://cdn.example/x"}, b"")
+    server.routes["/x"] = (200, {"Content-Type": "application/json"}, b"{}")
+    world.fetcher().fetch_bytes(
+        f"https://{API_HOST}/q",
+        kind="json",
+        max_bytes=100,
+        extra_headers=SECRET_HEADERS,
+        extra_headers_host=API_HOST,
+    )
+    assert "X-Auth-Key" in server.request_headers[0]
+    assert "X-Auth-Key" not in server.request_headers[1]
+    assert "Authorization" not in server.request_headers[1]
+
+
+@pytest.mark.security
+def test_a_redirect_to_a_subdomain_or_to_http_gets_none_of_the_headers(world, server):
+    api_world(world)
+    world.names[f"www.{API_HOST}"] = [PUBLIC]
+    server.routes["/a"] = (302, {"Location": f"https://www.{API_HOST}/b"}, b"")
+    server.routes["/b"] = (302, {"Location": f"http://{API_HOST}/c"}, b"")
+    server.routes["/c"] = (200, {"Content-Type": "application/json"}, b"{}")
+    world.fetcher().fetch_bytes(
+        f"https://{API_HOST}/a",
+        kind="json",
+        max_bytes=100,
+        extra_headers=SECRET_HEADERS,
+        extra_headers_host=API_HOST,
+    )
+    assert "X-Auth-Key" in server.request_headers[0]
+    assert all("X-Auth-Key" not in headers for headers in server.request_headers[1:])
+
+
+@pytest.mark.security
+def test_a_host_that_is_not_the_named_one_never_gets_the_headers(world, server):
+    server.routes["/q"] = (200, {"Content-Type": "application/json"}, b"{}")
+    world.fetcher().fetch_bytes(
+        "https://podcast.example/q",
+        kind="json",
+        max_bytes=100,
+        extra_headers=SECRET_HEADERS,
+        extra_headers_host=API_HOST,
+    )
+    assert "X-Auth-Key" not in server.request_headers[-1]
+
+
+@pytest.mark.security
+def test_plain_http_to_the_named_host_gets_no_headers(world, server):
+    api_world(world)
+    server.routes["/q"] = (200, {"Content-Type": "application/json"}, b"{}")
+    world.fetcher().fetch_bytes(
+        f"http://{API_HOST}/q",
+        kind="json",
+        max_bytes=100,
+        extra_headers=SECRET_HEADERS,
+        extra_headers_host=API_HOST,
+    )
+    assert "X-Auth-Key" not in server.request_headers[-1]
+
+
+def test_headers_and_their_host_belong_together(world):
+    with pytest.raises(ValueError, match="belong together"):
+        world.fetcher().fetch_bytes(
+            "https://podcast.example/q", kind="json", max_bytes=10, extra_headers=SECRET_HEADERS
+        )
+    with pytest.raises(ValueError, match="belong together"):
+        world.fetcher().fetch_bytes(
+            "https://podcast.example/q", kind="json", max_bytes=10, extra_headers_host=API_HOST
+        )
+
+
+@pytest.mark.security
+def test_the_headers_are_never_logged_not_even_on_a_failure(world, server, caplog):
+    api_world(world)
+    server.routes["/q"] = (500, {"Content-Type": "text/plain"}, b"")
+    with caplog.at_level("DEBUG"), pytest.raises(FetchError) as error:
+        world.fetcher().fetch_bytes(
+            f"https://{API_HOST}/q",
+            kind="json",
+            max_bytes=100,
+            extra_headers=SECRET_HEADERS,
+            extra_headers_host=API_HOST,
+        )
+    text = " ".join(f"{r.getMessage()} {r.__dict__}" for r in caplog.records) + error.value.message
+    assert "fake-key" not in text
+    assert "fake-sha1" not in text
+
+
+def test_a_lower_redirect_limit_ends_the_chain_sooner(world, server):
+    server.routes["/loop"] = (302, {"Location": "/loop"}, b"")
+    with pytest.raises(FetchError) as error:
+        world.fetcher().fetch_bytes(
+            "https://podcast.example/loop", kind="image", max_bytes=100, max_redirects=3
+        )
+    assert "more than 3 redirects" in error.value.message
+    assert len(server.seen) == 4
+
+
+def test_the_redirect_limit_cannot_be_raised_above_the_global_one(world, server):
+    server.routes["/loop"] = (302, {"Location": "/loop"}, b"")
+    with pytest.raises(FetchError):
+        world.fetcher().fetch_bytes(
+            "https://podcast.example/loop", kind="image", max_bytes=100, max_redirects=99
+        )
+    assert len(server.seen) == safefetch.MAX_REDIRECTS + 1

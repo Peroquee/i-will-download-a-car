@@ -363,6 +363,7 @@ def expected_result(entry: tuple) -> dict:
         "kind": kind,
         "suggested_target": target,
         "suggested_metadata": metadata,
+        "thumb": True,  # every hit has the Archive's image service picture (#135)
     }
 
 

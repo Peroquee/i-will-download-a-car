@@ -14,9 +14,10 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers.fake_search import spec_for
 from ytp import search
 from ytp.search import adapters
-from ytp.search.base import KINDS, TARGETS, SearchResult, SourceSpec
+from ytp.search.base import ANY_THUMBNAIL_HOST_SOURCES, KINDS, TARGETS, SearchResult, SourceSpec
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tests" / "fixtures" / "search"
@@ -61,6 +62,8 @@ def test_every_registry_entry_has_its_paperwork(entry):
         value = getattr(spec, item.name)
         if isinstance(value, bool):
             continue
+        if item.name == "thumbnail_hosts":
+            continue  # only a source with pictures has them (#135)
         assert value not in ("", (), None, 0), f"{spec.name}: {item.name} is empty"
     for url in (spec.homepage, spec.api_docs, spec.terms_url):
         assert url.startswith("https://"), f"{spec.name}: {url} is not an https address"
@@ -144,7 +147,7 @@ def test_the_public_view_holds_no_internals():
 
 
 def test_a_result_and_a_plan_refuse_unknown_kinds_and_targets():
-    assert set(KINDS) == {"torrent", "direct", "youtube"}
+    assert set(KINDS) == {"torrent", "direct", "youtube", "podcast"}
     assert "movies" in TARGETS
     with pytest.raises(ValueError, match="kind must be"):
         SearchResult(source="s", item_id="i", title="t", kind="stream")
@@ -163,3 +166,39 @@ def test_bad_seeder_values_become_none_and_zero_stays(bad):
     assert dead.seeders == 0
     assert dead.as_dict()["seeders"] == 0
     assert dead.as_dict()["leechers"] == 0
+
+
+# --- the one source that may fetch thumbnails from any host (#136) -------------------------------
+
+
+def test_only_the_podcast_index_may_fetch_pictures_from_any_host():
+    """The flag is a reviewed exception: nothing else has it, and no other name can set it."""
+    having = [entry.spec.name for entry in search.REGISTRY if entry.spec.thumbnail_any_host]
+    assert having == ["podcastindex"]
+    assert ANY_THUMBNAIL_HOST_SOURCES == ("podcastindex",)
+    for entry in search.REGISTRY:
+        if entry.spec.name != "podcastindex":
+            assert not entry.spec.thumbnail_any_host
+            assert not entry.spec.allows_thumbnail_host("anything.example")
+
+
+@pytest.mark.parametrize("name", ["archive", "youtube", "podcasts", "podcastindex2", "x"])
+def test_the_any_host_flag_is_refused_for_every_other_source_name(name):
+    with pytest.raises(ValueError, match="thumbnail_any_host is not for this source"):
+        spec_for(name, thumbnail_any_host=True)
+
+
+def test_the_podcast_index_spec_allows_any_host_but_is_otherwise_exact():
+    spec = podcast_spec()
+    assert spec.has_thumbnails
+    assert spec.allows_thumbnail_host("cdn.some-show.example")
+    assert not spec.allows_thumbnail_host("")
+    assert spec.kinds == ("podcast",)
+    assert spec.allowed_hosts == ("podcastindex.org",)
+    assert spec.max_hits == 100
+
+
+def podcast_spec():
+    from ytp.search.adapters import podcastindex
+
+    return podcastindex.SPEC

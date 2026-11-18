@@ -12,7 +12,15 @@ import time
 from dataclasses import dataclass, field
 
 from ytp.search import AdapterContext, RegisteredSource
-from ytp.search.base import DownloadPlan, SearchList, SearchResult, SourceError, SourceSpec
+from ytp.search.base import (
+    DownloadPlan,
+    EpisodeList,
+    EpisodeResult,
+    SearchList,
+    SearchResult,
+    SourceError,
+    SourceSpec,
+)
 
 
 def spec_for(name: str, **overrides) -> SourceSpec:
@@ -54,6 +62,7 @@ class FakeAdapter:
     error: Exception | None = None  # raised by search() instead of answering
     honour_deadline: bool = True
     total: object = None  # what the source says the whole query has (#104); None = it does not say
+    unavailable: str | None = None  # why the source cannot be used (a missing key, #136)
     plans: dict[str, DownloadPlan] = field(default_factory=dict)
     queries: list[str] = field(default_factory=list)
     offsets: list[int] = field(default_factory=list)
@@ -93,7 +102,13 @@ class FakeAdapter:
 def fake_registry(*adapters: FakeAdapter) -> tuple[RegisteredSource, ...]:
     """A registry whose factories hand out exactly these adapter objects."""
     return tuple(
-        RegisteredSource(spec=adapter.spec, factory=(lambda ctx, a=adapter: a))
+        RegisteredSource(
+            spec=adapter.spec,
+            factory=(lambda ctx, a=adapter: a),
+            unavailable=(lambda settings, a=adapter: a.unavailable)
+            if adapter.unavailable
+            else None,
+        )
         for adapter in adapters
     )
 
@@ -185,3 +200,178 @@ def many_adapter() -> FakeMany:
             for number in range(1, MANY_HITS + 1)
         ],
     )
+
+
+PICTURES_QUERY = "bilder"
+PICTURE_HOST = "img.pics.example"
+BROKEN_PICTURE = "broken"  # the item id of the hit whose picture never arrives (#135)
+
+
+class FakePictures(FakeAdapter):
+    """A source with thumbnails (#135): four hits with a picture (one whose picture is broken),
+    answered only for the query "bilder" so the other search tests are not changed. Its pictures
+    come from a stand-in fetcher (tests/ui/test_c60_ui_robot.py); nothing touches the network."""
+
+    def search(
+        self, query: str, limit: int, deadline: float, offset: int = 0
+    ) -> list[SearchResult]:
+        if PICTURES_QUERY not in query.lower():
+            return SearchList(more=False)
+        return super().search(query, limit, deadline, offset)
+
+
+def pictures_adapter() -> FakePictures:
+    def picture(item_id: str, title: str, **extra) -> SearchResult:
+        return result(
+            "pics",
+            item_id,
+            title=title,
+            page_url="",
+            kind="direct",
+            suggested_target="movies",
+            suggested_metadata={"title": title, "year": 2012, **extra.pop("metadata", {})},
+            thumbnail_url=f"https://{PICTURE_HOST}/{item_id}.png?token=secret",
+            **extra,
+        )
+
+    hits = [
+        picture(
+            "bunny",
+            "Big Buck Bunny",
+            duration_s=635,
+            size_bytes=276134947,
+            published=1763100000,
+            description=(
+                "A large and lovable rabbit deals with three tiny bullies, "
+                "led by a flying squirrel."
+            ),
+            metadata={"channel": "Blender Foundation"},
+        ),
+        picture(
+            "long",
+            "A very long title that goes on and on so that it needs two lines on a computer and "
+            "perhaps three on a phone, and is cut after the second one",
+            duration_s=3725,
+            description="Words and more words. " * 30,
+            metadata={"channel": "A channel with a rather long name as well"},
+        ),
+        picture(BROKEN_PICTURE, "The picture of this one never arrives", duration_s=61),
+        picture("plain", "No duration and no description"),
+    ]
+    adapter = FakePictures(
+        spec_for(
+            "pics",
+            label="Pictures",
+            kinds=("direct",),
+            allowed_hosts=("pics.example",),
+            thumbnail_hosts=(PICTURE_HOST,),
+        ),
+        total=len(hits),
+        results=hits,
+    )
+    adapter.plans = {
+        hit.item_id: DownloadPlan(
+            "direct", f"https://pics.example/{hit.item_id}.mp4", hit.title, extension_hint="mp4"
+        )
+        for hit in hits
+    }
+    return adapter
+
+
+PODCASTS_QUERY = "podcasts"
+PODCAST_FEED = "https://feeds.example.org/fake-hour.xml"
+SECOND_FEED = "https://feeds.example.org/second.xml"
+
+
+@dataclass
+class FakePodcasts(FakeAdapter):
+    """The Podcast Index stand-in (#136): shows (kind "podcast") and their episodes, nothing from
+    the network. `gate` limits it to one query so other tests keep their hits; `episode_items`
+    maps a show's item id to its episodes, newest first; every `episodes()` call is recorded."""
+
+    gate: str | None = None
+    episode_items: dict[str, list[EpisodeResult]] = field(default_factory=dict)
+    episode_calls: list[tuple[str, int, int]] = field(default_factory=list)
+    episode_error: Exception | None = None
+
+    def search(
+        self, query: str, limit: int, deadline: float, offset: int = 0
+    ) -> list[SearchResult]:
+        if self.gate is not None and self.gate not in query.lower():
+            return SearchList(more=False)
+        return super().search(query, limit, deadline, offset)
+
+    def episodes(self, item_id: str, offset: int, limit: int, deadline: float) -> EpisodeList:
+        with self.lock:
+            self.episode_calls.append((item_id, offset, limit))
+        if self.episode_error is not None:
+            raise self.episode_error
+        every = self.episode_items.get(item_id, [])
+        page = EpisodeList(every[offset : offset + limit])
+        page.more = offset + limit < len(every)
+        return page
+
+
+def podcast_hit(item_id: str, title: str, feed: str, **extra) -> SearchResult:
+    return result(
+        "podcastindex",
+        item_id,
+        title=title,
+        page_url=f"https://podcastindex.org/podcast/{item_id}",
+        kind="podcast",
+        suggested_target="podcast",
+        suggested_metadata={"title": title, "author": "Fake Audio"},
+        feed_url=feed,
+        thumbnail_url=f"https://{PICTURE_HOST}/show-{item_id}.png",
+        description=f"All about {title}.",
+        episode_count=30,
+        **extra,
+    )
+
+
+def podcast_episodes(show_id: str, count: int = 30, real_guids: tuple[str, ...] = ()):
+    """`count` episodes, newest first. The first ones take `real_guids` (what the test's feed
+    really has); the others are only in the directory."""
+    episodes = []
+    for number in range(1, count + 1):
+        guid = real_guids[number - 1] if number <= len(real_guids) else f"ghost-{number}"
+        episodes.append(
+            EpisodeResult(
+                source="podcastindex",
+                item_id=f"{show_id}:{number}",
+                title=f"Episode {number} of {show_id}",
+                guid=guid,
+                enclosure_url=f"https://media.example.org/{show_id}/{number}.mp3",
+                published=1763000000 - number * 86400,
+                duration_s=600 + number,
+                size_bytes=1_000_000 + number,
+                description=f"Notes of episode {number}.",
+                thumbnail_url=f"https://{PICTURE_HOST}/ep-{show_id}-{number}.png",
+            )
+        )
+    return episodes
+
+
+def podcasts_adapter(*, gate: str | None = None, real_guids: tuple[str, ...] = ()) -> FakePodcasts:
+    spec = spec_for(
+        "podcastindex",
+        label="Podcast Index",
+        kinds=("podcast",),
+        default_target="podcast",
+        allowed_hosts=("podcastindex.org",),
+        thumbnail_hosts=(),
+        thumbnail_any_host=True,
+    )
+    adapter = FakePodcasts(
+        spec,
+        results=[
+            podcast_hit("7001", "The Fake Hour", PODCAST_FEED),
+            podcast_hit("7002", "Second Show", SECOND_FEED),
+        ],
+        gate=gate,
+    )
+    adapter.episode_items = {
+        "7001": podcast_episodes("7001", 30, real_guids),
+        "7002": podcast_episodes("7002", 3),
+    }
+    return adapter

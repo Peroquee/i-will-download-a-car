@@ -34,18 +34,22 @@ from tests.helpers.fake_qbittorrent import PASSWORD as QBIT_PASSWORD
 from tests.helpers.fake_qbittorrent import USER as QBIT_USER
 from tests.helpers.fake_qbittorrent import FakeQbittorrent
 from tests.helpers.fake_search import (
+    BROKEN_PICTURE,
     FakeAdapter,
     context,
     fake_registry,
     many_adapter,
     mediathek_adapter,
+    pictures_adapter,
+    podcasts_adapter,
     result,
     spec_for,
 )
+from tests.helpers.images import png
 from tests.helpers.net import free_port
-from ytp import accounts, alertlog, subscriptions
+from ytp import accounts, alertlog, logos, subscriptions
 from ytp import jobs as job_store
-from ytp.channels import ChannelResolver
+from ytp.channels import Channel, ChannelResolver
 from ytp.config import Settings
 from ytp.main import create_app
 from ytp.podcast_subscriptions import add as add_podcast_subscription
@@ -54,6 +58,7 @@ from ytp.reconciler import Reconciler
 from ytp.safefetch import Fetched
 from ytp.search.base import DownloadPlan
 from ytp.search.service import SearchService
+from ytp.thumbs import ThumbCache, ThumbService
 from ytp.youtube import VideoInfo
 
 pytestmark = [
@@ -97,12 +102,24 @@ class StandInProbe:
         )
 
 
+class StandInChannels(ChannelResolver):
+    """The channel lookup: a video's channel as before; a channel id (the search's "Subscribe to
+    channel", #136) is answered without yt-dlp."""
+
+    async def resolve(self, ref):
+        if ref.kind == "id":
+            return Channel(ref.value, "Search Hit Channel", None)
+        return await super().resolve(ref)
+
+
 class NoDownload:
     def download(self, *args, **kwargs):
         raise RuntimeError("the UI test downloads nothing")
 
 
 VIDEO_URL = "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
+# The channel of the search's YouTube-like hit (#136): 22 characters after "UC".
+SEARCH_CHANNEL = "UCSearchHitChannel_AbCd1"
 MAGNET = "magnet:?xt=urn:btih:" + "e" * 40 + "&dn=Big%20Buck%20Bunny"
 
 
@@ -165,6 +182,7 @@ def search_service(app) -> SearchService:
                     "channel": "Blender",
                     "album": "Album",
                 },
+                channel_id=SEARCH_CHANNEL,  # "Subscribe to channel" on this video (#136)
             ),
         ],
     )
@@ -175,12 +193,42 @@ def search_service(app) -> SearchService:
     slow = FakeAdapter(spec_for("slow", label="Slow"), delay=5.0)
     off = FakeAdapter(spec_for("off", label="Off", enabled_by_default=False))
     return SearchService(
-        fake_registry(archive, slow, off, mediathek_adapter(), many_adapter()),
+        fake_registry(
+            archive,
+            slow,
+            off,
+            mediathek_adapter(),
+            many_adapter(),
+            pictures_adapter(),
+            # The podcast source answers "podcasts" only; its first two episodes are the ones the
+            # stand-in feed really has (guids "one" and "two"), the rest only the directory knows.
+            podcasts_adapter(gate="podcasts", real_guids=("one", "two")),
+            # A source that needs an API key it does not have: listed, greyed out, never asked.
+            FakeAdapter(
+                spec_for("keyless", label="Keyless", kinds=("podcast",), default_target="podcast"),
+                unavailable="api_key_missing",
+            ),
+        ),
         app.state.settings,
         lambda: app.state.db,
         context(),
         source_timeout=0.8,
     )
+
+
+class StandInPictures:
+    """The thumbnails' fetcher (#135): a solid-colour 16:9 picture per hit, and an HTML page for
+    the one whose picture is meant to be broken. Nothing touches the network."""
+
+    COLOURS = ((201, 162, 39), (79, 179, 191), (181, 139, 214), (232, 145, 58))
+
+    def fetch_bytes(self, url, **options):
+        name = str(url).rsplit("/", 1)[-1].split(".")[0].split("?")[0]
+        if name == BROKEN_PICTURE:
+            body = b"<!doctype html><title>not a picture</title>"
+        else:
+            body = png(160, 90, self.COLOURS[sum(map(ord, name)) % len(self.COLOURS)])
+        return Fetched(str(url), "image/png", body, len(body))
 
 
 def _now() -> str:
@@ -231,7 +279,7 @@ RSS = b"""<?xml version="1.0"?>
 
 
 class StubFeedFetcher:
-    def fetch_bytes(self, url, *, kind, max_bytes):
+    def fetch_bytes(self, url, *, kind, max_bytes, **options):
         return Fetched(str(url), "application/rss+xml", RSS, len(RSS))
 
 
@@ -296,9 +344,14 @@ def base_url(tmp_path_factory: pytest.TempPathFactory):
     reconciler_patch.setattr(Reconciler, "_reconcile", lambda self, job, torrent, result: None)
     server, thread, url = start_server(app)
     app.state.youtube = StandInProbe()
-    app.state.channels = ChannelResolver(app.state.youtube)
+    app.state.channels = StandInChannels(app.state.youtube)
     app.state.youtube_worker.downloader = NoDownload()
     app.state.search = search_service(app)
+    app.state.thumbs = ThumbService(
+        app.state.search,
+        ThumbCache(app.state.settings.thumb_dir),
+        default_fetcher=StandInPictures(),
+    )
     # The fake Mediathek episodes are queued but never fetched (#101).
     app.state.direct_worker.run_one = lambda: False
     use_watchdog(app, OkWatchdog())
@@ -308,6 +361,21 @@ def base_url(tmp_path_factory: pytest.TempPathFactory):
         app.state.podcast_worker.feeds = app.state.podcast_feeds
     if app.state.podcast_poller is not None:
         app.state.podcast_poller.feeds = app.state.podcast_feeds
+    # Subscription logos never leave the test app (#133): no channel resolver (the stand-in probe
+    # has no avatar anyway) and the stub fetcher for both kinds. The seeded picture is written
+    # straight to the logo folder below.
+    stub_fetcher = StubFeedFetcher()
+    app.state.logos = logos.LogoService(
+        app.state.db,
+        settings.logo_dir,
+        channel_fetcher=stub_fetcher,
+        podcast_fetcher=stub_fetcher,
+        resolver=None,
+    )
+    for name in ("poller", "podcast_poller"):
+        poller = getattr(app.state, name, None)
+        if poller is not None:
+            poller.logos = app.state.logos
 
     MAIN_APP["app"] = app
     db = app.state.db
@@ -317,6 +385,13 @@ def base_url(tmp_path_factory: pytest.TempPathFactory):
     channel, _ = subscriptions.add(db, "UC-SEEDED", "Seeded Channel")
     accounts.follow(db, "channel", channel.id, admin.id)
     accounts.follow(db, "channel", channel.id, alice.id)
+    # The stored logo the screenshot of the subscriptions page shows (#133); no fetch in a test.
+    logos.save(app.state.settings.logo_dir, "channel", channel.id, png())
+    # A channel the "remove for everyone" case takes away, so Seeded Channel (with its logo)
+    # is still on the page for the design guard's screenshots.
+    removable, _ = subscriptions.add(db, "UC-REMOVABLE", "Removable Channel")
+    accounts.follow(db, "channel", removable.id, admin.id)
+    accounts.follow(db, "channel", removable.id, alice.id)
     # The channel whose Settings window the subscription cases open (their starting state is reset
     # through the API before each case; no other case touches it).
     settings_channel, _ = subscriptions.add(db, "UC-SETTINGS", "Settings Channel")

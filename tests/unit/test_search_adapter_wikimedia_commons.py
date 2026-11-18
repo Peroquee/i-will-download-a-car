@@ -111,7 +111,7 @@ def test_the_source_is_registered_after_youtube():
     assert entry is not None
     assert entry.spec is wc.SPEC
     names = tuple(e.spec.name for e in REGISTRY)
-    assert names.index("wikimedia_commons") == names.index("piratebay") - 1
+    assert names.index("wikimedia_commons") < names.index("piratebay")  # testing-only source last
     assert names.index("youtube") < names.index("wikimedia_commons")
     built = entry.factory(AdapterContext(settings=None, fetcher=FixtureFetcher(SEARCH_FIXTURE)))
     assert isinstance(built, wc.WikimediaCommonsAdapter)
@@ -124,7 +124,7 @@ def test_the_search_url_is_the_documented_api_call():
     assert wc.search_url("Big Buck Bunny") == (
         "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6"
         "&gsrsearch=Big+Buck+Bunny+filetype%3Avideo%7Caudio&gsrlimit=50&gsroffset=0"
-        "&gsrinfo=totalhits&prop=imageinfo&iiprop=url%7Csize%7Cmime&format=json"
+        "&gsrinfo=totalhits&prop=imageinfo&iiprop=url%7Csize%7Cmime&iiurlwidth=240&format=json"
     )
 
 

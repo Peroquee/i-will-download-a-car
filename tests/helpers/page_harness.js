@@ -156,7 +156,7 @@ const document = {
   activeElement: null, visibilityState: "visible", documentElement: new El("html"), body: tree,
   getElementById: (id) => queryAll(tree, "#" + id)[0] || null,
   querySelector: (s) => queryAll(tree, s)[0] || null, querySelectorAll: (s) => queryAll(tree, s),
-  createElement: (t) => new El(t), createTextNode: (t) => new TextNode(t),
+  createElement: (t) => new El(t), createElementNS: (ns, t) => new El(t), createTextNode: (t) => new TextNode(t),
   addEventListener(t, f) { (this.l = this.l || {}); (this.l[t] = this.l[t] || []).push(f); },
 };
 function fireEvent(el, type, extra = {}) {
@@ -211,7 +211,7 @@ const pause = (ms = 15) => new Promise((resolve) => setTimeout(resolve, ms));
     try {
       if ("set" in step) { select(step.set).value = step.value; }
       else if ("check" in step) { select(step.check, step.nth).checked = step.value; }
-      else if ("fire" in step) { fireEvent(select(step.fire, step.nth), step.type); }
+      else if ("fire" in step) { fireEvent(select(step.fire, step.nth), step.type, step.key ? { key: step.key } : {}); }
       else if ("submit" in step) { prevented[step.submit] = fireEvent(select(step.submit), "submit").defaultPrevented; }
       else if ("click" in step) { fireEvent(select(step.click), "click"); }
       else if ("close" in step) { select(step.close).close(); }   // what Esc does: closes, then "close"

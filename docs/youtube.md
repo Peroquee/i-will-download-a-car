@@ -129,6 +129,13 @@ so the id is looked up **once**, when subscribing, and stored.
   `max_height`.
 - `DELETE /api/subscriptions/{id}` unsubscribes (204; 404 if unknown). Videos already downloaded
   stay where they are.
+- **The logo** (#133): the channel avatar is read from the channel info yt-dlp already returns
+  (`avatar_uncropped`, else the largest square thumbnail), fetched once through `SafeFetcher` over
+  `YTDLP_PROXY`, and stored under `/config/logos/` as `channel-<id>.{png,jpg,webp}` (at most 2 MiB,
+  magic bytes only). The poller fetches it for an existing subscription without one and refreshes
+  it at most every 30 days. The browser loads `GET /api/subscriptions/{id}/logo`, never YouTube;
+  `GET /api/subscriptions` has `logo: true/false` per row. A failed fetch never fails the
+  subscription or the poll.
 - `POST /api/subscriptions/{id}/poll` is the "check now" button of the page (#27): it polls that
   channel at once (see Channel polling below) and answers with the subscription and `queued`.
 

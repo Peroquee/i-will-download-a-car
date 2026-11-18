@@ -14,6 +14,8 @@ Fairness towards the sources (#86):
   page 2, 3, ... up to `MAX_HITS` (500) hits of one source and search (`MAX_PAGES`); a source
   may lower that (`SourceSpec.max_hits`, YouTube 100). Every page is its own request through the
   same token bucket, so "load all" is paced by the source's rate limit and nothing else;
+* the thumbnail address of every hit that has one is remembered for an hour (`ThumbIndex`, #135):
+  `/api/search/thumb` takes the address from there and never from the browser;
 * one search in flight per account: a second one answers 429 (`SearchBusy`). A download's
   `resolve()` takes the same source token and allows at most `MAX_RESOLVING_PER_ACCOUNT` calls
   in flight per account, so the search page cannot bypass the source limits (#90 review).
@@ -33,9 +35,11 @@ the .env value; it survives a restart.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import hmac
 import logging
+import re
 import secrets
 import threading
 import time
@@ -43,11 +47,23 @@ from collections import OrderedDict
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlsplit
 
+from .. import accounts
 from .. import db as dbmod
+from ..safefetch import FetchError, check_url
 from ..state_keys import SEARCH_SOURCE_ENABLED as STATE_KEY
 from . import AdapterContext, RegisteredSource
-from .base import SearchList, SearchResult, SourceAdapter, SourceError, validate_query
+from .base import (
+    EpisodeList,
+    EpisodeResult,
+    EpisodeSource,
+    SearchList,
+    SearchResult,
+    SourceAdapter,
+    SourceError,
+    validate_query,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +87,18 @@ class UnknownSource(ValueError):
 
 class InvalidPage(ValueError):
     """A page number outside 1..MAX_PAGES, or for a source that is not asked."""
+
+
+class UnknownHit(LookupError):
+    """A hit this server did not list lately (never listed, or forgotten): nothing to open."""
+
+
+class SourceUnavailable(Exception):
+    """The source cannot be used now (a missing API key): `reason` is the machine reason."""
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
 
 
 class SearchBusy(Exception):
@@ -176,6 +204,140 @@ class ResultCache:
         return len(self._items)
 
 
+THUMB_INDEX_ENTRIES = 5000
+THUMB_INDEX_SECONDS = 3600.0
+
+
+class ThumbIndex:
+    """(source, item id) -> the hit's thumbnail address, for the hits of recent searches (#135).
+
+    This is what makes the thumbnail route safe: the browser names a hit, never an address, and a
+    hit this server has not listed lately is unknown (404). Bounded (`entries`, least recently
+    used out first) and forgotten after `seconds`; `remember` only keeps an https address on one
+    of the spec's `thumbnail_hosts`, so nothing else can ever be looked up."""
+
+    def __init__(
+        self,
+        entries: int = THUMB_INDEX_ENTRIES,
+        seconds: float = THUMB_INDEX_SECONDS,
+        *,
+        clock=time.monotonic,
+    ):
+        self._entries = entries
+        self._seconds = seconds
+        self._clock = clock
+        self._items: OrderedDict[tuple[str, str], tuple[float, str]] = OrderedDict()
+        self._lock = threading.Lock()
+
+    def remember(self, spec, result: SearchResult) -> bool:
+        """Keep the result's address if it is allowed; True when there is a thumbnail now."""
+        url = result.thumbnail_url
+        if not url or not usable_thumbnail_url(spec, url):
+            return False
+        key = (result.source, result.item_id)
+        with self._lock:
+            self._items[key] = (self._clock() + self._seconds, url)
+            self._items.move_to_end(key)
+            while len(self._items) > self._entries:
+                self._items.popitem(last=False)
+        return True
+
+    def lookup(self, source: str, item_id: str) -> str | None:
+        key = (source, item_id)
+        with self._lock:
+            item = self._items.get(key)
+            if item is None:
+                return None
+            expires, url = item
+            if self._clock() >= expires:
+                del self._items[key]
+                return None
+            return url
+
+    def __len__(self) -> int:
+        return len(self._items)
+
+
+def usable_thumbnail_url(spec, url: str) -> bool:
+    """https, no login, on one of the spec's thumbnail hosts: the only addresses ever fetched."""
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+    except ValueError:
+        return False
+    return (
+        parts.scheme == "https"
+        and parts.username is None
+        and parts.password is None
+        and bool(host)
+        and spec.allows_thumbnail_host(host)
+    )
+
+
+EPISODE_PAGE_FIRST = 5  # the newest episodes a podcast hit shows first (#136)
+EPISODE_PAGE_MORE = 20  # then this many per click
+MAX_EPISODES = 100  # per podcast and search; the directory's list is cut here
+EPISODE_PAGES = (EPISODE_PAGE_FIRST, EPISODE_PAGE_MORE)
+_CHANNEL_ID = re.compile(r"UC[0-9A-Za-z_-]{22}")
+
+
+class TtlMap:
+    """A bounded map whose entries are forgotten after `seconds` (least recently used first out)."""
+
+    def __init__(self, entries: int, seconds: float, *, clock=time.monotonic):
+        self._entries = entries
+        self._seconds = seconds
+        self._clock = clock
+        self._items: OrderedDict[Any, tuple[float, Any]] = OrderedDict()
+        self._lock = threading.Lock()
+
+    def put(self, key: Any, value: Any) -> None:
+        with self._lock:
+            self._items[key] = (self._clock() + self._seconds, value)
+            self._items.move_to_end(key)
+            while len(self._items) > self._entries:
+                self._items.popitem(last=False)
+
+    def get(self, key: Any) -> Any:
+        with self._lock:
+            item = self._items.get(key)
+            if item is None:
+                return None
+            expires, value = item
+            if self._clock() >= expires:
+                del self._items[key]
+                return None
+            self._items.move_to_end(key)
+            return value
+
+    def __len__(self) -> int:
+        return len(self._items)
+
+
+@dataclass(frozen=True)
+class HitRef:
+    """What the server knows about a hit that the page must never be told (#136): where the show's
+    feed is, which channel a video belongs to, or which episode of which feed an episode is. The
+    page names a hit by `{source, item_id}`; everything else is looked up here."""
+
+    kind: str  # "podcast" | "channel" | "episode"
+    feed_url: str = ""
+    channel_id: str = ""
+    guid: str = ""
+    enclosure_url: str = ""
+    podcast_id: str = ""  # an episode: the item id of its show
+    title: str = ""  # the show's or channel's name, for the folder prefill
+
+
+def usable_feed_url(url: str) -> str:
+    """The feed address in the form the podcast flow stores (`check_url`'s), or "" when it is not
+    one (not http(s), a login in it, a bad host or port). Only syntax; the fetch checks the rest."""
+    try:
+        return check_url(url).url
+    except FetchError:
+        return ""
+
+
 @dataclass
 class SearchOutcome:
     results: list[dict[str, Any]] = field(default_factory=list)
@@ -210,6 +372,7 @@ class SearchService:
         source_timeout: float = SOURCE_TIMEOUT,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
+        thumb_sources: Iterable[str] | None = None,
     ):
         self._entries: dict[str, RegisteredSource] = {}
         for entry in registry:
@@ -230,6 +393,14 @@ class SearchService:
             for name, entry in self._entries.items()
         }
         self._cache = ResultCache(clock=clock)
+        # The thumbnails (#135): which sources can have them served (the app wires a fetcher for
+        # the source's egress; None = every source that declares thumbnail hosts) and where the
+        # addresses of the listed hits are kept.
+        self._thumb_sources = None if thumb_sources is None else frozenset(thumb_sources)
+        self.thumb_index = ThumbIndex(clock=clock)
+        # Subscribable hits and episodes (#136): what the page may not know, held server-side.
+        self.hit_index = TtlMap(THUMB_INDEX_ENTRIES, THUMB_INDEX_SECONDS, clock=clock)
+        self._episode_cache = TtlMap(CACHE_ENTRIES, CACHE_SECONDS, clock=clock)
         # The key of the log tag: random per process, never stored or logged (see the module doc).
         self._tag_key = secrets.token_bytes(32)
         self._busy: set[int] = set()
@@ -268,9 +439,18 @@ class SearchService:
             return name in chosen
         return self.spec(name).enabled_by_default
 
-    def enabled(self, name: str) -> bool:
-        """An admin's switch in app_state wins; without one the .env decides."""
+    def unavailable_reason(self, name: str) -> str | None:
+        """Why this source cannot be used right now (a missing API key), or None (#136)."""
         self.spec(name)
+        check = self._entries[name].unavailable
+        return check(self._settings) if check is not None else None
+
+    def enabled(self, name: str) -> bool:
+        """An admin's switch in app_state wins; without one the .env decides. A source that is
+        unavailable is never enabled."""
+        self.spec(name)
+        if self.unavailable_reason(name):
+            return False
         db = self._database()
         if db is not None:
             stored = dbmod.get_state(db, STATE_KEY.format(name=name))
@@ -280,6 +460,9 @@ class SearchService:
 
     def set_enabled(self, name: str, enabled: bool) -> None:
         self.spec(name)
+        reason = self.unavailable_reason(name)
+        if enabled and reason:
+            raise SourceUnavailable(reason)
         db = self._database()
         if db is None:
             raise StateUnavailable("the database is not available")
@@ -290,7 +473,21 @@ class SearchService:
 
     def sources_view(self) -> list[dict[str, Any]]:
         """GET /api/search/sources: what the page needs, in registry order, no secrets."""
-        return [entry.spec.public_view(self.enabled(name)) for name, entry in self._entries.items()]
+        views = []
+        for name, entry in self._entries.items():
+            view = entry.spec.public_view(self.enabled(name))
+            reason = self.unavailable_reason(name)
+            if reason:  # only a source that cannot be used says so (#136); the rest is as before
+                view["available"] = False
+                view["unavailable_reason"] = reason
+            views.append(view)
+        return views
+
+    def serves_thumbnails(self, name: str) -> bool:
+        """Does this source have thumbnails that this app can fetch?"""
+        if not self.spec(name).has_thumbnails:
+            return False
+        return self._thumb_sources is None or name in self._thumb_sources
 
     def query_tag(self, query: str) -> str:
         """What the log gets instead of the query: a keyed, truncated digest (see module doc)."""
@@ -307,17 +504,24 @@ class SearchService:
         in the caller's worker thread and must honour `deadline`.
         """
         spec = self.spec(name)
+        with self._account_slot(account_id):
+            if not self._buckets[name].acquire(deadline):
+                raise SourceError(f"{spec.label} is being asked too often; try again in a moment")
+            return self.adapter(name).resolve(item_id, deadline)
+
+    @contextlib.contextmanager
+    def _account_slot(self, account_id: int):
+        """At most `MAX_RESOLVING_PER_ACCOUNT` downloads or episode lists of one account at a
+        time (more raises `SearchBusy`, the route answers 429)."""
         with self._resolving_lock:
             running = self._resolving.get(account_id, 0)
             if running >= MAX_RESOLVING_PER_ACCOUNT:
                 raise SearchBusy(
-                    "a download of this account is still being prepared; try again in a moment"
+                    "a request of this account is still being prepared; try again in a moment"
                 )
             self._resolving[account_id] = running + 1
         try:
-            if not self._buckets[name].acquire(deadline):
-                raise SourceError(f"{spec.label} is being asked too often; try again in a moment")
-            return self.adapter(name).resolve(item_id, deadline)
+            yield
         finally:
             with self._resolving_lock:
                 running = self._resolving.get(account_id, 1) - 1
@@ -325,6 +529,84 @@ class SearchService:
                     self._resolving[account_id] = running
                 else:
                     self._resolving.pop(account_id, None)
+
+    # -- the episodes of a podcast hit (#136) -------------------------------------------------
+
+    def episodes(
+        self, name: str, item_id: str, offset: int, limit: int, deadline: float, account_id: int
+    ) -> EpisodeList:
+        """The `limit` episodes from `offset` of a podcast hit this server listed lately.
+
+        `limit` is 5 (the first page) or 20 (every click on "more"), and at most `MAX_EPISODES`
+        are reachable. Raises UnknownSource, SourceUnavailable, NoSourceEnabled, InvalidPage,
+        UnknownHit (404), SearchBusy (429) and SourceError. The answer is cached for ten minutes
+        and asked through the source's token bucket like a search.
+        """
+        spec = self.spec(name)
+        reason = self.unavailable_reason(name)
+        if reason:
+            raise SourceUnavailable(reason)
+        if not self.enabled(name):
+            raise NoSourceEnabled("this search source is switched off")
+        if (
+            isinstance(offset, bool)
+            or isinstance(limit, bool)
+            or limit not in EPISODE_PAGES
+            or not isinstance(offset, int)
+            or offset < 0
+            or offset + limit > MAX_EPISODES
+        ):
+            raise InvalidPage(
+                f"episodes come {EPISODE_PAGE_FIRST} or {EPISODE_PAGE_MORE} at a time"
+            )
+        ref = self.hit_index.get((name, item_id))
+        if ref is None or ref.kind != "podcast":
+            raise UnknownHit("this podcast was not in a recent search")
+        adapter = self.adapter(name)
+        if not isinstance(adapter, EpisodeSource):
+            raise UnknownHit("this source has no episodes")
+        key = (name, item_id, offset, limit)
+        cached = self._episode_cache.get(key)
+        if cached is not None:
+            self._remember_episodes(spec, item_id, cached)
+            return EpisodeList(cached, more=cached.more)
+        with self._account_slot(account_id):
+            if not self._buckets[name].acquire(deadline):
+                raise SourceError(f"{spec.label} is being asked too often; try again in a moment")
+            found = adapter.episodes(item_id, offset, limit, deadline)
+        tidy = EpisodeList(
+            more=bool(getattr(found, "more", False)) and offset + limit < MAX_EPISODES
+        )
+        for episode in list(found)[:limit]:
+            title = " ".join(episode.title.split())[:MAX_TITLE] or "(untitled)"
+            tidy.append(EpisodeResult(**{**episode.__dict__, "source": name, "title": title}))
+        tidy[:] = self._remember_episodes(spec, item_id, tidy)
+        self._episode_cache.put(key, tidy)
+        return tidy
+
+    def _remember_episodes(self, spec, podcast_id: str, episodes) -> list[EpisodeResult]:
+        """Keep what the download of an episode needs, and its picture, server-side."""
+        ref = self.hit_index.get((spec.name, podcast_id))
+        kept: list[EpisodeResult] = []
+        for episode in episodes:
+            if ref is not None:
+                self.hit_index.put(
+                    (spec.name, episode.item_id),
+                    HitRef(
+                        "episode",
+                        feed_url=ref.feed_url,
+                        guid=episode.guid,
+                        enclosure_url=episode.enclosure_url,
+                        podcast_id=podcast_id,
+                        title=episode.title,
+                    ),
+                )
+            if episode.thumbnail_url and not (
+                self.serves_thumbnails(spec.name) and self.thumb_index.remember(spec, episode)
+            ):
+                episode = EpisodeResult(**{**episode.__dict__, "thumbnail_url": ""})
+            kept.append(episode)
+        return kept
 
     # -- the search -------------------------------------------------------------------------
 
@@ -340,6 +622,7 @@ class SearchService:
         key = ResultCache.key(name, query, limit, offset)
         cached = self._cache.get(key)
         if cached is not None:
+            self._remember(spec, cached)  # the indexes may have forgotten them
             return cached
         if offset >= min(MAX_HITS, spec.max_hits):
             return SearchList(more=False)  # past the cap: no request at all
@@ -355,8 +638,80 @@ class SearchService:
                 raise SourceError(f"{spec.label} answered with a result of another source")
             title = " ".join(result.title.split())[:MAX_TITLE] or "(untitled)"
             tidy.append(SearchResult(**{**result.__dict__, "title": title}))
+        # A hit keeps its thumbnail only if this app may fetch it; the rest is dropped here, so
+        # the page is never told about a picture it cannot get.
+        tidy[:] = self._prepare(spec, tidy)
         self._cache.put(key, tidy)
         return tidy
+
+    def _prepare(self, spec, results: list[SearchResult]) -> list[SearchResult]:
+        """A hit keeps its thumbnail and its feed or channel only if this app may use them: the
+        rest is cleared, so the page is never told about a picture it cannot get or a
+        subscription that cannot be made. What is kept goes into the server-side indexes."""
+        usable = self.serves_thumbnails(spec.name)
+        kept: list[SearchResult] = []
+        for result in results:
+            changes: dict[str, Any] = {}
+            if result.thumbnail_url and not (usable and self.thumb_index.remember(spec, result)):
+                changes["thumbnail_url"] = ""
+            feed = usable_feed_url(result.feed_url) if result.feed_url else ""
+            if result.kind != "podcast" or not feed:
+                feed = ""
+            if feed != result.feed_url:
+                changes["feed_url"] = feed
+            channel = result.channel_id if _CHANNEL_ID.fullmatch(result.channel_id) else ""
+            if channel != result.channel_id:
+                changes["channel_id"] = channel
+            if changes:
+                result = SearchResult(**{**result.__dict__, **changes})
+            self._index_ref(spec, result)
+            kept.append(result)
+        return kept
+
+    def _index_ref(self, spec, result: SearchResult) -> None:
+        if result.kind == "podcast" and result.feed_url:
+            ref = HitRef("podcast", feed_url=result.feed_url, title=result.title)
+        elif result.channel_id:
+            name = result.suggested_metadata.get("channel") or result.title
+            ref = HitRef("channel", channel_id=result.channel_id, title=str(name))
+        else:
+            return
+        self.hit_index.put((spec.name, result.item_id), ref)
+
+    def _remember(self, spec, results: list[SearchResult]) -> None:
+        for result in results:
+            if result.thumbnail_url:
+                self.thumb_index.remember(spec, result)
+            self._index_ref(spec, result)
+
+    def _views(self, results: list[SearchResult], account_id: int) -> list[dict[str, Any]]:
+        """The hits as the page gets them. `subscribed` is the asking account's own state (the
+        cached hits are shared between accounts), so it is added here, never cached."""
+        followed: tuple[set[str], set[str]] | None = None
+        views: list[dict[str, Any]] = []
+        for result in results:
+            view = result.as_dict()
+            kind = result.subscribe_kind
+            if kind:
+                if followed is None:
+                    followed = self._followed(account_id)
+                view["subscribed"] = (
+                    (result.feed_url in followed[0])
+                    if kind == "podcast"
+                    else (result.channel_id in followed[1])
+                )
+            views.append(view)
+        return views
+
+    def _followed(self, account_id: int) -> tuple[set[str], set[str]]:
+        db = self._database()
+        if db is None:
+            return set(), set()
+        try:
+            return accounts.followed_refs(db, account_id)
+        except Exception:  # the page still shows its hits, just not who follows what
+            logger.warning("followed subscriptions not read", exc_info=True)
+            return set(), set()
 
     async def _ask(self, name: str, query: str, limit: int, offset: int = 0) -> tuple[str, Any]:
         deadline = self._clock() + self._timeout
@@ -425,7 +780,7 @@ class SearchService:
             if isinstance(answer, SourceError):
                 outcome.warnings.append({"source": name, "message": str(answer)})
             else:
-                outcome.results.extend(result.as_dict() for result in answer)
+                outcome.results.extend(self._views(answer, account_id))
                 offset = (pages.get(name, 1) - 1) * limit
                 cap = min(MAX_HITS, self.spec(name).max_hits)
                 more = bool(answer.more)

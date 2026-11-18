@@ -52,6 +52,37 @@ The Row Of A Hit
     ...    xpath=//li[contains(@class,'search-hit')][contains(.,'${title}')]
     RETURN    ${row}
 
+The Show Row
+    [Documentation]    A hit of the podcast source (#136), by a part of its title.
+    [Arguments]    ${title}
+    RETURN    xpath=//*[@id='search-group-podcastindex-hits']/li[contains(.,'${title}')]
+
+The Picture Row Of
+    [Documentation]    A row of the pictures source (#135), by a part of its title.
+    [Arguments]    ${title}
+    RETURN    xpath=//*[@id='search-group-pics-hits']/li[contains(.,'${title}')]
+
+The Icon Of A Row
+    [Arguments]    ${row}
+    RETURN    ${row}//button[contains(@class,'search-thumb-download')]
+
+The Icon Opacity
+    [Documentation]    The computed opacity of the download icon of a picture row: 0 = only on hover or focus.
+    [Arguments]    ${row}
+    ${id}=    Get Element Attribute    ${row}//button[contains(@class,'search-thumb-download')]    id
+    ${value}=    Execute Javascript    return getComputedStyle(document.getElementById('${id}')).opacity;
+    RETURN    ${value}
+
+The Icon Is Hidden Until Hover
+    [Arguments]    ${row}
+    ${value}=    The Icon Opacity    ${row}
+    Should Be Equal    ${value}    0
+
+The Icon Is Shown
+    [Arguments]    ${row}
+    ${value}=    The Icon Opacity    ${row}
+    Should Be Equal    ${value}    1
+
 The Result Names A Job Of Type
     [Documentation]    The hit's result line says "job #N" (new, or already present): that job exists and has the type.
     [Arguments]    ${row}    ${type}
@@ -86,8 +117,10 @@ Arrow Should Differ From
     Should Not Be Equal    ${now}    ${old}
 
 *** Variables ***
-# Provoked on purpose: the download case with one failing hit (see common.resource, `The Browser Console Is Clean`).
-${CONSOLE_IGNORE}    /api/search/download - Failed to load resource: the server responded with a status of 502
+# Provoked on purpose: the download case with one failing hit, the one picture of the pictures source that never
+# arrives (#135, the placeholder case) and the episode that only the directory knows (#136, "not in the feed any
+# more"); see common.resource, `The Browser Console Is Clean`. Only those: any other failure still fails the case.
+${CONSOLE_IGNORE}    /api/search/download - Failed to load resource: the server responded with a status of 502,/api/search/thumb?source=pics&item_id=broken - Failed to load resource: the server responded with a status of 404,/api/search/episode-download - Failed to load resource: the server responded with a status of 404
 
 *** Test Cases ***
 # #96, #104: the five sources are offered in a closed panel that says how many are on; a hostile title
@@ -95,15 +128,17 @@ ${CONSOLE_IGNORE}    /api/search/download - Failed to load resource: the server 
 The Search Shows Three Hits And Warns About The Failing Source
     [Tags]    c43
     ${boxes}=    Source Boxes
-    Should Be Equal As Integers    ${boxes}    5
+    # Eight fake sources since the pictures (#135) and podcasts (#136) sources: six are on, one is
+    # switched off and one has no API key.
+    Should Be Equal As Integers    ${boxes}    8
     Element Attribute Value Should Be    id:search-options-toggle    aria-expanded    false
     Element Should Not Be Visible    id:search-options-panel
-    Element Text Should Be    id:search-options-summary    4 sources
+    Element Text Should Be    id:search-options-summary    6 sources
     Open The Search Options
     ${disabled}=    Get Element Count    css:#search-sources input:disabled
-    Should Be Equal As Integers    ${disabled}    1
+    Should Be Equal As Integers    ${disabled}    2
     ${checked}=    Checked Sources
-    Should Be Equal As Integers    ${checked}    4
+    Should Be Equal As Integers    ${checked}    6
     Search For Bunny
     Element Should Be Focused    id:search-status
     Element Should Contain    id:search-status    hits
@@ -266,7 +301,7 @@ Load All Gets Every Hit Of A Source And Select All Takes Them
     Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='archive']
     Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='slow']
     Click Button    id:search-options-toggle
-    Element Text Should Be    id:search-options-summary    2 sources
+    Element Text Should Be    id:search-options-summary    4 sources
     Press Key    id:search-query    \\13
     Wait Until Keyword Succeeds    20s    0.5s    Group Should Hold Hits    many    50
     Element Text Should Be    id:search-group-many-count    50 of 120
@@ -391,7 +426,7 @@ A YouTube Hit Can Be Downloaded
 The Disabled Source Is Greyed Out With A Reason
     Open The Search Options
     ${disabled}=    Get Element Count    xpath=//div[@id='search-sources']//input[@type='checkbox' and @disabled]
-    Should Be Equal As Integers    ${disabled}    1
+    Should Be Equal As Integers    ${disabled}    2
     Element Should Contain    id:search-sources    Switched off by an admin
 
 # Searching and downloading need no admin (only the source switches do) (#96).
@@ -468,7 +503,10 @@ On A Phone A Hit Row Keeps 44px Targets And Does Not Scroll Sideways
         Should Be True    ${select}[height] >= 44    msg=Checkbox target ${select}
         Should Be True    ${button}[height] >= 44    msg=Download is ${button}[height] px high.
         Should Be True    ${button}[x] + ${button}[width] <= 390    msg=Download runs past the screen: ${button}
-        Should Be True    ${whole}[height] <= 44 * 1.3 + 4    msg=Row ${index} is ${whole}[height] px high.
+        # A video that can also be followed as a channel (#136) has a second line: its own 44 px action.
+        ${actions}=    Get Element Count    ${row}//button[contains(@class,'search-subscribe-button')]
+        Should Be True    ${whole}[height] <= 44 * 1.3 + 4 + 44 * ${actions} + 4 * ${actions}
+        ...    msg=Row ${index} is ${whole}[height] px high.
     END
     Page Should Not Scroll Sideways    The search results    390    strict=${TRUE}
     ${row}=    The Row Of A Hit    Big Buck Bunny
@@ -599,3 +637,360 @@ On A Phone The Collapsed Header Is One Line Inside The Screen
     Element Text Should Be    id:search-group-mediathek-select    Select all
     Element Attribute Value Should Be    id:search-group-mediathek-select    aria-label    Select all of this source
     Page Should Not Scroll Sideways    The collapsed header    360    strict=${TRUE}
+
+
+# #135: a source with thumbnails (the fake "Pictures" answers the query "bilder"; the Archive answers it too, so the
+# results mix both). A hit with a picture is a taller row: the 16:9 picture on the left with the duration badge and the
+# download icon on it, the text on the right. Hits of a source without pictures stay as they are.
+A Source With Thumbnails Shows Picture Rows Beside Their Text
+    [Tags]    c43
+    Search For Pictures
+    Group Should Hold Hits    pics    4
+    Group Should Hold Hits    archive    3
+    ${row}=    The Picture Row Of    Big Buck Bunny
+    # The picture comes from the app's own route and is loaded; the browser never names a host of the source.
+    ${sources}=    Execute Javascript
+    ...    return Array.from(document.querySelectorAll('#search-results img')).map(function (i) { return i.getAttribute('src'); });
+    Length Should Be    ${sources}    4
+    FOR    ${src}    IN    @{sources}
+        Should Start With    ${src}    /api/search/thumb?source=pics&item_id=
+    END
+    ${page}=    Execute Javascript    return document.documentElement.outerHTML;
+    Should Not Contain    ${page}    img.pics.example
+    Should Not Contain    ${page}    token=secret
+    ${loaded}=    Execute Javascript    return document.querySelector('#search-group-pics-hits li img').naturalWidth;
+    Should Be Equal As Integers    ${loaded}    160
+    # 16:9, about 200 to 240 px wide, the duration a badge in its bottom right corner.
+    ${thumb}=    Bounding Box    ${row}//div[contains(@class,'search-thumb')]
+    Should Be True    200 <= ${thumb}[width] <= 240    msg=The picture is ${thumb}[width] px wide.
+    ${ratio}=    Evaluate    ${thumb}[width] / ${thumb}[height]
+    Should Be True    1.74 <= ${ratio} <= 1.81    msg=The picture is not 16:9: ${thumb}
+    Element Text Should Be    ${row}//span[contains(@class,'search-thumb-duration')]    10:35
+    ${badge}=    Bounding Box    ${row}//span[contains(@class,'search-thumb-duration')]
+    Should Be True    abs(${thumb}[x] + ${thumb}[width] - ${badge}[x] - ${badge}[width]) <= 1
+    Should Be True    abs(${thumb}[y] + ${thumb}[height] - ${badge}[y] - ${badge}[height]) <= 1
+    # The text sits to the right of the picture: title, the small line, the description.
+    ${title}=    Bounding Box    ${row}//*[contains(@class,'search-hit-title')]
+    Should Be True    ${title}[x] >= ${thumb}[x] + ${thumb}[width]
+    Element Should Contain    ${row}//p[contains(@class,'search-hit-meta')]    Blender Foundation
+    Element Should Contain    ${row}//p[contains(@class,'search-hit-description')]    A large and lovable rabbit
+    Element Should Not Contain    ${row}//p[contains(@class,'search-hit-meta')]    10:35
+    # No Download button any more: an icon with a name instead.
+    Page Should Not Contain Element    //*[@id='search-group-pics-hits']//button[contains(@class,'primary')]
+    Element Attribute Value Should Be    ${row}//button[contains(@class,'search-thumb-download')]
+    ...    aria-label    Download: Big Buck Bunny
+    # The title and the description keep to two lines, however long they are.
+    ${long}=    The Picture Row Of    A very long title
+    ${long_title}=    Bounding Box    ${long}//*[contains(@class,'search-hit-title')]
+    ${long_text}=    Bounding Box    ${long}//p[contains(@class,'search-hit-description')]
+    Should Be True    ${long_title}[height] <= 2 * 15 * 1.3 + 2    msg=The title is ${long_title}[height] px high.
+    Should Be True    ${long_text}[height] <= 2 * 13 * 1.4 + 2    msg=The description is ${long_text}[height] px high.
+    # The Archive's rows are what they were: no picture, the ordinary Download button.
+    Page Should Not Contain Element    //*[@id='search-group-archive-hits']//*[contains(@class,'search-thumb')]
+    Element Should Be Visible    //*[@id='search-group-archive-hits']//button[contains(@class,'primary')]
+    Element Text Should Be    xpath=(//*[@id='search-group-archive-hits']//button[contains(@class,'search-download')])[1]    Download
+
+A Source Without Thumbnails Is Not Changed By Them
+    [Documentation]    The three Archive hits have the compact one-line row of #104 and the ordinary Download button.
+    [Tags]    c43
+    Search For Pictures
+    FOR    ${index}    IN RANGE    1    4
+        ${row}=    Set Variable    xpath=(//*[@id='search-group-archive-hits']/li)[${index}]
+        ${box}=    Bounding Box    ${row}
+        ${button}=    Bounding Box    ${row}//button[contains(@class,'search-download')]
+        Should Be True    ${box}[height] <= ${button}[height] + 2    msg=Archive row ${index} is ${box}[height] px high.
+        Page Should Not Contain Element    ${row}//img
+        Page Should Not Contain Element    ${row}//*[contains(@class,'search-hit-description')]
+    END
+
+The Download Icon Shows On Hover And Starts The Download
+    [Tags]    c43
+    Search For Pictures
+    ${row}=    The Picture Row Of    Big Buck Bunny
+    Mouse Over    id:search-query
+    Wait Until Keyword Succeeds    3s    0.2s    The Icon Is Hidden Until Hover    ${row}
+    Mouse Over    ${row}//div[contains(@class,'search-thumb')]
+    Wait Until Keyword Succeeds    3s    0.2s    The Icon Is Shown    ${row}
+    ${icon}=    The Icon Of A Row    ${row}
+    Click Button    ${icon}
+    Wait Until Element Is Visible    ${row}//div[contains(@class,'search-hit-editor')]
+    Element Attribute Value Should Be    ${icon}    aria-expanded    true
+    Textfield Value Should Be    ${row}//div[contains(@class,'search-hit-editor')]//input[@type='text'][1]    Big Buck Bunny
+    Click Button    ${row}//button[contains(@class,'search-confirm')]
+    Wait Until Keyword Succeeds    20s    0.5s
+    ...    Element Should Contain    ${row}//p[contains(@class,'search-hit-result')]    job #
+
+The Download Icon Can Be Reached And Used With The Keyboard
+    [Tags]    c43
+    Search For Pictures
+    # The group's own buttons come first; the next stop is the icon of the first picture row.
+    ${first}=    The Picture Row Of    Big Buck Bunny
+    Set Focus To Element    id:search-group-pics-select
+    Press Keys    NONE    TAB
+    Element Should Be Focused    ${first}//button[contains(@class,'search-thumb-download')]
+    # Focused by the keyboard, the icon shows (it fades in, so wait for it), with the normal focus ring.
+    Wait Until Keyword Succeeds    3s    0.2s    The Icon Is Shown    ${first}
+    ${ring}=    Execute Javascript
+    ...    var s = getComputedStyle(document.activeElement); return [s.outlineStyle, s.boxShadow].join('|');
+    Should Not Be Equal    ${ring}    none|none    msg=The focused icon shows no focus ring.
+    Press Keys    NONE    ENTER
+    Wait Until Element Is Visible    ${first}//div[contains(@class,'search-hit-editor')]
+    Element Attribute Value Should Be    ${first}//button[contains(@class,'search-thumb-download')]    aria-expanded    true
+    # Every other row's icon is a real button in the tab order, with a name.
+    ${names}=    Execute Javascript
+    ...    return Array.from(document.querySelectorAll('#search-group-pics-hits .search-thumb-download')).map(function (b) { return b.tagName + ':' + b.getAttribute('aria-label') + ':' + b.tabIndex; });
+    Length Should Be    ${names}    4
+    Should Contain    ${names}[0]    BUTTON:Download:
+    Should Be True    all(name.endswith(':0') for name in $names)
+
+A Picture That Does Not Load Leaves A Placeholder Of The Same Size With The Icon
+    [Tags]    c43
+    Search For Pictures
+    ${good}=    The Picture Row Of    Big Buck Bunny
+    ${bad}=    The Picture Row Of    never arrives
+    Wait Until Keyword Succeeds    10s    0.5s
+    ...    Page Should Contain Element    ${bad}//div[contains(@class,'search-thumb-missing')]
+    ${good_box}=    Bounding Box    ${good}//div[contains(@class,'search-thumb')]
+    ${bad_box}=    Bounding Box    ${bad}//div[contains(@class,'search-thumb')]
+    Should Be Equal As Numbers    ${bad_box}[width]    ${good_box}[width]
+    Should Be Equal As Numbers    ${bad_box}[height]    ${good_box}[height]
+    Mouse Over    ${bad}//div[contains(@class,'search-thumb')]
+    Wait Until Keyword Succeeds    3s    0.2s    The Icon Is Shown    ${bad}
+    Element Should Be Visible    ${bad}//button[contains(@class,'search-thumb-download')]
+    Element Text Should Be    ${bad}//span[contains(@class,'search-thumb-duration')]    1:01
+    # The row still downloads.
+    Click Button    ${bad}//button[contains(@class,'search-thumb-download')]
+    Wait Until Element Is Visible    ${bad}//div[contains(@class,'search-hit-editor')]
+
+The Selected Pictures Are Downloaded Together
+    [Tags]    c43
+    Search For Pictures
+    Click Button    id:search-group-pics-select
+    Wait Until Keyword Succeeds    5s    0.5s    Element Text Should Be    id:search-selection-count    4 selected
+    Click Button    id:search-bulk-download
+    Wait Until Keyword Succeeds    20s    0.5s
+    ...    Element Should Contain    id:search-bulk-result    queued
+    ${text}=    Get Text    id:search-bulk-result
+    Should Match Regexp    ${text}    ^[1-4] queued    msg=The bulk result was: ${text}
+    Should Not Contain    ${text}    failed
+
+On A Phone The Picture Row Is Smaller And The Icon Is Always There
+    [Documentation]    #135: 120 to 140 px wide on a 360 px phone, the text beside it, the icon visible without hover
+    ...    and a 44 px target, nothing past the screen.
+    [Tags]    c43
+    [Teardown]    Close The Phone
+    Open A Phone    360    740
+    Open Search Page
+    Search For Pictures
+    ${row}=    The Picture Row Of    Big Buck Bunny
+    ${thumb}=    Bounding Box    ${row}//div[contains(@class,'search-thumb')]
+    Should Be True    120 <= ${thumb}[width] <= 140    msg=The picture is ${thumb}[width] px wide.
+    ${title}=    Bounding Box    ${row}//*[contains(@class,'search-hit-title')]
+    Should Be True    ${title}[x] >= ${thumb}[x] + ${thumb}[width]
+    Should Be True    ${title}[x] + ${title}[width] <= 360
+    Wait Until Keyword Succeeds    3s    0.2s    The Icon Is Shown    ${row}
+    Element Should Be Visible    ${row}//button[contains(@class,'search-thumb-download')]
+    ${icon}=    Bounding Box    ${row}//button[contains(@class,'search-thumb-download')]
+    Should Be True    ${icon}[width] >= 44 and ${icon}[height] >= 44    msg=The icon is ${icon}[width] x ${icon}[height] px.
+    Should Be True    ${icon}[x] >= ${thumb}[x] and ${icon}[x] + ${icon}[width] <= ${thumb}[x] + ${thumb}[width]
+    FOR    ${long}    IN    A very long title    never arrives    No duration
+        ${long_row}=    The Picture Row Of    ${long}
+        ${box}=    Bounding Box    ${long_row}
+        Should Be True    ${box}[x] + ${box}[width] <= 360    msg=${long} runs past the screen: ${box}
+    END
+    ${long}=    The Picture Row Of    A very long title
+    ${long_title}=    Bounding Box    ${long}//*[contains(@class,'search-hit-title')]
+    Should Be True    ${long_title}[height] <= 2 * 15 * 1.3 + 2    msg=The title is ${long_title}[height] px high.
+    Page Should Not Scroll Sideways    The results with pictures    360    strict=${TRUE}
+    Click Button    ${row}//button[contains(@class,'search-thumb-download')]
+    Wait Until Element Is Visible    ${row}//select[contains(@class,'search-target')]
+    Page Should Not Scroll Sideways    The open picture row    360
+
+
+# #136: podcasts in the search. The fake "Podcast Index" answers the query "podcasts" with two shows; its first two
+# episodes are the ones the stand-in feed really has (so they can be downloaded), the others only the directory knows.
+A Podcast Hit Is A Picture Row With Subscribe And Episodes And No Download
+    [Tags]    c43
+    Search For Podcasts
+    Group Should Hold Hits    podcastindex    2
+    ${row}=    The Show Row    The Fake Hour
+    ${thumb}=    Bounding Box    ${row}//div[contains(@class,'search-thumb')]
+    Should Be True    200 <= ${thumb}[width] <= 240    msg=The artwork is ${thumb}[width] px wide.
+    ${loaded}=    Execute Javascript    return document.querySelector('#search-group-podcastindex-hits li img').naturalWidth;
+    Should Be Equal As Integers    ${loaded}    160
+    Page Should Not Contain Element    ${row}//button[contains(@class,'search-download')]
+    Page Should Not Contain Element    ${row}//button[contains(@class,'search-thumb-download')]
+    Page Should Not Contain Element    ${row}//input[@type='checkbox']
+    Element Should Be Visible    ${row}//button[contains(@class,'search-subscribe-button')]
+    Element Should Be Visible    ${row}//button[contains(@class,'search-episodes-toggle')]
+    Element Should Contain    ${row}//p[contains(@class,'search-hit-meta')]    Fake Audio
+    Element Should Contain    ${row}//p[contains(@class,'search-hit-meta')]    30 episodes
+    Element Should Contain    ${row}//p[contains(@class,'search-hit-description')]    All about The Fake Hour
+    # A show is no file: no "Select all" for a source of shows, and nothing of it in the bulk selection (the
+    # Archive's three hits are selected, the two shows are not).
+    Element Should Not Be Visible    id:search-group-podcastindex-select
+    Click Button    id:search-select-all
+    Wait Until Keyword Succeeds    5s    0.5s    Element Text Should Be    id:search-selection-count    3 selected
+    # The Archive's rows are as before; its YouTube-like video also offers its channel.
+    Element Should Be Visible    //*[@id='search-group-archive-hits']//button[contains(@class,'primary')]
+    ${video}=    The Row Of A Hit    Blender Open Movie
+    Element Should Be Visible    ${video}//button[contains(@class,'search-subscribe-button')]
+    Element Text Should Be    ${video}//button[contains(@class,'search-subscribe-button')]    Subscribe to channel
+    # The source without its API key is listed, greyed out, with the hint, and never asked.
+    Open The Search Options
+    Element Should Contain    id:search-sources    API key missing
+    ${keyless}=    Get Element Count    xpath=//div[@id='search-sources']//input[@value='keyless' and @disabled]
+    Should Be Equal As Integers    ${keyless}    1
+    Page Should Not Contain Element    id:search-group-keyless
+
+A Podcast Can Be Subscribed From The Results And Shows Up On The Podcast Page
+    [Tags]    c43
+    [Teardown]    Unsubscribe And Check The Console    podcast    Search Podcast Folder
+    Search For Podcasts
+    ${row}=    The Show Row    The Fake Hour
+    Click Button    ${row}//button[contains(@class,'search-subscribe-button')]
+    Wait Until Element Is Visible    ${row}//div[contains(@class,'search-subscribe-editor')]
+    Textfield Value Should Be    ${row}//div[contains(@class,'search-subscribe-editor')]//input[@type='text'][1]    The Fake Hour
+    Input Text    ${row}//div[contains(@class,'search-subscribe-editor')]//input[@type='text'][1]    Search Podcast Folder
+    Click Button    ${row}//div[contains(@class,'search-subscribe-editor')]//button[contains(@class,'search-confirm')]
+    Wait Until Keyword Succeeds    20s    0.5s
+    ...    Element Should Contain    ${row}//p[contains(@class,'search-sub-result')]    Search Podcast Folder
+    Element Text Should Be    ${row}//span[contains(@class,'search-subscribed')]    Subscribed
+    Page Should Not Contain Element    ${row}//button[contains(@class,'search-subscribe-button')]
+    # It is on the podcast page ...
+    Go To    ${BASE_URL}/#subscriptions
+    Reload Page
+    Wait Until Keyword Succeeds    15s    0.5s    Element Should Contain    id:subs-podcast-list    Search Podcast Folder
+    # ... and a new search knows it: the row says "Subscribed" at once.
+    Open Search Page
+    Search For Podcasts
+    ${again}=    The Show Row    The Fake Hour
+    Element Text Should Be    ${again}//span[contains(@class,'search-subscribed')]    Subscribed
+    Page Should Not Contain Element    ${again}//button[contains(@class,'search-subscribe-button')]
+    ${other}=    The Show Row    Second Show
+    Element Should Be Visible    ${other}//button[contains(@class,'search-subscribe-button')]
+
+A YouTube Hit Can Be Followed As A Channel
+    [Tags]    c43
+    [Teardown]    Unsubscribe And Check The Console    channel    Search Hit Channel
+    Search For Podcasts
+    ${video}=    The Row Of A Hit    Blender Open Movie
+    Click Button    ${video}//button[contains(@class,'search-subscribe-button')]
+    Wait Until Element Is Visible    ${video}//div[contains(@class,'search-subscribe-editor')]
+    Element Should Be Visible    ${video}//select[contains(@id,'search-sub-type-')]
+    Input Text    ${video}//div[contains(@class,'search-subscribe-editor')]//input[@type='text'][1]    Search Hit Channel
+    Click Button    ${video}//div[contains(@class,'search-subscribe-editor')]//button[contains(@class,'search-confirm')]
+    Wait Until Keyword Succeeds    20s    0.5s
+    ...    Element Should Contain    ${video}//p[contains(@class,'search-sub-result')]    Search Hit Channel
+    Element Text Should Be    ${video}//span[contains(@class,'search-subscribed')]    Subscribed
+    Go To    ${BASE_URL}/#subscriptions
+    Reload Page
+    Wait Until Keyword Succeeds    15s    0.5s    Element Should Contain    id:subs-youtube-list    Search Hit Channel
+
+The Episodes Of A Podcast Open Five First Then Twenty More And One Downloads
+    [Tags]    c43
+    Search For Podcasts
+    ${row}=    The Show Row    The Fake Hour
+    ${toggle}=    Set Variable    ${row}//button[contains(@class,'search-episodes-toggle')]
+    Element Attribute Value Should Be    ${toggle}    aria-expanded    false
+    Click Button    ${toggle}
+    Wait Until Element Is Visible    ${row}//li[contains(@class,'search-episode')]
+    Element Attribute Value Should Be    ${toggle}    aria-expanded    true
+    Wait Until Keyword Succeeds    10s    0.5s    Element Count Should Be    ${row}//li[contains(@class,'search-episode')]    5
+    Wait Until Keyword Succeeds    10s    0.5s    The Pictures Of The Results Have Arrived
+    Element Should Be Visible    ${row}//button[contains(@class,'search-episodes-more')]
+    Element Text Should Be    ${row}//button[contains(@class,'search-episodes-more')]    +20 more
+    # An episode is a picture row with the download icon (hover shows it on a computer), the duration and the date.
+    ${first}=    Set Variable    xpath=(//*[@id='search-group-podcastindex-hits']/li[contains(.,'The Fake Hour')]//li[contains(@class,'search-episode')])[1]
+    Element Should Contain    ${first}//span[contains(@class,'search-thumb-duration')]    10:01
+    Element Attribute Value Should Be    ${first}//button[contains(@class,'search-thumb-download')]    aria-label    Download: Episode 1 of 7001
+    Mouse Over    ${first}//div[contains(@class,'search-thumb')]
+    Wait Until Keyword Succeeds    3s    0.2s    The Icon Is Shown    ${first}
+    Click Button    ${first}//button[contains(@class,'search-thumb-download')]
+    Wait Until Keyword Succeeds    20s    0.5s
+    ...    Element Should Contain    ${first}//p[contains(@class,'search-hit-result')]    queued as job #
+    # The same episode again is the same job, like on the input page: "already in the system", or, when the stand-in
+    # download has failed meanwhile, the same failed job queued again; either way job number and row stay the same.
+    ${text}=    Get Text    ${first}//p[contains(@class,'search-hit-result')]
+    ${job}=    Evaluate    __import__('re').search(r'job #(\\d+)', $text).group(1)
+    Click Button    ${first}//button[contains(@class,'search-thumb-download')]
+    Sleep    1.5s
+    Element Should Contain    ${first}//p[contains(@class,'search-hit-result')]    job #${job}
+    Element Should Not Contain    ${first}//p[contains(@class,'search-hit-result')]    failed
+    # An episode that only the directory knows says so instead of failing silently.
+    ${third}=    Set Variable    xpath=(//*[@id='search-group-podcastindex-hits']/li[contains(.,'The Fake Hour')]//li[contains(@class,'search-episode')])[3]
+    Mouse Over    ${third}//div[contains(@class,'search-thumb')]
+    Click Button    ${third}//button[contains(@class,'search-thumb-download')]
+    Wait Until Keyword Succeeds    20s    0.5s
+    ...    Element Should Contain    ${third}//p[contains(@class,'search-hit-result')]    not in the feed
+    # Then twenty more per click, until the list ends.
+    Click Button    ${row}//button[contains(@class,'search-episodes-more')]
+    Wait Until Keyword Succeeds    10s    0.5s    Element Count Should Be    ${row}//li[contains(@class,'search-episode')]    25
+    Click Button    ${row}//button[contains(@class,'search-episodes-more')]
+    Wait Until Keyword Succeeds    10s    0.5s    Element Count Should Be    ${row}//li[contains(@class,'search-episode')]    30
+    Wait Until Element Is Not Visible    ${row}//button[contains(@class,'search-episodes-more')]
+    # Closing hides the list; opening it again does not ask the server again.
+    Click Button    ${toggle}
+    Wait Until Element Is Not Visible    ${row}//li[contains(@class,'search-episode')][1]
+    Click Button    ${toggle}
+    Wait Until Element Is Visible    ${row}//li[contains(@class,'search-episode')][1]
+    Element Count Should Be    ${row}//li[contains(@class,'search-episode')]    30
+
+The Podcast Actions Work With The Keyboard
+    [Tags]    c43
+    Search For Podcasts
+    ${row}=    The Show Row    The Fake Hour
+    ${subscribe}=    Set Variable    ${row}//button[contains(@class,'search-subscribe-button')]
+    ${toggle}=    Set Variable    ${row}//button[contains(@class,'search-episodes-toggle')]
+    Set Focus To Element    ${subscribe}
+    Press Keys    NONE    ENTER
+    Wait Until Element Is Visible    ${row}//div[contains(@class,'search-subscribe-editor')]
+    Element Attribute Value Should Be    ${subscribe}    aria-expanded    true
+    ${field}=    Execute Javascript    return document.activeElement.type + ':' + document.activeElement.value;
+    Should Be Equal    ${field}    text:The Fake Hour
+    # Escape closes the editor and puts the focus back on the button.
+    Press Keys    NONE    ESCAPE
+    Wait Until Element Is Not Visible    ${row}//div[contains(@class,'search-subscribe-editor')]
+    Element Should Be Focused    ${subscribe}
+    # The next stop is the episodes toggle; Enter opens the list.
+    Press Keys    NONE    TAB
+    Element Should Be Focused    ${toggle}
+    Press Keys    NONE    ENTER
+    Wait Until Keyword Succeeds    10s    0.5s    Element Count Should Be    ${row}//li[contains(@class,'search-episode')]    5
+    # The first episode's icon is the next stop after the toggle, and shows with the focus.
+    Wait Until Keyword Succeeds    10s    0.5s    The Pictures Of The Results Have Arrived
+    ${icon}=    Set Variable    ${row}//li[contains(@class,'search-episode')][1]//button[contains(@class,'search-thumb-download')]
+    Set Focus To Element    ${toggle}
+    Press Keys    NONE    TAB
+    Element Should Be Focused    ${icon}
+    Wait Until Keyword Succeeds    3s    0.2s    The Icon Is Shown    ${row}//li[contains(@class,'search-episode')][1]
+
+On A Phone The Show Row Fits And The Podcast Actions Are Touch Targets
+    [Documentation]    #136: 120 to 140 px artwork on a 360 px phone, Subscribe and Episodes 44 px high and inside the screen, the
+    ...    editor and the episode list open without scrolling sideways.
+    [Tags]    c43
+    [Teardown]    Close The Phone
+    Open A Phone    360    740
+    Open Search Page
+    Search For Podcasts
+    ${row}=    The Show Row    The Fake Hour
+    ${thumb}=    Bounding Box    ${row}//div[contains(@class,'search-thumb')]
+    Should Be True    120 <= ${thumb}[width] <= 140    msg=The artwork is ${thumb}[width] px wide.
+    FOR    ${class}    IN    search-subscribe-button    search-episodes-toggle
+        ${box}=    Bounding Box    ${row}//button[contains(@class,'${class}')]
+        Should Be True    ${box}[height] >= 44    msg=${class} is ${box}[height] px high.
+        Should Be True    ${box}[x] + ${box}[width] <= 360    msg=${class} runs past the screen: ${box}
+    END
+    Page Should Not Scroll Sideways    The podcast results    360    strict=${TRUE}
+    Click Button    ${row}//button[contains(@class,'search-subscribe-button')]
+    Wait Until Element Is Visible    ${row}//div[contains(@class,'search-subscribe-editor')]
+    Page Should Not Scroll Sideways    The subscribe editor    360    strict=${TRUE}
+    Click Button    ${row}//button[contains(@class,'search-subscribe-button')]
+    Click Button    ${row}//button[contains(@class,'search-episodes-toggle')]
+    Wait Until Keyword Succeeds    10s    0.5s    Element Count Should Be    ${row}//li[contains(@class,'search-episode')]    5
+    Wait Until Keyword Succeeds    10s    0.5s    The Pictures Of The Results Have Arrived
+    ${icon}=    Set Variable    ${row}//li[contains(@class,'search-episode')][1]//button[contains(@class,'search-thumb-download')]
+    Wait Until Keyword Succeeds    3s    0.2s    The Icon Is Shown    ${row}//li[contains(@class,'search-episode')][1]
+    ${size}=    Bounding Box    ${icon}
+    Should Be True    ${size}[width] >= 44 and ${size}[height] >= 44    msg=The icon is ${size}[width] x ${size}[height] px.
+    Page Should Not Scroll Sideways    The open episode list    360    strict=${TRUE}

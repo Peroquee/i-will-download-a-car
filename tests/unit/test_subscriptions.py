@@ -198,6 +198,79 @@ def test_a_video_is_resolved_through_the_probe():
     assert (channel.channel_id, channel.name) == (CID, "Blender")
 
 
+# --- the avatar (#133) ---------------------------------------------------------------------------------
+
+
+def with_thumbnails(*thumbnails):
+    info = channel_info()
+    info["thumbnails"] = list(thumbnails)
+    return info
+
+
+def test_the_channel_avatar_prefers_the_uncropped_picture():
+    info = with_thumbnails(
+        {"url": "https://yt3.example/banner", "width": 2120, "height": 350},
+        {"url": "https://yt3.example/small", "width": 88, "height": 88},
+        {"url": "https://yt3.example/large", "width": 240, "height": 240},
+        {"url": "https://yt3.example/uncropped=s0", "id": "avatar_uncropped"},
+    )
+    channel = resolve(resolver(fake_extract(info=info)), ChannelRef("id", CID))
+    assert channel.avatar_url == "https://yt3.example/uncropped=s0"
+
+
+def test_the_largest_square_avatar_is_the_fallback_when_uncropped_is_missing():
+    info = with_thumbnails(
+        {"url": "https://yt3.example/banner", "width": 2120, "height": 350},
+        {"url": "https://yt3.example/small", "width": 88, "height": 88},
+        {"url": "https://yt3.example/large", "width": 240, "height": 240},
+    )
+    channel = resolve(resolver(fake_extract(info=info)), ChannelRef("id", CID))
+    assert channel.avatar_url == "https://yt3.example/large"
+
+
+def test_an_avatar_that_is_not_https_or_not_square_is_not_taken():
+    info = with_thumbnails(
+        {"url": "http://yt3.example/plain", "id": "avatar_uncropped"},
+        {"url": "https://yt3.example/wide", "width": 240, "height": 120},
+    )
+    assert resolve(resolver(fake_extract(info=info)), ChannelRef("id", CID)).avatar_url is None
+
+
+def test_a_video_lookup_has_no_avatar():
+    info = {"title": "T", "channel": "Blender", "channel_id": CID, "duration": 10}
+    channel = resolve(resolver(fake_extract(info=info)), ChannelRef("video", VIDEO))
+    assert channel.avatar_url is None
+
+
+def test_an_unreadable_thumbnail_url_is_skipped_instead_of_raising():
+    info = with_thumbnails(
+        {"url": "https://[bad/x", "id": "avatar_uncropped"},
+        {"url": "https://yt3.example/ok", "width": 88, "height": 88},
+    )
+    assert (
+        resolve(resolver(fake_extract(info=info)), ChannelRef("id", CID)).avatar_url
+        == "https://yt3.example/ok"
+    )
+
+
+def test_the_blocking_lookup_keeps_the_overall_timeout():
+    import threading
+
+    release = threading.Event()
+
+    def slow(url, options):
+        release.wait(5)
+        return channel_info()
+
+    res = resolver(slow, timeout=0.2)
+    try:
+        with pytest.raises(ProbeError) as error:
+            res.resolve_blocking(ChannelRef("id", CID))
+        assert error.value.kind == "timeout"
+    finally:
+        release.set()
+
+
 def test_a_video_without_a_channel_id_is_an_error():
     info = {"title": "T", "channel": "Blender", "duration": 10}
     with pytest.raises(ProbeError):

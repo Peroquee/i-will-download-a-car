@@ -533,12 +533,17 @@
       box.type = "checkbox";
       box.id = "settings-source-" + source.name;
       box.checked = source.enabled === true;
-      box.disabled = !!sourceSwitchBusy[source.name];
+      /* A source that cannot be used (no API key, #136) is listed with the hint and cannot be
+         switched on: it is not an error and not the admin's to fix here. */
+      var unavailable = source.available === false;
+      box.disabled = unavailable || !!sourceSwitchBusy[source.name];
       box.addEventListener("change", function () { switchSource(source, box); });
       label.appendChild(box);
       label.appendChild(el("span", "settings-source-label", source.label || source.name));
       label.appendChild(el("span", "settings-source-state",
-        t(source.enabled ? "settings.source_on" : "settings.source_off")));
+        unavailable && source.unavailable_reason === "api_key_missing"
+          ? t("settings.source_no_key")
+          : t(source.enabled ? "settings.source_on" : "settings.source_off")));
       return label;
     }
 

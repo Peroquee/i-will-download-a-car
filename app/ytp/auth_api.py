@@ -334,6 +334,11 @@ async def delete_account(account_id: int, request: Request) -> JSONResponse:
         await asyncio.to_thread(accounts.delete, db, account_id)
     except AccountError as error:
         return _error(error)
+    # Follows that ended with the account took their subscriptions with them; their logo files
+    # go too (#133). The sweep also covers a subscription that a crash left behind.
+    logos = request.app.state.logos
+    if logos is not None:
+        await asyncio.to_thread(logos.prune_orphans)
     return JSONResponse({"ok": True})
 
 

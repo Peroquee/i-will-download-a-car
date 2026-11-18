@@ -71,6 +71,7 @@ USER_AGENT = f"youtube-premium/{__version__} (+{REPO_URL})"
 API_URL = "https://commons.wikimedia.org/w/api.php"
 DESCRIPTION_URL = "https://commons.wikimedia.org/wiki/"
 DOWNLOAD_HOST = "upload.wikimedia.org"
+THUMBNAIL_WIDTH = 240
 
 MAX_TITLE = 500
 MAX_MIME = 100
@@ -98,6 +99,8 @@ SPEC = SourceSpec(
     allowed_hosts=(DOWNLOAD_HOST,),
     kinds=("direct",),
     default_target="movies",
+    # The API's own thumbnail (`iiurlwidth`), on the same host as the files (#135).
+    thumbnail_hosts=(DOWNLOAD_HOST,),
 )
 
 VIDEO_EXT = frozenset(
@@ -208,6 +211,7 @@ def search_url(query: str, limit: int = SEARCH_LIMIT, offset: int = 0) -> str:
         ("gsrinfo", "totalhits"),  # `query.searchinfo.totalhits`, in the same request (#104)
         ("prop", "imageinfo"),
         ("iiprop", "url|size|mime"),
+        ("iiurlwidth", str(THUMBNAIL_WIDTH)),  # adds `thumburl`: a small picture of the file (#135)
         ("format", "json"),
     ]
     return f"{API_URL}?{urlencode(params)}"
@@ -399,6 +403,8 @@ def _hit(page: object, key: object = None) -> _Hit | None:
             kind="direct",
             suggested_target="movies" if kind == "video" else "music",
             suggested_metadata=metadata,
+            # A sound file has no `thumburl`; only an https address on upload.wikimedia.org stays.
+            thumbnail_url=_download_url_or_none(imageinfo.get("thumburl")),
         ),
         item_id=item_id,
         canonical_title=title,

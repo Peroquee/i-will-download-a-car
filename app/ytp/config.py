@@ -67,6 +67,8 @@ ENV_SETTINGS = (
     "FETCH_BLOCKED_NETWORKS",
     "SEARCH_SOURCES",
     "SEARCH_DIRECT_MAX_GB",
+    "PODCASTINDEX_API_KEY",
+    "PODCASTINDEX_API_SECRET",
 )
 # Development/test-only names: compose never passes them (docs/configuration.md says so).
 ENV_DEV_ONLY = frozenset({"APP_HOST", "APP_PORT", "CONFIG_DIR"})
@@ -154,6 +156,19 @@ class Settings:
     search_sources: tuple[str, ...] = ()
     # The biggest file a direct download from a search result may be, in GB (#86, #91).
     search_direct_max_gb: int = 90
+    # The Podcast Index API (#136), registered by the owner and set in .env only. Without both the
+    # source is listed as unavailable ("API key missing"); the app starts normally. Never in a
+    # repr, a log line, a message or a test: `repr=False`, and `summary()` only says whether
+    # they are set.
+    podcastindex_api_key: str = field(default="", repr=False)
+    podcastindex_api_secret: str = field(default="", repr=False)
+    # Names of the two that were set but not usable (half a pair, or with a space or a control
+    # character in it): the start logs these names, never a value.
+    podcastindex_problems: tuple[str, ...] = ()
+
+    @property
+    def podcastindex_configured(self) -> bool:
+        return bool(self.podcastindex_api_key and self.podcastindex_api_secret)
 
     @property
     def search_direct_max_bytes(self) -> int:
@@ -171,6 +186,17 @@ class Settings:
     def database_path(self) -> Path:
         """The SQLite file, in the /config bind mount (./config/app on the host)."""
         return self.config_dir / "app.db"
+
+    @property
+    def logo_dir(self) -> Path:
+        """The stored subscription logos (#133), beside the database in the /config bind mount."""
+        return self.config_dir / "logos"
+
+    @property
+    def thumb_dir(self) -> Path:
+        """The cached search thumbnails (#135): in the /config bind mount, never in /tmp (a tmpfs
+        counted against the container's memory limit since #113)."""
+        return self.config_dir / "cache" / "thumbs"
 
     @property
     def downloads_dir(self) -> Path:
@@ -201,6 +227,7 @@ class Settings:
             "admin_bootstrap": bool(self.admin_password_hash),
             "search_sources": list(self.search_sources) or "default",
             "search_direct_max_gb": self.search_direct_max_gb,
+            "podcastindex": "configured" if self.podcastindex_configured else "no key",
         }
 
     @classmethod
@@ -404,9 +431,31 @@ class Settings:
             message="SEARCH_DIRECT_MAX_GB must be a number of GB between 1 and 2000",
         )
 
+        # The Podcast Index credentials (#136): usable only as a pair, printable without spaces, at
+        # most 200 characters (they go into HTTP headers). Anything else counts as "not set" and
+        # is reported by name at start; it never stops the app.
+        podcastindex = {
+            "PODCASTINDEX_API_KEY": text("PODCASTINDEX_API_KEY"),
+            "PODCASTINDEX_API_SECRET": text("PODCASTINDEX_API_SECRET"),
+        }
+        podcastindex_problems = [
+            name
+            for name, value in podcastindex.items()
+            if value and (len(value) > 200 or not value.isprintable() or " " in value)
+        ]
+        key = podcastindex["PODCASTINDEX_API_KEY"]
+        secret = podcastindex["PODCASTINDEX_API_SECRET"]
+        if podcastindex_problems or not (key and secret):
+            if (key or secret) and not podcastindex_problems:
+                podcastindex_problems = [name for name, value in podcastindex.items() if not value]
+            key = secret = ""
+
         if problems:
             raise ConfigError(problems)
         return cls(
+            podcastindex_api_key=key,
+            podcastindex_api_secret=secret,
+            podcastindex_problems=tuple(podcastindex_problems),
             log_level=log_level,
             # Dev-only, like APP_PORT (see above): compose never passes this.
             host=text("APP_HOST", "0.0.0.0"),

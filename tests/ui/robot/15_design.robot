@@ -15,6 +15,8 @@ Suite Teardown    Close All Browsers
 Test Teardown     Finish The Case
 
 *** Variables ***
+# The one picture of the pictures source that never arrives, on purpose, so the placeholder is on a screenshot (#135).
+${CONSOLE_IGNORE}    /api/search/thumb?source=pics&item_id=broken - Failed to load resource: the server responded with a status of 404
 ${DASHBOARD_PRIO_ON}    {"active": [{"id": 9003, "label": "A download with high priority", "status": "queued", "kind": "youtube", "queue_position": 1, "high_priority": true, "can_cancel": true, "shared": false}], "recent": [], "dismissed": 0, "vpn": {"current": {"state": "ok", "since": "2026-11-02T08:00:00Z"}, "history": []}, "disk": null, "deploy": null, "backlogs": []}
 
 *** Test Cases ***
@@ -144,6 +146,52 @@ Open Every Question And Window
     Click Button    ${hit}//button[contains(@class,'search-download')]
     Wait Until Element Is Visible    ${hit}//select[contains(@class,'search-target')]
     Audit The Screen    ${kind}    search-hit-editor
+    # Results with pictures next to a source without (#135): the thumbnail row, the duration badge and the
+    # download icon on the picture. On a computer the icon is there on hover and on focus, so the pointer
+    # is put on a picture for the second picture.
+    Go To    ${BASE_URL}/search
+    Reload Page
+    Wait Until Element Is Visible    id:search-query    timeout=15s
+    Search For Pictures
+    Settle The Page
+    Audit The Screen    ${kind}    search-results-mixed
+    Execute Javascript    document.getElementById('search-group-pics').scrollIntoView({block: 'start'})
+    Settle The Page
+    Audit The Screen    ${kind}    search-results-pictures
+    IF    '${kind}' == 'desktop'
+        Mouse Over    css:#search-group-pics-hits li.search-hit .search-thumb
+        Sleep    0.4s
+        Audit The Screen    ${kind}    search-results-pictures-hover
+    END
+    # The podcast results (#136): a show with Subscribe and Episodes, its open subscribe editor, its open list of
+    # episodes (the icon shows on hover on a computer) and the YouTube-like video with its channel action.
+    Go To    ${BASE_URL}/search
+    Reload Page
+    Wait Until Element Is Visible    id:search-query    timeout=15s
+    Search For Podcasts
+    Execute Javascript    document.getElementById('search-group-podcastindex').scrollIntoView({block: 'start'})
+    Settle The Page
+    Audit The Screen    ${kind}    search-results-podcasts
+    ${show}=    Set Variable    xpath=//*[@id='search-group-podcastindex-hits']/li[1]
+    Click Button    ${show}//button[contains(@class,'search-subscribe-button')]
+    Wait Until Element Is Visible    ${show}//div[contains(@class,'search-subscribe-editor')]
+    Audit The Screen    ${kind}    search-podcast-subscribe-editor
+    Click Button    ${show}//button[contains(@class,'search-subscribe-button')]
+    Click Button    ${show}//button[contains(@class,'search-episodes-toggle')]
+    Wait Until Keyword Succeeds    10s    0.5s    Element Count Should Be    ${show}//li[contains(@class,'search-episode')]    5
+    Wait Until Keyword Succeeds    10s    0.5s    The Pictures Of The Results Have Arrived
+    Settle The Page
+    Audit The Screen    ${kind}    search-podcast-episodes
+    IF    '${kind}' == 'desktop'
+        Mouse Over    ${show}//li[contains(@class,'search-episode')][1]//div[contains(@class,'search-thumb')]
+        Sleep    0.4s
+        Audit The Screen    ${kind}    search-podcast-episodes-hover
+    END
+    Execute Javascript    document.getElementById('search-group-archive').scrollIntoView({block: 'start'})
+    ${video}=    Set Variable    xpath=//*[@id='search-group-archive-hits']/li[contains(.,'Blender Open Movie')]
+    Click Button    ${video}//button[contains(@class,'search-subscribe-button')]
+    Wait Until Element Is Visible    ${video}//div[contains(@class,'search-subscribe-editor')]
+    Audit The Screen    ${kind}    search-channel-subscribe-editor
     # The how-to guide.
     Go To    ${BASE_URL}/
     Reload Page

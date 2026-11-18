@@ -365,3 +365,52 @@ def test_a_bad_internet_check_port_is_a_startup_error(port):
 
 def test_an_empty_internet_check_port_means_the_default():
     assert settings(INTERNET_CHECK_PORT="").internet_check_port == 443
+
+
+# --- the Podcast Index credentials (#136) ---------------------------------------------------
+
+PI_KEY = "FAKEKEY12345"
+PI_SECRET = "fake-secret-$#^value"
+
+
+def test_the_podcast_index_credentials_are_optional_and_both_are_needed():
+    assert not settings().podcastindex_configured
+    both = settings(PODCASTINDEX_API_KEY=PI_KEY, PODCASTINDEX_API_SECRET=PI_SECRET)
+    assert both.podcastindex_configured
+    assert (both.podcastindex_api_key, both.podcastindex_api_secret) == (PI_KEY, PI_SECRET)
+    assert both.podcastindex_problems == ()
+    half = settings(PODCASTINDEX_API_KEY=PI_KEY)
+    assert not half.podcastindex_configured
+    assert half.podcastindex_api_key == ""  # a half pair is dropped, not kept
+    assert half.podcastindex_problems == ("PODCASTINDEX_API_SECRET",)
+
+
+@pytest.mark.parametrize("bad", ["has a space", "tab\there", "new\nline", "x" * 201])
+def test_an_unusable_credential_means_not_configured_and_never_stops_the_app(bad):
+    chosen = settings(PODCASTINDEX_API_KEY=bad, PODCASTINDEX_API_SECRET=PI_SECRET)
+    assert not chosen.podcastindex_configured
+    assert chosen.podcastindex_problems == ("PODCASTINDEX_API_KEY",)
+
+
+@pytest.mark.security
+def test_the_credentials_are_in_no_repr_and_no_summary():
+    chosen = settings(PODCASTINDEX_API_KEY=PI_KEY, PODCASTINDEX_API_SECRET=PI_SECRET)
+    shown = repr(chosen) + str(chosen.summary()) + repr(chosen.summary())
+    assert PI_KEY not in shown
+    assert PI_SECRET not in shown
+    assert chosen.summary()["podcastindex"] == "configured"
+    assert settings().summary()["podcastindex"] == "no key"
+    # a bad value is not echoed either, only its name is kept
+    bad = settings(PODCASTINDEX_API_KEY="has a space", PODCASTINDEX_API_SECRET=PI_SECRET)
+    assert "has a space" not in repr(bad) + str(bad.summary()) + str(bad.podcastindex_problems)
+
+
+def test_the_credentials_are_known_names_in_compose_and_the_example_file():
+    names = {"PODCASTINDEX_API_KEY", "PODCASTINDEX_API_SECRET"}
+    assert names <= set(ENV_SETTINGS)
+    compose = environment_as_dict(services(load_compose(REPO_ROOT / "docker-compose.yml"))["app"])
+    for name in names:
+        assert compose[name] == f"${{{name}:-}}"  # empty unless the owner sets it
+    example = parse_env_file(ENV_EXAMPLE)
+    for name in names:
+        assert example[name] == ""  # the example file never holds a value

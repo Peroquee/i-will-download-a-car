@@ -115,6 +115,7 @@ def test_the_app_exposes_only_the_known_routes(tmp_path):
         "/api/jobs/dismiss-failed",
         "/api/subscriptions",  # channel subscriptions (#19)
         "/api/subscriptions/{subscription_id}",
+        "/api/subscriptions/{subscription_id}/logo",  # the stored channel avatar (#133)
         "/api/subscriptions/{subscription_id}/poll",  # check now (#27)
         "/api/podcasts/probe",  # podcasts (#34)
         "/api/podcasts/episode",
@@ -122,6 +123,7 @@ def test_the_app_exposes_only_the_known_routes(tmp_path):
         "/api/podcasts/backlog/{backlog_id}",
         "/api/podcasts",
         "/api/podcasts/{subscription_id}",
+        "/api/podcasts/{subscription_id}/logo",  # the stored feed image (#133)
         "/api/podcasts/{subscription_id}/poll",
         "/api/alerts",  # the alert log (#38)
         "/api/alerts/ack-all",
@@ -138,6 +140,10 @@ def test_the_app_exposes_only_the_known_routes(tmp_path):
         "/api/settings/defaults",  # the server-wide defaults (#79)
         "/api/search/sources",  # the search page (#86, #88)
         "/api/search",
+        "/api/search/thumb",  # a hit's picture, served from the app's own cache (#135)
+        "/api/search/subscribe",  # podcasts in the search (#136)
+        "/api/search/episodes",
+        "/api/search/episode-download",
         "/api/search/download",
         "/api/settings/search",  # a source's on/off switch, admins
         "/api/accounts",

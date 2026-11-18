@@ -39,6 +39,7 @@ from ..base import (
     SearchResult,
     SourceError,
     SourceSpec,
+    clean_description,
 )
 from . import _fields
 from ._http import get_json
@@ -54,6 +55,7 @@ SEARCH_URL = "https://archive.org/advancedsearch.php"
 METADATA_URL = "https://archive.org/metadata/"
 DOWNLOAD_URL = "https://archive.org/download/"
 DETAILS_URL = "https://archive.org/details/"
+THUMBNAIL_URL = "https://archive.org/services/img/"  # the item's picture; redirects to a server
 
 # The API's fields (issue #92). `fl[]` restricts the answer to these.
 SEARCH_FIELDS = (
@@ -64,12 +66,14 @@ SEARCH_FIELDS = (
     "downloads",
     "creator",
     "date",
+    "description",
 )
 SEARCH_ROWS = 50  # one page (#102)
 MAX_IDENTIFIER = 100
 MAX_TITLE = 500
 MAX_METADATA_NAME = 500
 MAX_CREATOR = 200
+MAX_DESCRIPTION_RAW = 20000  # the answer's own text, before it is cut to 300 characters
 YEAR_RE = re.compile(r"(?<!\d)(\d{4})(?!\d)")
 
 # The identifier rule from #92; the same one is applied while resolving and while searching.
@@ -115,6 +119,9 @@ SPEC = SourceSpec(
     kinds=("torrent", "direct"),
     default_target="movies",
     burst=1,
+    # The image service answers with a redirect to a numbered server of archive.org (#135).
+    thumbnail_hosts=("archive.org",),
+    thumb_rate_limit_per_second=2.0,
 )
 
 
@@ -204,7 +211,20 @@ def _result(doc: object) -> SearchResult | None:
         kind=kind,
         suggested_target=target,
         suggested_metadata=metadata,
+        # Built from the validated identifier, never taken from the answer (#135).
+        thumbnail_url=f"{THUMBNAIL_URL}{identifier}",
+        description=_description(doc.get("description")),
     )
+
+
+def _description(value: object) -> str:
+    """The first description of the answer (a string or a list of them, often with HTML and line
+    breaks) as one line of plain text; its own text is cut before it is parsed."""
+    if isinstance(value, (list, tuple)):
+        value = next((item for item in value if isinstance(item, str) and item.strip()), "")
+    if not isinstance(value, str):
+        return ""
+    return clean_description(value[:MAX_DESCRIPTION_RAW])
 
 
 def _total(payload: object) -> int | None:

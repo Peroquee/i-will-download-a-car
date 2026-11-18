@@ -1863,6 +1863,33 @@ def test_subscriptions_are_grouped_into_youtube_channels_and_podcasts():
     assert "Serial" in out["reads"]["#subs-podcast-list"]["text"]
 
 
+@needs_node
+def test_the_fallback_circle_keeps_a_whole_emoji_character():
+    """#133: the circle shows the first character of the name, not half of a surrogate pair."""
+    channel = {
+        "id": 1,
+        "channel_id": "UCSMOQeBJ2RAnuFungnQOxLg",
+        "channel_name": "\U0001f3ac Movies",
+        "enabled": True,
+        "backfill": 0,
+        "created_at": "2026-10-01T00:00:00.000Z",
+        "last_checked": None,
+        "last_error": None,
+        "target": "video",
+        "audio_only": False,
+        "following": True,
+        "follower_count": 1,
+        "logo": False,
+    }
+    out = page(
+        "/",
+        answers={"/api/subscriptions": {"subscriptions": [channel]}},
+        steps=[{"read": "#subs-youtube-list"}],
+    )
+    assert out["errors"] == [], out["errors"]
+    assert "\U0001f3ac" in out["reads"]["#subs-youtube-list"]["text"]
+
+
 # --- the input page, the subscriptions view and the downloads line ------------------------------
 
 JOBS = {

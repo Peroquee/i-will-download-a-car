@@ -14,7 +14,12 @@ in the library folder `MEDIA_DIR_PODCASTS` (default `Podcasts`), for Jellyfin.
    automatically, or both. **Also take older episodes** (0 to 20, default 0): normally only
    episodes published *after* subscribing are downloaded; the back catalogue never is, unless asked.
 4. Subscribed podcasts are in the **Subscriptions** list next to the YouTube channels, each with
-   *Check now* and *Remove*. Removing keeps every file already downloaded.
+   *Check now* and *Remove*. Removing keeps every file already downloaded. A subscription shows
+   the feed's picture (`<itunes:image href>`, else `<image><url>`) as a circle left of its name
+   (#133): it is fetched once through `SafeFetcher` over `PODCAST_PROXY`, stored under
+   `/config/logos/` as `podcast-<id>.{png,jpg,webp}` (at most 2 MiB, magic bytes only) and served
+   by `GET /api/podcasts/{id}/logo`. The browser never loads it from the podcast host. A feed
+   without a picture, or a failed fetch, shows the first letter instead.
 
 5. **All episodes** (#45): tick it to download the whole back catalogue of the feed, with or without
    subscribing. The page first says what that is ("312 episodes to download, about 18 GB; 12
