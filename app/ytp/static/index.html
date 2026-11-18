@@ -158,10 +158,10 @@
             <div id="search-sources" class="search-sources"></div>
           </fieldset>
         </div>
-        <div class="actions">
+        <div class="actions search-submit-line">
+          <p id="search-status" class="result search-status" role="status" aria-live="polite" tabindex="-1"></p>
           <button type="submit" class="primary" id="search-submit" data-i18n="search.submit"></button>
         </div>
-        <p id="search-status" class="result search-status" role="status" aria-live="polite" tabindex="-1"></p>
         <div id="search-bulk" class="search-bulk" hidden>
           <div class="search-bulk-head">
             <button type="button" id="search-select-all" class="ghost" data-i18n="search.select_all"></button>
@@ -2308,6 +2308,7 @@
 }
 </script>
 <script src="/static/logic.js"></script>
+<script src="/static/collapse.js"></script>
 <script src="/static/dashboard.js"></script>
 <script src="/static/auth.js"></script>
 <script src="/static/search.js"></script>

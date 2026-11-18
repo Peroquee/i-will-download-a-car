@@ -964,20 +964,28 @@
       else node.classList.remove("nav-group-current");
     }
 
-    function setGroupOpen(name, open) {
+    /* The one disclosure animation of the app (#139) also opens a navigation group. The group of
+       the page that is shown at load opens without animation: the user did not click it. */
+    function setGroupOpen(name, open, animate) {
       var toggle = document.getElementById(
         name === "dashboard" ? "nav-dashboard-toggle" : "nav-settings-toggle"
       );
       var sub = document.getElementById(
         name === "dashboard" ? "nav-dashboard-sub" : "nav-settings-sub"
       );
-      if (toggle) toggle.setAttribute("aria-expanded", open ? "true" : "false");
-      if (sub) sub.hidden = !open;
+      if (!toggle || !sub) return;
+      if (root.Collapse) {
+        root.Collapse.set(toggle, sub, open, { animate: animate !== false });
+        return;
+      }
+      /* An old cached collapse.js must not take the navigation down with it. */
+      toggle.setAttribute("aria-expanded", open ? "true" : "false");
+      sub.hidden = !open;
     }
 
     function applyNavGroups() {
-      if (view === "dashboard") setGroupOpen("dashboard", true);
-      else if (view === "settings") setGroupOpen("settings", true);
+      if (view === "dashboard") setGroupOpen("dashboard", true, false);
+      else if (view === "settings") setGroupOpen("settings", true, false);
     }
 
     /* The tab of the page you are on. The group label is highlighted; the current sub-entry

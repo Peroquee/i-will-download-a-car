@@ -597,6 +597,35 @@ def test_the_hits_are_grouped_by_source_with_a_heading_a_count_and_the_sources_w
 
 
 @needs_node
+def test_a_youtube_hit_shows_its_channel_in_the_meta_line_as_plain_text():
+    channel = "Blender & Co <img src=x onerror=alert(1)>"
+    first = {
+        "results": [
+            hit(
+                "youtube",
+                1,
+                kind="youtube",
+                suggested_target="video",
+                suggested_metadata={"title": "A video", "channel": channel},
+            )
+        ],
+        "warnings": [],
+        "sources": ["youtube"],
+        "more": {"youtube": False},
+        "capped": {"youtube": False},
+    }
+    out = grouped_page(
+        [{"read": "#search-results"}, {"count": "#search-results img"}],
+        first,
+        "youtube",
+    )
+    assert out["errors"] == [], out["errors"]
+    # The channel is text, never markup: the page has no image from the hostile channel name.
+    assert channel in out["reads"]["#search-results"]["text"]
+    assert out["counts"]["#search-results img"] == 0
+
+
+@needs_node
 def test_a_group_with_dated_hits_is_oldest_first_and_the_download_follows_the_shown_order():
     first = {
         "results": [

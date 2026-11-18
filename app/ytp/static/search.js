@@ -26,6 +26,7 @@
   "use strict";
 
   var L = root.Logic;
+  var Collapse = root.Collapse;
 
   function create(ctx) {
     var t = ctx.t;
@@ -124,9 +125,7 @@
 
     /* The panel's button: open/closed, and while it is closed how many sources are ticked. */
     function renderOptions() {
-      var toggle = $("search-options-toggle");
-      toggle.setAttribute("aria-expanded", optionsOpen ? "true" : "false");
-      $("search-options-panel").hidden = !optionsOpen;
+      Collapse.set($("search-options-toggle"), $("search-options-panel"), optionsOpen);
       $("search-options").className = "search-options" + (optionsOpen ? " open" : "");
       $("search-options-summary").textContent = L.searchOptionsSummary(checkedNames().length, t);
     }
@@ -490,7 +489,7 @@
       confirm.addEventListener("click", function () { onConfirm(inputs, confirm); });
 
       function cancelEditor() {
-        editor.hidden = true;
+        Collapse.set(trigger, editor, false);
         if (typeof options.onCancel === "function") options.onCancel();
         if (trigger && typeof trigger.focus === "function") trigger.focus();
       }
@@ -498,7 +497,7 @@
       actions.appendChild(cancel);
       actions.appendChild(confirm);
       editor.appendChild(actions);
-      editor.hidden = false;
+      Collapse.set(trigger, editor, true);
       if (options.focusTarget && targetSelect && typeof targetSelect.focus === "function") {
         targetSelect.focus();
       } else if (options.focus !== false && inputs.length
@@ -655,14 +654,13 @@
         button.setAttribute("aria-expanded", "false");
         button.setAttribute("aria-controls", editor.id);
         button.addEventListener("click", function () {
-          if (!editor.hidden) closeEditor(); else openEditor();
+          if (button.getAttribute("aria-expanded") === "true") closeEditor(); else openEditor();
         });
         holder.appendChild(button);
       }
 
       function closeEditor() {
-        editor.hidden = true;
-        if (button) button.setAttribute("aria-expanded", "false");
+        Collapse.set(button, editor, false);
       }
 
       function openEditor() {
@@ -774,8 +772,7 @@
             }
           });
         });
-        editor.hidden = false;
-        if (button) button.setAttribute("aria-expanded", "true");
+        Collapse.set(button, editor, true);
         if (typeof name.focus === "function") name.focus();
       }
 
@@ -858,9 +855,8 @@
       }
 
       toggle.addEventListener("click", function () {
-        var open = panel.hidden;
-        panel.hidden = !open;
-        toggle.setAttribute("aria-expanded", open ? "true" : "false");
+        var open = toggle.getAttribute("aria-expanded") !== "true";
+        Collapse.set(toggle, panel, open);
         if (open && !state.loaded) load();
       });
       more.addEventListener("click", load);
@@ -1028,10 +1024,11 @@
         sub.appendChild(seeders);
       }
       var extra = L.searchMeta(hit, ctx.lang(), { noDuration: withThumb });
-      if (withThumb) {
-        var who = hit.suggested_metadata && (hit.suggested_metadata.channel || hit.suggested_metadata.author);
-        if (typeof who === "string" && who) extra = extra ? who + " \u00b7 " + extra : who;
-      }
+      /* The creator of a hit, when the source named one (a YouTube video's channel, #139): plain
+         text from the server, set with textContent like every other field. */
+      var who = hit.suggested_metadata
+        && (hit.suggested_metadata.channel || hit.suggested_metadata.author);
+      if (typeof who === "string" && who) extra = extra ? who + " \u00b7 " + extra : who;
       if (extra) sub.appendChild(el("p", "search-hit-meta", extra));
 
       /* Only a page address on the source's own, allowed hosts becomes a link. */
@@ -1099,13 +1096,13 @@
       resultNode.setAttribute("aria-live", "polite");
 
       function closeEditor() {
-        editor.hidden = true;
-        button.setAttribute("aria-expanded", "false");
+        Collapse.set(button, editor, false);
       }
 
       /* Is the editor open for this hit's own download (not for a numbered or prompted batch)? */
       function ownEditorOpen() {
-        return !editor.hidden && editor.getAttribute("data-mode") === "hit";
+        return button.getAttribute("aria-expanded") === "true"
+          && editor.getAttribute("data-mode") === "hit";
       }
 
       function openEditor(focusTarget) {
@@ -1306,12 +1303,11 @@
     /* Open or close one section (#130). Only the header stays; the hits, the message and the
        load buttons are hidden, and a selection in them is kept (it lives in `selected`, not in
        the rows). The header says how many of its hits are selected while it is closed. */
-    function setCollapsed(group, value) {
+    function setCollapsed(group, value, animate) {
       group.collapsed = value;
       var run = groupRuntime[group.name];
       if (!run) return;
-      run.body.hidden = value;
-      run.toggle.setAttribute("aria-expanded", value ? "false" : "true");
+      Collapse.set(run.toggle, run.body, !value, { animate: animate !== false });
       run.section.className = "search-group" + (value ? " collapsed" : "");
       showPicked(group);
     }
@@ -1330,12 +1326,15 @@
       var section = el("section", "search-group");
       section.id = "search-group-" + group.name;
       var head = el("div", "search-group-head");
+      head.id = "search-group-" + group.name + "-head";
       /* The name is the toggle (#130): a real button inside the heading, so a click on the name or on
-         the arrow opens and closes the section, and Enter / Space work as on any button. */
+         the arrow opens and closes the section, and Enter / Space work as on any button. It is
+         drawn as text, not as a button (#139). */
       var title = el("h2", "search-group-title");
-      var toggle = el("button", "ghost search-group-toggle");
+      var toggle = el("button", "search-group-toggle");
       toggle.type = "button";
       toggle.id = "search-group-" + group.name + "-toggle";
+      toggle.setAttribute("aria-expanded", "false");
       toggle.setAttribute("aria-controls", "search-group-" + group.name + "-body");
       var arrow = el("span", "search-options-arrow");
       arrow.setAttribute("aria-hidden", "true");
@@ -1396,7 +1395,7 @@
         foot: foot, toggle: toggle, body: body,
       };
       toggle.addEventListener("click", function () { setCollapsed(group, !group.collapsed); });
-      setCollapsed(group, group.collapsed);
+      setCollapsed(group, group.collapsed, false);
       labelGroupSelect(groupRuntime[group.name]);
       select.addEventListener("click", function () { selectGroup(group); });
       more.addEventListener("click", function () { loadMore(group); });
@@ -1613,7 +1612,7 @@
       Object.keys(bulkNumbers).forEach(function (key) {
         var runtime = hitRuntime[key];
         if (runtime) {
-          runtime.editor.hidden = true;
+          Collapse.set(null, runtime.editor, false, { animate: false });
           runtime.editor.textContent = "";
         }
       });
@@ -1652,7 +1651,7 @@
             }
             runtime.resultNode.textContent = "";
             runtime.resultNode.className = "result search-hit-result";
-            runtime.editor.hidden = true;
+            Collapse.set(runtime.checkbox, runtime.editor, false);
           },
           {
             values: valuesForHit(hit, bulkTarget),
@@ -1768,7 +1767,7 @@
             bulkNumbers[hitKey(found.hit)].season = values.season;
             bulkNumbers[hitKey(found.hit)].episode = values.episode;
           }
-          runtime.editor.hidden = true;
+          Collapse.set(runtime.checkbox, runtime.editor, false);
           runtime.resultNode.textContent = "";
           runtime.resultNode.className = "result search-hit-result";
           bulkPrompting = false;

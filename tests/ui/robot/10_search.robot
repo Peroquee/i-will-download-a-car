@@ -17,8 +17,14 @@ Open Search Page
 
 Open The Search Options
     ${state}=    Get Element Attribute    id:search-options-toggle    aria-expanded
-    IF    '${state}' != 'true'    Click Button    id:search-options-toggle
+    IF    '${state}' != 'true'
+        Scroll Element Into The Middle    id:search-options-toggle
+        Click Button    id:search-options-toggle
+    END
     Wait Until Element Is Visible    xpath=//div[@id='search-sources']//input[@type='checkbox']
+    # The panel opens with a short height/opacity animation (#139): interacting with a checkbox
+    # while it is still 0 px high makes a click land nowhere. Let it finish.
+    Sleep    0.3s
 
 Search For Bunny
     Input Text    id:search-query    bunny
@@ -150,6 +156,20 @@ The Search Shows Three Hits And Warns About The Failing Source
     ${images}=    Get Element Count    xpath=//*[@id='search-results']//img
     Should Be Equal As Integers    ${images}    0
 
+# #139: the hit count is not a row of its own: it sits on the Search button's line, left of it.
+The Hit Count Shares The Search Button's Line
+    [Tags]    c43
+    Search For Bunny
+    Element Should Contain    id:search-status    hits
+    ${status}=    Bounding Box    id:search-status
+    ${button}=    Bounding Box    id:search-submit
+    ${status_mid}=    Evaluate    ${status}[y] + ${status}[height] / 2
+    ${button_mid}=    Evaluate    ${button}[y] + ${button}[height] / 2
+    Should Be True    abs(${status_mid} - ${button_mid}) < 4
+    ...    msg=The hit count is not on the Search button's line: ${status} ${button}
+    Should Be True    ${status}[x] + ${status}[width] <= ${button}[x] + 1
+    ...    msg=The hit count does not sit left of Search: ${status} ${button}
+
 A Hit On A Disallowed Host Has No Link
     [Tags]    c43
     Search For Bunny
@@ -232,7 +252,9 @@ The UI Asks For Missing Details Per Hit
     Input Text    id:search-bulk-field-title    Shared Show
     Click Button    id:search-bulk-download
     Wait Until Element Is Visible    ${hostile}//div[contains(@class,'search-hit-editor')]
-    Element Should Contain    ${hostile}//button[contains(@class,'search-confirm')]    Apply
+    Sleep    0.3s
+    Wait Until Keyword Succeeds    2s    0.1s
+    ...    Element Should Contain    ${hostile}//button[contains(@class,'search-confirm')]    Apply
     Click Button    ${hostile}//button[contains(@class,'search-cancel')]
     Wait Until Keyword Succeeds    5s    0.5s    Element Should Be Enabled    id:search-bulk-download
     ${jobs}=    Get Element Count
@@ -250,29 +272,39 @@ Mediathek Episodes Without Numbers Are Numbered Before They Are Sent
     Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='slow']
     Press Key    id:search-query    \\13
     Wait Until Keyword Succeeds    20s    0.5s    Search Shows Three Mediathek Hits
+    Scroll Element Into The Middle    id:search-select-all
     Click Button    id:search-select-all
+    Scroll Element Into The Middle    id:search-bulk-target
     Select From List By Value    id:search-bulk-target    series
     Wait Until Element Is Visible    id:search-bulk-number
+    Scroll Element Into The Middle    id:search-bulk-download
     Click Button    id:search-bulk-download
     Wait Until Keyword Succeeds    5s    0.5s
     ...    Element Should Contain    id:search-bulk-result    Every Mediathek episode needs a number
     Element Should Contain    id:search-bulk-result    Der Anfang
+    Sleep    0.3s
+    Scroll Element Into The Middle    xpath=//button[contains(@class,'search-cancel')]
     Click Button    xpath=//button[contains(@class,'search-cancel')]
     Wait Until Keyword Succeeds    5s    0.5s    Element Should Be Enabled    id:search-bulk-download
     Element Should Be Enabled    id:search-bulk-number-apply
     # Start at 4 (not the default 1), so the typed start number is part of what this case proves.
+    Scroll Element Into The Middle    id:search-bulk-number-start
     Input Text    id:search-bulk-number-start    4
+    Scroll Element Into The Middle    id:search-bulk-number-apply
     Click Button    id:search-bulk-number-apply
     Wait Until Keyword Succeeds    5s    0.5s
     ...    Element Should Contain    id:search-bulk-result    Numbered 3 episodes (4 to 6)
     FOR    ${title}    IN    Der Anfang    Die Mitte    Das Finale
         ${row}=    The Row Of A Hit    ${title}
-        Element Should Be Visible    ${row}//div[contains(@class,'search-hit-editor')]
-        Element Text Should Be    ${row}//div[contains(@class,'search-hit-editor')]//label[3]    Episode (number)
+        Wait Until Keyword Succeeds    2s    0.1s
+        ...    Element Should Be Visible    ${row}//div[contains(@class,'search-hit-editor')]
+        Wait Until Keyword Succeeds    2s    0.1s
+        ...    Element Text Should Be    ${row}//div[contains(@class,'search-hit-editor')]//label[3]    Episode (number)
     END
     Episode Field Of A Hit Should Be    Der Anfang    4
     Episode Field Of A Hit Should Be    Die Mitte    5
     Episode Field Of A Hit Should Be    Das Finale    6
+    Scroll Element Into The Middle    id:search-bulk-download
     Click Button    id:search-bulk-download
     Wait Until Keyword Succeeds    20s    0.5s
     ...    Element Should Contain    id:search-bulk-result    3 queued
@@ -367,6 +399,7 @@ The Target List Appears Only After Download Is Clicked
     Element Attribute Value Should Be    ${row}//button[contains(@class,'search-download')]    aria-expanded    false
     Click Button    ${row}//button[contains(@class,'search-download')]
     Wait Until Element Is Visible    ${row}//select[contains(@class,'search-target')]
+    Sleep    0.3s
     Element Should Be Visible    ${row}//div[contains(@class,'search-hit-editor')]//input[@type='text'][1]
     Element Attribute Value Should Be    ${row}//button[contains(@class,'search-download')]    aria-expanded    true
     Click Button    ${row}//button[contains(@class,'search-cancel')]
@@ -398,6 +431,7 @@ A Torrent Hit Can Be Downloaded
     ${row}=    The Row Of A Hit    Big Buck Bunny
     Click Button    ${row}//button[contains(@class,'search-download')]
     Wait Until Element Is Visible    ${row}//div[contains(@class,'search-hit-editor')]
+    Sleep    0.3s
     Textfield Value Should Be    ${row}//input[@type='text'][1]    Big Buck Bunny
     Click Button    ${row}//button[contains(@class,'search-confirm')]
     Wait Until Keyword Succeeds    20s    0.5s
@@ -412,6 +446,7 @@ A YouTube Hit Can Be Downloaded
     ${row}=    The Row Of A Hit    Blender Open Movie
     Click Button    ${row}//button[contains(@class,'search-download')]
     Wait Until Element Is Visible    ${row}//div[contains(@class,'search-hit-editor')]
+    Sleep    0.3s
     Textfield Value Should Be    ${row}//input[@type='text'][1]    Blender
     Click Button    ${row}//button[contains(@class,'search-confirm')]
     Wait Until Keyword Succeeds    20s    0.5s
@@ -444,6 +479,7 @@ A User Without Admin Rights Can Search And Download
     ${row}=    The Row Of A Hit    Big Buck Bunny
     Click Button    ${row}//button[contains(@class,'search-download')]
     Wait Until Element Is Visible    ${row}//div[contains(@class,'search-hit-editor')]
+    Sleep    0.3s
     Click Button    ${row}//button[contains(@class,'search-confirm')]
     Wait Until Keyword Succeeds    20s    0.5s
     ...    Element Should Contain    ${row}//p[contains(@class,'search-hit-result')]    job #
@@ -471,6 +507,7 @@ A Hit Row Is One Line At Most As Tall As Its Download Button
     ${row}=    The Row Of A Hit    Big Buck Bunny
     Click Button    ${row}//button[contains(@class,'search-download')]
     Wait Until Element Is Visible    ${row}//select[contains(@class,'search-target')]
+    Sleep    0.3s
     Element Should Be Visible    ${row}//*[contains(@class,'search-hit-editor')]//input
     Element Attribute Value Should Be    ${row}//button[contains(@class,'search-download')]    aria-expanded    true
     Click Button    ${row}//button[contains(@class,'search-cancel')]
@@ -494,6 +531,11 @@ On A Phone A Hit Row Keeps 44px Targets And Does Not Scroll Sideways
     Open A Phone    390    844
     Open Search Page
     Search For Bunny
+    # #139: the hit count may wrap on a phone, but neither it nor Search runs past the screen.
+    ${status}=    Bounding Box    id:search-status
+    ${search}=    Bounding Box    id:search-submit
+    Should Be True    ${status}[x] + ${status}[width] <= 390    msg=The hit count runs past the screen: ${status}
+    Should Be True    ${search}[x] + ${search}[width] <= 390    msg=Search runs past the screen: ${search}
     FOR    ${index}    IN RANGE    1    4
         ${row}=    Set Variable    xpath=(//li[contains(@class,'search-hit')])[${index}]
         ${select}=    Bounding Box    ${row}//*[contains(@class,'search-hit-select')]
@@ -512,6 +554,7 @@ On A Phone A Hit Row Keeps 44px Targets And Does Not Scroll Sideways
     ${row}=    The Row Of A Hit    Big Buck Bunny
     Click Button    ${row}//button[contains(@class,'search-download')]
     Wait Until Element Is Visible    ${row}//select[contains(@class,'search-target')]
+    Sleep    0.3s
     ${target}=    Bounding Box    ${row}//select[contains(@class,'search-target')]
     Should Be True    ${target}[height] >= 44    msg=The target list is ${target}[height] px high.
     Page Should Not Scroll Sideways    The open row    390
@@ -639,6 +682,50 @@ On A Phone The Collapsed Header Is One Line Inside The Screen
     Page Should Not Scroll Sideways    The collapsed header    360    strict=${TRUE}
 
 
+# #139: a source's header sticks to the top edge while its section scrolls, on an opaque background; the
+# page reserves room for it so a focused row is not hidden under it.
+A Source Header Sticks To The Top While Its Section Scrolls
+    [Tags]    c43
+    Input Text    id:search-query    viele
+    Open The Search Options
+    Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='archive']
+    Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='slow']
+    Select Checkbox    xpath=//div[@id='search-sources']//input[@value='many']
+    Scroll Element Into The Middle    id:search-submit
+    Click Button    id:search-submit
+    Wait Until Keyword Succeeds    20s    0.5s    Group Should Hold Hits    many    50
+    Execute Javascript
+    ...    document.getElementById('search-group-many-hits').children[10].scrollIntoView({block: 'center'})
+    Sleep    0.3s
+    ${header}=    Bounding Box    id:search-group-many-head
+    Should Be True    abs(${header}[y]) <= 1    msg=The header is not stuck to the top: ${header}
+    ${background}=    Execute Javascript
+    ...    return getComputedStyle(document.getElementById('search-group-many-head')).backgroundColor;
+    Should Not Contain    ${background}    rgba    msg=The sticky header is not opaque: ${background}
+    ${padding}=    Execute Javascript    return getComputedStyle(document.documentElement).scrollPaddingTop;
+    Should Be Equal    ${padding}    64px    msg=No room for the sticky header when focusing a row.
+    Element Should Be Visible    id:search-group-many-count
+    Element Should Be Visible    id:search-group-many-select
+
+# #139: inside a source the hits are separated by spacing, not by a line. Only the source sections have
+# their line. The same holds for the episodes under a podcast show.
+There Are No Separator Lines Between Hits
+    [Tags]    c43
+    Search For Bunny
+    ${borders}=    Execute Javascript
+    ...    return Array.from(document.querySelectorAll('#search-results .search-hit')).map(function (hit) { return getComputedStyle(hit).borderTopWidth + '/' + getComputedStyle(hit).borderBottomWidth; });
+    ${any}=    Evaluate    any(border != '0px/0px' for border in $borders)
+    Should Not Be True    ${any}    msg=A hit still draws a separator: ${borders}
+    Search For Podcasts
+    ${show}=    The Show Row    The Fake Hour
+    Scroll Element Into The Middle    ${show}//button[contains(@class,'search-episodes-toggle')]
+    Click Button    ${show}//button[contains(@class,'search-episodes-toggle')]
+    Wait Until Keyword Succeeds    10s    0.5s    Element Count Should Be    ${show}//li[contains(@class,'search-episode')]    5
+    ${borders}=    Execute Javascript
+    ...    return Array.from(document.querySelectorAll('#search-results .search-episode')).map(function (episode) { return getComputedStyle(episode).borderTopWidth + '/' + getComputedStyle(episode).borderBottomWidth; });
+    ${any}=    Evaluate    any(border != '0px/0px' for border in $borders)
+    Should Not Be True    ${any}    msg=An episode still draws a separator: ${borders}
+
 # #135: a source with thumbnails (the fake "Pictures" answers the query "bilder"; the Archive answers it too, so the
 # results mix both). A hit with a picture is a taller row: the 16:9 picture on the left with the duration badge and the
 # download icon on it, the text on the right. Hits of a source without pictures stay as they are.
@@ -669,6 +756,15 @@ A Source With Thumbnails Shows Picture Rows Beside Their Text
     ${badge}=    Bounding Box    ${row}//span[contains(@class,'search-thumb-duration')]
     Should Be True    abs(${thumb}[x] + ${thumb}[width] - ${badge}[x] - ${badge}[width]) <= 1
     Should Be True    abs(${thumb}[y] + ${thumb}[height] - ${badge}[y] - ${badge}[height]) <= 1
+    # #139: the download icon is clearly bigger and sits in the middle of the picture.
+    ${icon}=    Bounding Box    ${row}//button[contains(@class,'search-thumb-download')]
+    Should Be True    46 <= ${icon}[width] <= 50    msg=The icon is ${icon}[width] px wide.
+    ${icon_mid_x}=    Evaluate    ${icon}[x] + ${icon}[width] / 2
+    ${thumb_mid_x}=    Evaluate    ${thumb}[x] + ${thumb}[width] / 2
+    ${icon_mid_y}=    Evaluate    ${icon}[y] + ${icon}[height] / 2
+    ${thumb_mid_y}=    Evaluate    ${thumb}[y] + ${thumb}[height] / 2
+    Should Be True    abs(${icon_mid_x} - ${thumb_mid_x}) <= 1    msg=The icon is not centred: ${icon} ${thumb}
+    Should Be True    abs(${icon_mid_y} - ${thumb_mid_y}) <= 1    msg=The icon is not centred: ${icon} ${thumb}
     # The text sits to the right of the picture: title, the small line, the description.
     ${title}=    Bounding Box    ${row}//*[contains(@class,'search-hit-title')]
     Should Be True    ${title}[x] >= ${thumb}[x] + ${thumb}[width]
@@ -714,6 +810,7 @@ The Download Icon Shows On Hover And Starts The Download
     ${icon}=    The Icon Of A Row    ${row}
     Click Button    ${icon}
     Wait Until Element Is Visible    ${row}//div[contains(@class,'search-hit-editor')]
+    Sleep    0.3s
     Element Attribute Value Should Be    ${icon}    aria-expanded    true
     Textfield Value Should Be    ${row}//div[contains(@class,'search-hit-editor')]//input[@type='text'][1]    Big Buck Bunny
     Click Button    ${row}//button[contains(@class,'search-confirm')]
@@ -735,6 +832,7 @@ The Download Icon Can Be Reached And Used With The Keyboard
     Should Not Be Equal    ${ring}    none|none    msg=The focused icon shows no focus ring.
     Press Keys    NONE    ENTER
     Wait Until Element Is Visible    ${first}//div[contains(@class,'search-hit-editor')]
+    Sleep    0.3s
     Element Attribute Value Should Be    ${first}//button[contains(@class,'search-thumb-download')]    aria-expanded    true
     # Every other row's icon is a real button in the tab order, with a name.
     ${names}=    Execute Javascript
@@ -761,6 +859,7 @@ A Picture That Does Not Load Leaves A Placeholder Of The Same Size With The Icon
     # The row still downloads.
     Click Button    ${bad}//button[contains(@class,'search-thumb-download')]
     Wait Until Element Is Visible    ${bad}//div[contains(@class,'search-hit-editor')]
+    Sleep    0.3s
 
 The Selected Pictures Are Downloaded Together
     [Tags]    c43
@@ -791,8 +890,15 @@ On A Phone The Picture Row Is Smaller And The Icon Is Always There
     Wait Until Keyword Succeeds    3s    0.2s    The Icon Is Shown    ${row}
     Element Should Be Visible    ${row}//button[contains(@class,'search-thumb-download')]
     ${icon}=    Bounding Box    ${row}//button[contains(@class,'search-thumb-download')]
-    Should Be True    ${icon}[width] >= 44 and ${icon}[height] >= 44    msg=The icon is ${icon}[width] x ${icon}[height] px.
+    Should Be True    52 <= ${icon}[width] <= 56    msg=The icon is ${icon}[width] px wide.
+    Should Be True    52 <= ${icon}[height] <= 56    msg=The icon is ${icon}[height] px high.
     Should Be True    ${icon}[x] >= ${thumb}[x] and ${icon}[x] + ${icon}[width] <= ${thumb}[x] + ${thumb}[width]
+    ${icon_mid_x}=    Evaluate    ${icon}[x] + ${icon}[width] / 2
+    ${thumb_mid_x}=    Evaluate    ${thumb}[x] + ${thumb}[width] / 2
+    ${icon_mid_y}=    Evaluate    ${icon}[y] + ${icon}[height] / 2
+    ${thumb_mid_y}=    Evaluate    ${thumb}[y] + ${thumb}[height] / 2
+    Should Be True    abs(${icon_mid_x} - ${thumb_mid_x}) <= 1    msg=The icon is not centred: ${icon} ${thumb}
+    Should Be True    abs(${icon_mid_y} - ${thumb_mid_y}) <= 1    msg=The icon is not centred: ${icon} ${thumb}
     FOR    ${long}    IN    A very long title    never arrives    No duration
         ${long_row}=    The Picture Row Of    ${long}
         ${box}=    Bounding Box    ${long_row}
@@ -804,6 +910,7 @@ On A Phone The Picture Row Is Smaller And The Icon Is Always There
     Page Should Not Scroll Sideways    The results with pictures    360    strict=${TRUE}
     Click Button    ${row}//button[contains(@class,'search-thumb-download')]
     Wait Until Element Is Visible    ${row}//select[contains(@class,'search-target')]
+    Sleep    0.3s
     Page Should Not Scroll Sideways    The open picture row    360
 
 
@@ -834,6 +941,8 @@ A Podcast Hit Is A Picture Row With Subscribe And Episodes And No Download
     # The Archive's rows are as before; its YouTube-like video also offers its channel.
     Element Should Be Visible    //*[@id='search-group-archive-hits']//button[contains(@class,'primary')]
     ${video}=    The Row Of A Hit    Blender Open Movie
+    # #139: the YouTube hit names its channel in the meta line.
+    Element Should Contain    ${video}//p[contains(@class,'search-hit-meta')]    Blender
     Element Should Be Visible    ${video}//button[contains(@class,'search-subscribe-button')]
     Element Text Should Be    ${video}//button[contains(@class,'search-subscribe-button')]    Subscribe to channel
     # The source without its API key is listed, greyed out, with the hint, and never asked.
@@ -850,6 +959,7 @@ A Podcast Can Be Subscribed From The Results And Shows Up On The Podcast Page
     ${row}=    The Show Row    The Fake Hour
     Click Button    ${row}//button[contains(@class,'search-subscribe-button')]
     Wait Until Element Is Visible    ${row}//div[contains(@class,'search-subscribe-editor')]
+    Sleep    0.3s
     Textfield Value Should Be    ${row}//div[contains(@class,'search-subscribe-editor')]//input[@type='text'][1]    The Fake Hour
     Input Text    ${row}//div[contains(@class,'search-subscribe-editor')]//input[@type='text'][1]    Search Podcast Folder
     Click Button    ${row}//div[contains(@class,'search-subscribe-editor')]//button[contains(@class,'search-confirm')]
@@ -877,6 +987,7 @@ A YouTube Hit Can Be Followed As A Channel
     ${video}=    The Row Of A Hit    Blender Open Movie
     Click Button    ${video}//button[contains(@class,'search-subscribe-button')]
     Wait Until Element Is Visible    ${video}//div[contains(@class,'search-subscribe-editor')]
+    Sleep    0.3s
     Element Should Be Visible    ${video}//select[contains(@id,'search-sub-type-')]
     Input Text    ${video}//div[contains(@class,'search-subscribe-editor')]//input[@type='text'][1]    Search Hit Channel
     Click Button    ${video}//div[contains(@class,'search-subscribe-editor')]//button[contains(@class,'search-confirm')]
@@ -893,6 +1004,7 @@ The Episodes Of A Podcast Open Five First Then Twenty More And One Downloads
     ${row}=    The Show Row    The Fake Hour
     ${toggle}=    Set Variable    ${row}//button[contains(@class,'search-episodes-toggle')]
     Element Attribute Value Should Be    ${toggle}    aria-expanded    false
+    Scroll Element Into The Middle    ${toggle}
     Click Button    ${toggle}
     Wait Until Element Is Visible    ${row}//li[contains(@class,'search-episode')]
     Element Attribute Value Should Be    ${toggle}    aria-expanded    true
@@ -930,8 +1042,10 @@ The Episodes Of A Podcast Open Five First Then Twenty More And One Downloads
     Wait Until Keyword Succeeds    10s    0.5s    Element Count Should Be    ${row}//li[contains(@class,'search-episode')]    30
     Wait Until Element Is Not Visible    ${row}//button[contains(@class,'search-episodes-more')]
     # Closing hides the list; opening it again does not ask the server again.
+    Scroll Element Into The Middle    ${toggle}
     Click Button    ${toggle}
     Wait Until Element Is Not Visible    ${row}//li[contains(@class,'search-episode')][1]
+    Scroll Element Into The Middle    ${toggle}
     Click Button    ${toggle}
     Wait Until Element Is Visible    ${row}//li[contains(@class,'search-episode')][1]
     Element Count Should Be    ${row}//li[contains(@class,'search-episode')]    30
@@ -945,6 +1059,7 @@ The Podcast Actions Work With The Keyboard
     Set Focus To Element    ${subscribe}
     Press Keys    NONE    ENTER
     Wait Until Element Is Visible    ${row}//div[contains(@class,'search-subscribe-editor')]
+    Sleep    0.3s
     Element Attribute Value Should Be    ${subscribe}    aria-expanded    true
     ${field}=    Execute Javascript    return document.activeElement.type + ':' + document.activeElement.value;
     Should Be Equal    ${field}    text:The Fake Hour
@@ -982,11 +1097,19 @@ On A Phone The Show Row Fits And The Podcast Actions Are Touch Targets
         Should Be True    ${box}[x] + ${box}[width] <= 360    msg=${class} runs past the screen: ${box}
     END
     Page Should Not Scroll Sideways    The podcast results    360    strict=${TRUE}
+    Scroll Element Into The Middle    ${row}//button[contains(@class,'search-subscribe-button')]
     Click Button    ${row}//button[contains(@class,'search-subscribe-button')]
     Wait Until Element Is Visible    ${row}//div[contains(@class,'search-subscribe-editor')]
+    Sleep    0.3s
     Page Should Not Scroll Sideways    The subscribe editor    360    strict=${TRUE}
+    Scroll Element Into The Middle    ${row}//button[contains(@class,'search-subscribe-button')]
     Click Button    ${row}//button[contains(@class,'search-subscribe-button')]
+    Wait Until Element Is Not Visible    ${row}//div[contains(@class,'search-subscribe-editor')]
+    Sleep    0.3s
+    Scroll Element Into The Middle    ${row}//button[contains(@class,'search-episodes-toggle')]
     Click Button    ${row}//button[contains(@class,'search-episodes-toggle')]
+    Wait Until Keyword Succeeds    5s    0.2s    Element Attribute Value Should Be
+    ...    ${row}//button[contains(@class,'search-episodes-toggle')]    aria-expanded    true
     Wait Until Keyword Succeeds    10s    0.5s    Element Count Should Be    ${row}//li[contains(@class,'search-episode')]    5
     Wait Until Keyword Succeeds    10s    0.5s    The Pictures Of The Results Have Arrived
     ${icon}=    Set Variable    ${row}//li[contains(@class,'search-episode')][1]//button[contains(@class,'search-thumb-download')]

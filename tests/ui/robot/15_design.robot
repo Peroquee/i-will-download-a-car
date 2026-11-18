@@ -170,6 +170,7 @@ Open Every Question And Window
     Wait Until Element Is Visible    id:search-options-toggle    timeout=15s
     Click Button    id:search-options-toggle
     Wait Until Element Is Visible    id:search-options-panel
+    Settle The Page
     Audit The Screen    ${kind}    search-options-open
     # The results, and a hit's editor with its target list (the type of the download).
     Input Text    id:search-query    bunny
@@ -188,6 +189,7 @@ Open Every Question And Window
     ${hit}=    Set Variable    xpath=(//li[contains(@class,'search-hit')])[1]
     Click Button    ${hit}//button[contains(@class,'search-download')]
     Wait Until Element Is Visible    ${hit}//select[contains(@class,'search-target')]
+    Settle The Page
     Audit The Screen    ${kind}    search-hit-editor
     # Results with pictures next to a source without (#135): the thumbnail row, the duration badge and the
     # download icon on the picture. On a computer the icon is there on hover and on focus, so the pointer
@@ -201,6 +203,12 @@ Open Every Question And Window
     Execute Javascript    document.getElementById('search-group-pics').scrollIntoView({block: 'start'})
     Settle The Page
     Audit The Screen    ${kind}    search-results-pictures
+    # #139: scrolled inside a source, its header stays at the top edge (the picture shows it).
+    Execute Javascript    window.scrollBy(0, 220)
+    Settle The Page
+    Audit The Screen    ${kind}    search-results-sticky
+    Execute Javascript    document.getElementById('search-group-pics').scrollIntoView({block: 'start'})
+    Settle The Page
     IF    '${kind}' == 'desktop'
         Mouse Over    css:#search-group-pics-hits li.search-hit .search-thumb
         Sleep    0.4s
@@ -218,8 +226,13 @@ Open Every Question And Window
     ${show}=    Set Variable    xpath=//*[@id='search-group-podcastindex-hits']/li[1]
     Click Button    ${show}//button[contains(@class,'search-subscribe-button')]
     Wait Until Element Is Visible    ${show}//div[contains(@class,'search-subscribe-editor')]
+    Settle The Page
     Audit The Screen    ${kind}    search-podcast-subscribe-editor
+    Scroll Element Into The Middle    ${show}//button[contains(@class,'search-subscribe-button')]
     Click Button    ${show}//button[contains(@class,'search-subscribe-button')]
+    Wait Until Element Is Not Visible    ${show}//div[contains(@class,'search-subscribe-editor')]
+    Sleep    0.3s
+    Scroll Element Into The Middle    ${show}//button[contains(@class,'search-episodes-toggle')]
     Click Button    ${show}//button[contains(@class,'search-episodes-toggle')]
     Wait Until Keyword Succeeds    10s    0.5s    Element Count Should Be    ${show}//li[contains(@class,'search-episode')]    5
     Wait Until Keyword Succeeds    10s    0.5s    The Pictures Of The Results Have Arrived
@@ -234,6 +247,7 @@ Open Every Question And Window
     ${video}=    Set Variable    xpath=//*[@id='search-group-archive-hits']/li[contains(.,'Blender Open Movie')]
     Click Button    ${video}//button[contains(@class,'search-subscribe-button')]
     Wait Until Element Is Visible    ${video}//div[contains(@class,'search-subscribe-editor')]
+    Settle The Page
     Audit The Screen    ${kind}    search-channel-subscribe-editor
     # The how-to guide.
     Go To    ${BASE_URL}/

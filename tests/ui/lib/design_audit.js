@@ -12,6 +12,9 @@
  *            shows an outline or a shadow ring;
  *   surface  a visible navigation surface (`allowed.surfaces`) is not lighter than the page, or
  *            has no background of its own;
+ *   sticky   a source header (`allowed.stickyHeaders`) is not sticky at the top edge or has no
+ *            opaque background of its own (#139);
+ *   separator a hit (`allowed.noSeparators`) still draws a separator line of its own (#139);
  *   wrap     the buttons of a `.row-actions` line are not in one line.
  *
  * Nothing here is app specific except the selectors in `allowed`: the list lives in
@@ -190,6 +193,39 @@
       }
     });
   }
+
+  /* A source header sticks to the top while its section scrolls (#139), and it is opaque so the
+     hits do not show through it. */
+  (allowed.stickyHeaders || []).forEach(function (selector) {
+    Array.prototype.forEach.call(document.querySelectorAll(selector), function (header) {
+      if (!visible(header)) return;
+      var style = getComputedStyle(header);
+      if (style.position !== "sticky") {
+        found.push("sticky: " + describe(header) + " is " + style.position + ", not sticky");
+      }
+      if (px(style.top) !== 0) {
+        found.push("sticky: " + describe(header) + " has top " + style.top + ", not 0");
+      }
+      var colour = channels(style.backgroundColor);
+      if (!colour || colour.a < 1) {
+        found.push("sticky: " + describe(header) + " has no opaque background (" + style.backgroundColor + ")");
+      }
+    });
+  });
+
+  /* Inside a source the hits are separated by spacing, not by a line (#139). */
+  (allowed.noSeparators || []).forEach(function (selector) {
+    Array.prototype.forEach.call(document.querySelectorAll(selector), function (hit) {
+      if (!visible(hit)) return;
+      var style = getComputedStyle(hit);
+      var sides = ["Top", "Right", "Bottom", "Left"].filter(function (side) {
+        return px(style["border" + side + "Width"]) > 0 && style["border" + side + "Style"] !== "none";
+      });
+      if (sides.length) {
+        found.push("separator: " + describe(hit) + " draws a border on " + sides.join("/"));
+      }
+    });
+  });
 
   /* The focus the script moved to a text (a status line) shows no ring: only real controls do. */
   var focused = document.activeElement;

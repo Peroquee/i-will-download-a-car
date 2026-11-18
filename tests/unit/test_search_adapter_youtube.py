@@ -159,6 +159,14 @@ def test_search_keeps_only_valid_video_ids_and_builds_the_hit():
     assert extract.calls[0][2] == 25
 
 
+def test_the_uploader_is_the_channel_when_the_flat_entry_has_no_channel():
+    """#139: YouTube's flat entry names the channel as `channel` or, when that is missing,
+    `uploader`; the hit carries it as plain text for the meta line."""
+    found, _ = adapter([{"id": "aqz-KE-bpKQ", "title": "A video", "uploader": "Uploader & Co"}])
+    (hit,) = found.search("anything", 25, deadline())
+    assert hit.suggested_metadata["channel"] == "Uploader & Co"
+
+
 def test_the_options_are_the_channel_lister_ones_plus_the_search_extractor():
     found, extract = adapter(load("search_flat.json"), proxy="http://gluetun:8888")
     found.search("bunny", 25, deadline(60.0))  # long enough that the socket timeout is the cap
