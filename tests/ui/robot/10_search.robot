@@ -19,6 +19,9 @@ Open The Search Options
     ${state}=    Get Element Attribute    id:search-options-toggle    aria-expanded
     IF    '${state}' != 'true'    Click Button    id:search-options-toggle
     Wait Until Element Is Visible    xpath=//div[@id='search-sources']//input[@type='checkbox']
+    # The panel opens with a short height/opacity animation (#139): interacting with a checkbox
+    # while it is still 0 px high makes a click land nowhere. Let it finish.
+    Sleep    0.3s
 
 Search For Bunny
     Input Text    id:search-query    bunny
@@ -264,18 +267,24 @@ Mediathek Episodes Without Numbers Are Numbered Before They Are Sent
     Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='slow']
     Press Key    id:search-query    \\13
     Wait Until Keyword Succeeds    20s    0.5s    Search Shows Three Mediathek Hits
+    Scroll Element Into The Middle    id:search-select-all
     Click Button    id:search-select-all
+    Scroll Element Into The Middle    id:search-bulk-target
     Select From List By Value    id:search-bulk-target    series
     Wait Until Element Is Visible    id:search-bulk-number
+    Scroll Element Into The Middle    id:search-bulk-download
     Click Button    id:search-bulk-download
     Wait Until Keyword Succeeds    5s    0.5s
     ...    Element Should Contain    id:search-bulk-result    Every Mediathek episode needs a number
     Element Should Contain    id:search-bulk-result    Der Anfang
+    Scroll Element Into The Middle    xpath=//button[contains(@class,'search-cancel')]
     Click Button    xpath=//button[contains(@class,'search-cancel')]
     Wait Until Keyword Succeeds    5s    0.5s    Element Should Be Enabled    id:search-bulk-download
     Element Should Be Enabled    id:search-bulk-number-apply
     # Start at 4 (not the default 1), so the typed start number is part of what this case proves.
+    Scroll Element Into The Middle    id:search-bulk-number-start
     Input Text    id:search-bulk-number-start    4
+    Scroll Element Into The Middle    id:search-bulk-number-apply
     Click Button    id:search-bulk-number-apply
     Wait Until Keyword Succeeds    5s    0.5s
     ...    Element Should Contain    id:search-bulk-result    Numbered 3 episodes (4 to 6)
@@ -287,6 +296,7 @@ Mediathek Episodes Without Numbers Are Numbered Before They Are Sent
     Episode Field Of A Hit Should Be    Der Anfang    4
     Episode Field Of A Hit Should Be    Die Mitte    5
     Episode Field Of A Hit Should Be    Das Finale    6
+    Scroll Element Into The Middle    id:search-bulk-download
     Click Button    id:search-bulk-download
     Wait Until Keyword Succeeds    20s    0.5s
     ...    Element Should Contain    id:search-bulk-result    3 queued
@@ -971,6 +981,7 @@ The Episodes Of A Podcast Open Five First Then Twenty More And One Downloads
     ${row}=    The Show Row    The Fake Hour
     ${toggle}=    Set Variable    ${row}//button[contains(@class,'search-episodes-toggle')]
     Element Attribute Value Should Be    ${toggle}    aria-expanded    false
+    Scroll Element Into The Middle    ${toggle}
     Click Button    ${toggle}
     Wait Until Element Is Visible    ${row}//li[contains(@class,'search-episode')]
     Element Attribute Value Should Be    ${toggle}    aria-expanded    true
@@ -1008,8 +1019,10 @@ The Episodes Of A Podcast Open Five First Then Twenty More And One Downloads
     Wait Until Keyword Succeeds    10s    0.5s    Element Count Should Be    ${row}//li[contains(@class,'search-episode')]    30
     Wait Until Element Is Not Visible    ${row}//button[contains(@class,'search-episodes-more')]
     # Closing hides the list; opening it again does not ask the server again.
+    Scroll Element Into The Middle    ${toggle}
     Click Button    ${toggle}
     Wait Until Element Is Not Visible    ${row}//li[contains(@class,'search-episode')][1]
+    Scroll Element Into The Middle    ${toggle}
     Click Button    ${toggle}
     Wait Until Element Is Visible    ${row}//li[contains(@class,'search-episode')][1]
     Element Count Should Be    ${row}//li[contains(@class,'search-episode')]    30
@@ -1060,10 +1073,13 @@ On A Phone The Show Row Fits And The Podcast Actions Are Touch Targets
         Should Be True    ${box}[x] + ${box}[width] <= 360    msg=${class} runs past the screen: ${box}
     END
     Page Should Not Scroll Sideways    The podcast results    360    strict=${TRUE}
+    Scroll Element Into The Middle    ${row}//button[contains(@class,'search-subscribe-button')]
     Click Button    ${row}//button[contains(@class,'search-subscribe-button')]
     Wait Until Element Is Visible    ${row}//div[contains(@class,'search-subscribe-editor')]
     Page Should Not Scroll Sideways    The subscribe editor    360    strict=${TRUE}
+    Scroll Element Into The Middle    ${row}//button[contains(@class,'search-subscribe-button')]
     Click Button    ${row}//button[contains(@class,'search-subscribe-button')]
+    Scroll Element Into The Middle    ${row}//button[contains(@class,'search-episodes-toggle')]
     Click Button    ${row}//button[contains(@class,'search-episodes-toggle')]
     Wait Until Keyword Succeeds    10s    0.5s    Element Count Should Be    ${row}//li[contains(@class,'search-episode')]    5
     Wait Until Keyword Succeeds    10s    0.5s    The Pictures Of The Results Have Arrived

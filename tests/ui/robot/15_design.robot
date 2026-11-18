@@ -202,7 +202,9 @@ Open Every Question And Window
     Wait Until Element Is Visible    ${show}//div[contains(@class,'search-subscribe-editor')]
     Settle The Page
     Audit The Screen    ${kind}    search-podcast-subscribe-editor
+    Scroll Element Into The Middle    ${show}//button[contains(@class,'search-subscribe-button')]
     Click Button    ${show}//button[contains(@class,'search-subscribe-button')]
+    Scroll Element Into The Middle    ${show}//button[contains(@class,'search-episodes-toggle')]
     Click Button    ${show}//button[contains(@class,'search-episodes-toggle')]
     Wait Until Keyword Succeeds    10s    0.5s    Element Count Should Be    ${show}//li[contains(@class,'search-episode')]    5
     Wait Until Keyword Succeeds    10s    0.5s    The Pictures Of The Results Have Arrived

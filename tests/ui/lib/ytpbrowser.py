@@ -310,6 +310,18 @@ class YtpBrowser:
             lines.append(message)
         return lines
 
+    @keyword("Scroll Element Into The Middle")
+    def scroll_element_into_the_middle(self, locator: str) -> None:
+        """Bring an element to the middle of the screen before a click.
+
+        A sticky source header covers whatever scrolls under it (#139). Selenium's ordinary click
+        does not scroll an element that is already "visible" but partly under that header, so a
+        click there lands on the header. The middle of the screen is always clear of it."""
+        element = self.sl.find_element(locator)
+        self.sl.driver.execute_script(
+            "arguments[0].scrollIntoView({block: 'center'});", element
+        )
+
     @keyword("Bounding Box")
     def bounding_box(self, locator: str) -> dict[str, float]:
         """The element's box in the viewport (x, y, width, height), like getBoundingClientRect()."""
