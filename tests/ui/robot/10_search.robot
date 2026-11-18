@@ -589,9 +589,10 @@ A Source Section Collapses To Its Header And Opens Again
     Search For Bunny
     Element Attribute Value Should Be    id:search-group-archive-toggle    aria-expanded    true
     Element Attribute Value Should Be    id:search-group-slow-toggle    aria-expanded    true
-    # The new stream has delivered every source (including the slow one) when it is done.
+    # The new stream has delivered every source when it is done; the slow section is open
+    # (its warning is checked before the new search, where the section was collapsed).
     Wait For The Search To Finish
-    Element Should Be Visible    id:search-group-slow-warning
+    Element Should Be Visible    id:search-group-slow-body
     Click Button    id:search-group-archive-toggle
     Element Attribute Value Should Be    id:search-group-archive-toggle    aria-expanded    false
     Wait Until Element Is Not Visible    id:search-group-archive-hits
