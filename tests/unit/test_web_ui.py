@@ -434,7 +434,7 @@ def test_the_fields_per_type_are_exactly_the_servers_fields():
     }
     for media_type, model in models.items():
         block = re.search(
-            rf'<div class="type-fields" data-type="{media_type}"[^>]*>(.*?)\n        </div>\n(?=\n|        <div class="type-fields"|      </section>)',
+            rf'<div class="type-fields" data-type="{media_type}"[^>]*>(.*?)\n\s*</div>\n(?=\n|\s*<div class="type-fields"|\s*</section>)',
             HTML,
             re.S,
         )
@@ -1124,7 +1124,10 @@ def test_the_guide_is_a_dialog_with_a_close_button_and_a_visible_opener():
     nav = re.search(r'<nav id="topnav".*?</nav>', HTML, re.S)
     assert nav
     assert 'id="howto-open"' in nav.group(0), "the guide is an item of the main navigation"
-    assert "showModal" in APP_JS, "the native dialog gives Esc and a focus trap"
+    modal = (STATIC_DIR / "modal.js").read_text(encoding="utf-8")
+    assert "showModal" in modal, "the native dialog gives Esc and a focus trap"
+    assert "Modal.open" in APP_JS, "the guide goes through the one helper"
+    assert "Modal.close" in APP_JS
 
 
 def test_every_illustration_has_a_text_alternative_in_both_languages():
@@ -1505,7 +1508,9 @@ def test_what_the_page_sends_for_music_is_accepted_by_the_server(client):
 
 def test_subscribing_from_the_form_offers_the_older_videos_too():
     row = re.search(
-        r'<div id="yt-subscribe-row" data-dlg="subscribe">(.*?)\n        </div>', HTML, re.S
+        r'<div id="yt-subscribe-row" data-dlg="subscribe">(.*?)\n\s*</div>\n\s*</section>',
+        HTML,
+        re.S,
     )
     assert row
     assert 'id="yt-backfill-row" class="row sub-option" data-dlg="backfill"' in row.group(1)

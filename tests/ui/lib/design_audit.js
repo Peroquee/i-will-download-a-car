@@ -15,7 +15,10 @@
  *   sticky   a source header (`allowed.stickyHeaders`) is not sticky at the top edge or has no
  *            opaque background of its own (#139);
  *   separator a hit (`allowed.noSeparators`) still draws a separator line of its own (#139);
- *   wrap     the buttons of a `.row-actions` line are not in one line.
+ *   wrap     the buttons of a `.row-actions` line are not in one line;
+ *   dialog   an open dialog (`allowed.dialogs`) is not centred, not 10 vh from the top, not rounded,
+ *            has no close button in its header, a footer whose buttons are not on the right, or
+ *            sits on the bottom edge (#140).
  *
  * Nothing here is app specific except the selectors in `allowed`: the list lives in
  * tests/ui/lib/design_rules.json and is the machine-readable twin of docs/design.md.
@@ -250,5 +253,57 @@
       }
     });
   });
+  /* dialog (#140): every open dialog has the one look of docs/design.md "The dialog": centred, 10 vh
+     from the top, rounded, a close button in its header, a footer with the buttons on the right, a
+     body that scrolls by itself, and never a sheet on the bottom edge (not even on a phone). */
+  var rules = allowed.dialogs;
+  if (rules) {
+    Array.prototype.forEach.call(document.querySelectorAll(rules.selector), function (dialog) {
+      if (!visible(dialog)) return;
+      var rect = dialog.getBoundingClientRect();
+      var vw = document.documentElement.clientWidth;
+      var vh = window.innerHeight;
+      var name = describe(dialog);
+      var phone = vw < rules.phoneBelow;
+      if (Math.abs(rect.left - (vw - rect.right)) > rules.centreTolerance) {
+        found.push("dialog: " + name + " is not centred (" + Math.round(rect.left) + " px left, " + Math.round(vw - rect.right) + " px right)");
+      }
+      var top = rect.top / vh * 100;
+      if (Math.abs(top - rules.topVh) > rules.topTolerance) {
+        found.push("dialog: " + name + " starts " + top.toFixed(1) + " vh from the top, not " + rules.topVh + " vh");
+      }
+      var radius = parseFloat(getComputedStyle(dialog).borderTopLeftRadius) || 0;
+      if (radius < rules.radius[0] || radius > rules.radius[1]) {
+        found.push("dialog: " + name + " has a corner radius of " + radius + " px, not " + rules.radius.join("-"));
+      }
+      if (phone) {
+        if (Math.abs(rect.left - rules.phoneMargin) > 2) {
+          found.push("dialog: " + name + " has a side margin of " + Math.round(rect.left) + " px on a phone, not " + rules.phoneMargin);
+        }
+      } else if (rect.width < rules.width[0] || rect.width > rules.width[1]) {
+        found.push("dialog: " + name + " is " + Math.round(rect.width) + " px wide, not " + rules.width.join("-"));
+      }
+      if (rect.bottom > vh - rules.bottomGap) {
+        found.push("dialog: " + name + " reaches the bottom edge of the screen (a sheet is not allowed)");
+      }
+      var close = dialog.querySelector(".modal-head button.modal-close");
+      if (!close || !visible(close) || !(close.getAttribute("aria-label") || "").trim()) {
+        found.push("dialog: " + name + " has no visible close button with a name in its header");
+      }
+      var body = dialog.querySelector(".modal-body");
+      if (!body || ["auto", "scroll"].indexOf(getComputedStyle(body).overflowY) < 0) {
+        found.push("dialog: " + name + " has no body that scrolls by itself");
+      }
+      var foot = dialog.querySelector(".modal-foot");
+      if (foot) {
+        var buttons = Array.prototype.filter.call(foot.querySelectorAll("button"), visible);
+        var footRight = foot.getBoundingClientRect().right;
+        var last = buttons.length ? buttons[buttons.length - 1].getBoundingClientRect().right : 0;
+        if (!buttons.length || footRight - last > rules.footPadding) {
+          found.push("dialog: the buttons of " + name + " are not on the right of its footer");
+        }
+      }
+    });
+  }
   return { found: found, seen: seen };
 })

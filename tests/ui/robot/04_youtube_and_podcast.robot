@@ -130,7 +130,9 @@ The Dialog Keeps The Page Behind From Scrolling And Starts At Its First Field
     ${active}=    Execute Javascript    return document.activeElement.id;
     Should Be Equal    ${active}    yt-target
 
-On A Phone The Dialog Is A Bottom Sheet With Touch Targets And No Sideways Scroll
+On A Phone The Dialog Is A Centred Card With Touch Targets And No Sideways Scroll
+    [Documentation]    #140: no bottom sheet any more. The dialog is centred, 16 px from each side and 10 vh from the
+    ...    top, like on a computer; its buttons are touch targets and nothing scrolls sideways.
     [Setup]    Open A Phone    360    740
     [Teardown]    Close The Phone
     Open The Dialog    ${VIDEO}    video
@@ -141,12 +143,15 @@ On A Phone The Dialog Is A Bottom Sheet With Touch Targets And No Sideways Scrol
     ...    const rect = document.getElementById('download-dialog').getBoundingClientRect();
     ...    const submit = document.getElementById('dl-submit').getBoundingClientRect();
     ...    const cancel = document.getElementById('dl-cancel').getBoundingClientRect();
-    ...    return { left: rect.left, right: rect.right, bottom: rect.bottom, width: window.innerWidth, height: window.innerHeight,
-    ...             submit: submit.height, cancel: cancel.height, sideways: document.documentElement.scrollWidth > window.innerWidth,
+    ...    const close = document.getElementById('dl-close').getBoundingClientRect();
+    ...    return { left: rect.left, right: window.innerWidth - rect.right, top: rect.top / window.innerHeight * 100,
+    ...             bottom: window.innerHeight - rect.bottom, submit: submit.height, cancel: cancel.height, close: close.height,
+    ...             sideways: document.documentElement.scrollWidth > window.innerWidth,
     ...             dialogSideways: document.getElementById('download-dialog').scrollWidth > document.getElementById('download-dialog').clientWidth };
-    Should Be True    ${look}[left] <= 1 and ${look}[right] >= ${look}[width] - 1    msg=The sheet is not as wide as the phone.
-    Should Be True    ${look}[bottom] >= ${look}[height] - 1    msg=The sheet does not sit on the bottom edge.
-    Should Be True    ${look}[submit] >= 43.5 and ${look}[cancel] >= 43.5    msg=A button of the dialog is smaller than a touch target.
+    Should Be True    abs(${look}[left] - 16) <= 1.5 and abs(${look}[right] - 16) <= 1.5    msg=The card is not 16 px from each side.
+    Should Be True    abs(${look}[top] - 10) <= 2    msg=The card does not start 10 vh from the top.
+    Should Be True    ${look}[bottom] >= 8    msg=The card sits on the bottom edge (a sheet).
+    Should Be True    ${look}[submit] >= 43.5 and ${look}[cancel] >= 43.5 and ${look}[close] >= 43.5    msg=A button of the dialog is smaller than a touch target.
     Should Not Be True    ${look}[sideways]
     Should Not Be True    ${look}[dialogSideways]
     Close The Dialog

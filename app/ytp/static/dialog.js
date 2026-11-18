@@ -8,6 +8,8 @@
 (function (root) {
   "use strict";
 
+  var Modal = root.Modal;
+
   function create(options) {
     var $ = options.$;
     var dialog = $("download-dialog");
@@ -36,18 +38,13 @@
       if (isOpen()) return;
       opener = from || null;
       document.body.classList.add("modal-open");
-      if (typeof dialog.showModal === "function") dialog.showModal();   // Esc closes it, focus stays inside
-      else dialog.setAttribute("open", "");
+      Modal.open(dialog);   // Esc closes it, focus stays inside
       focusFirst();
     }
 
     function close() {
-      if (typeof dialog.close === "function") {
-        if (dialog.open) dialog.close();   // its "close" event finishes the job (afterClose)
-      } else {
-        dialog.removeAttribute("open");
-        afterClose();
-      }
+      Modal.close(dialog);   // its "close" event finishes the job (afterClose)
+      if (typeof dialog.close !== "function") afterClose();
     }
 
     function afterClose() {
@@ -62,7 +59,10 @@
     dialog.addEventListener("close", function () {
       if (document.body.classList.contains("modal-open")) afterClose();
     });
-    $("dl-cancel").addEventListener("click", function () { if (handlers.cancel) handlers.cancel(); else close(); });
+    Modal.attach(dialog);
+    function cancel() { if (handlers.cancel) handlers.cancel(); else close(); }
+    $("dl-cancel").addEventListener("click", cancel);
+    $("dl-close").addEventListener("click", cancel);
     form.addEventListener("submit", function (event) {
       event.preventDefault();
       if (handlers.submit) handlers.submit();

@@ -43,7 +43,7 @@ A button gets exactly one of these class sets. The guard computes the look of ev
 | `primary` in a search row | "Download" of a hit | exactly `primary`: 32 / 44 px. No own size. |
 | `ghost small` | **every action inside a row or a list**: Cancel, Yes, No, Dismiss, Try again, Check now, Settings, Stop, Mark as read | outlined, 12 px, **32 px high with a mouse, 44 px on a touch screen**, on every page |
 | `ghost small danger` | the destructive action in a row (Remove, Delete, "Yes, cancel") | crimson fill, same size as `ghost small` |
-| `ghost small queue-handle`, `ghost small priority-toggle`, `ghost small alert-dismiss` | the drag handle and the Prio switch of a waiting download, the "x" on an alert chip | exactly `ghost small`; on a touch screen they are also 44 px wide (they are dragged and tapped, #85). With a mouse they are as high as every other small button. |
+| `ghost small queue-handle`, `ghost small priority-toggle`, `ghost small alert-dismiss`, `ghost small modal-close` | the drag handle and the Prio switch of a waiting download, the "x" on an alert chip, the close button of a dialog | exactly `ghost small`; on a touch screen they are also 44 px wide (they are dragged and tapped, #85). With a mouse they are as high as every other small button. |
 | `search-thumb-download` | the download icon in the middle of the picture of a search result with a thumbnail (#135, #139) | a round icon on `--scrim`, 48 px on a computer, 54 px on a phone and on touch; only that button |
 | `search-group-toggle` | the name of a source in its sticky search header (#139) | plain clickable text with a chevron: no frame, no fill, ink; 32 px high on a computer, 44 px on a phone; only that button |
 | `nav-toggle`, `nav-howto`, `nav-menu` | the navigation's own buttons (sub-menu toggle, how-to entry, the phone's menu button) | as in `app.css`; only the navigation uses them |
@@ -127,44 +127,65 @@ and the helper's timer); the panel then opens and closes at once. After closing 
 the toggle. The reason for the short animation is orientation: the eye keeps the panel it just
 opened, without the app feeling slow.
 
-## The download dialog (#140)
+## The dialog (#140)
 
-Everything that is added to the app goes through **one window**. The input page is only the link
-field and a **Continue** button; Continue (or Enter) works out what was pasted (magnet, YouTube
-video, YouTube channel, podcast feed; anything else is a message under the field, never an empty
-window) and opens the dialog with **only the parts that kind needs**: a magnet first only the media
-type and then that type's fields; a video its target, resolution, channel and title (filled in by the
-server's lookup, editable) and the optional subscription; a channel the subscribe options and, only
-there, "Load whole channel" (#137); a feed its folder, episode, subscription and all-episodes
-choice. What shows is one table, `Logic.dialogFields`, applied to the `data-dlg` blocks; what is sent
-is `Logic.dialogRequests`, built by the helpers the form always used (no server change). Step B
-brings the search's single and bulk downloads into the same window.
+The app has **one dialog style**, used by the download dialog, the subscription Settings window and
+the How-to guide (all `dialog.modal`). It is the look of a GitLab modal: a card in the upper middle
+of the screen, not a sheet.
 
-Why a dialog and not a bigger form: the form had grown to three panels and a mode switch that the
-page switched by itself anyway; the owner wanted one field and then only what the item needs, and the
-search needs the same window. The modal is not a new surface: it is the `dialog` the How-to guide
-and the subscription Settings window already are (`dialog.howto`, on the framed list), with a
-form in it. Rules:
+```
+            (the page behind, dimmed)
+        +--------------------------------------+   10 vh from the top, centred, on every screen
+        | Download a video                  x  |   header: the title, the close button
+        +--------------------------------------+   a thin line
+        |  the body scrolls by itself          |   at most 80 vh high in all
+        |  ...                                 |
+        +--------------------------------------+   a thin line
+        |                   [Cancel]  [  Add ] |   footer: the buttons on the right
+        +--------------------------------------+
+```
 
-- **Buttons:** `primary` (Add / Subscribe / Start) and `ghost` (Cancel / Not now / Close) in one
-  `.actions` line at the bottom, which stays visible while the fields scroll; nothing else is a
-  button. Fields are the existing `label.field`, inputs, selects and checkboxes; notes `.note`,
-  errors `.error`, a question or a count `.job-note`. No frame inside the dialog.
-- **Errors stay inside:** next to the field (`aria-invalid`, the first one has the focus) or, when
-  the server names no field (the link itself), in the line at the top; the dialog stays open and
-  the buttons work again. Success closes it and the page's result line says what happened.
-- **Keyboard and focus:** a native `<dialog>` opened with `showModal()`: Esc closes it, focus stays
-  inside, starts at the first field and returns to the Continue button; the page behind does not
-  scroll (`body.modal-open`). The title is `aria-labelledby`, every field has a label.
-- **The notice line** under the title is reserved for questions about the download itself (#138's
-  "Already downloaded. Download again?" lands there).
-- **Phone** (narrow or touch): a **bottom sheet**: full width, on the bottom edge, at most 92 % of the
-  height, rounded top corners (still only the dialog surface), buttons 44 px, nothing scrolls sideways.
-- **Motion:** a 120 ms fade and rise when it opens; none under `prefers-reduced-motion`.
+- **Position and size:** horizontally centred, 10 vh from the top (a phone too); **no bottom sheet**.
+  A computer: 600 px wide (How-to 720, Settings 560). A phone: the screen minus 16 px on each side.
+  Corner radius 10 px (the buttons' rounding), a 1 px `--line` border and a quiet shadow, `--panel`
+  background; the page behind is dimmed and does not scroll (`body.modal-open`).
+- **Header:** the title (`.modal-title`, 17 px) and the **close button** at the right: a real button
+  (`ghost small modal-close`, the multiplication sign, `aria-label` "Close"), which does what Esc does.
+  On a touch screen it is 44 px wide like the other small icon buttons (the one touch variant of
+  `queue-handle`, `priority-toggle` and `alert-dismiss` has one more member).
+- **Body:** `.modal-body` scrolls on its own; header and footer stay. Notes `.note`, errors `.error`,
+  fields the existing `label.field`, inputs, selects and checkboxes; a question or a count `.job-note`.
+  No frame inside the dialog.
+- **Footer:** `.modal-foot`, the buttons on the right: `ghost` Cancel (or Close / Not now), then the
+  `primary` action (Add / Subscribe / Save / Start). The How-to guide has no footer (nothing to confirm;
+  its close button is in the header).
+- **Motion:** the dialog rises 8 px and fades in for 120 ms and out the same way (`Modal.close` plays
+  the reverse before it really closes); under `prefers-reduced-motion` nothing moves and it opens and
+  closes at once. Esc takes the same way out as the buttons (`Modal.attach`).
+- **Keyboard and focus:** a native `<dialog>` opened with `showModal()` (`modal.js`): focus stays inside,
+  starts at the first field and returns to the button that opened it; the title is `aria-labelledby`,
+  every field has a label. Errors stay in the dialog (next to the field, or the line at the top for
+  the link itself) and it stays open.
+- **The notice line** under the title of the download dialog is reserved for questions about the
+  download itself (#138's "Already downloaded. Download again?" lands there).
 
-The guard opens the dialog for each kind on a computer and on a phone (the media type alone, a
-series with errors, a video, a video with the subscription, a channel with the whole-channel option,
-a feed).
+**The download dialog's content** (the input page, and the search from step B): the input page is only
+the link field and a **Continue** button; Continue (or Enter) works out what was pasted (magnet,
+YouTube video, YouTube channel, podcast feed; anything else is a message under the field, never an
+empty window) and opens the dialog with **only the parts that kind needs**: a magnet first only the
+media type and then that type's fields; a video its target, resolution, channel and title (filled in by
+the server's lookup, editable) and the optional subscription; a channel the subscribe options and, only
+there, "Load whole channel" (#137); a feed its folder, episode, subscription and all-episodes choice.
+What shows is one table, `Logic.dialogFields`, applied to the `data-dlg` blocks; what is sent is
+`Logic.dialogRequests`, built by the helpers the form always used (no server change).
+
+**Why one style:** the first version of the download dialog was a bottom sheet on a phone and looked
+different from the How-to and Settings windows; the owner wanted one dialog style that looks like a
+card, so a person learns it once. The guard (`15_design`, rule block `dialogs` in
+`design_rules.json`) opens every kind on a computer and on a phone and fails when a dialog is not
+centred, not 10 vh from the top, not rounded (8 to 12 px), has the wrong width (560 to 720 px, or the
+screen minus 32 px), has no close button with a name in its header, has a footer whose buttons are
+not on the right, a body that does not scroll by itself, or reaches the bottom edge of the screen.
 
 ## A result with a thumbnail (the search, #135)
 
