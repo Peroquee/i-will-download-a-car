@@ -719,8 +719,8 @@ The Download Icon Can Be Reached And Used With The Keyboard
     Set Focus To Element    id:search-group-pics-select
     Press Keys    NONE    TAB
     Element Should Be Focused    ${first}//button[contains(@class,'search-thumb-download')]
-    # Focused by the keyboard, the icon shows, with the normal focus ring.
-    The Icon Is Shown    ${first}
+    # Focused by the keyboard, the icon shows (it fades in, so wait for it), with the normal focus ring.
+    Wait Until Keyword Succeeds    3s    0.2s    The Icon Is Shown    ${first}
     ${ring}=    Execute Javascript
     ...    var s = getComputedStyle(document.activeElement); return [s.outlineStyle, s.boxShadow].join('|');
     Should Not Be Equal    ${ring}    none|none    msg=The focused icon shows no focus ring.
@@ -779,7 +779,7 @@ On A Phone The Picture Row Is Smaller And The Icon Is Always There
     ${title}=    Bounding Box    ${row}//*[contains(@class,'search-hit-title')]
     Should Be True    ${title}[x] >= ${thumb}[x] + ${thumb}[width]
     Should Be True    ${title}[x] + ${title}[width] <= 360
-    The Icon Is Shown    ${row}
+    Wait Until Keyword Succeeds    3s    0.2s    The Icon Is Shown    ${row}
     Element Should Be Visible    ${row}//button[contains(@class,'search-thumb-download')]
     ${icon}=    Bounding Box    ${row}//button[contains(@class,'search-thumb-download')]
     Should Be True    ${icon}[width] >= 44 and ${icon}[height] >= 44    msg=The icon is ${icon}[width] x ${icon}[height] px.
