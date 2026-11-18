@@ -519,6 +519,18 @@ def test_http_errors_become_kinds(world, server, status, kind):
     assert error.value.status == status
 
 
+def test_a_429_keeps_its_retry_after(world, server):
+    server.routes["/x"] = (
+        429,
+        {"Content-Type": "text/plain", "Retry-After": "17"},
+        b"",
+    )
+    with pytest.raises(FetchError) as error:
+        world.fetcher().fetch_bytes("http://podcast.example/x", kind="feed", max_bytes=100)
+    assert error.value.status == 429
+    assert error.value.retry_after == 17.0
+
+
 def test_an_unreachable_host_is_a_network_error(world):
     def refuse(target, ip):
         raise ConnectionRefusedError

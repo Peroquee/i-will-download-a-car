@@ -31,7 +31,10 @@ answer goes into it unchecked. `search_download.check_plan()` then validates it 
 killswitch, then the normal Jellyfin library.
 
 **Fairness.** One request per second (`burst=1`), the service's ten-minute cache, an honest
-User-Agent. A `429`, `Retry-After` or 5xx answer becomes a `SourceError` warning; no retries.
+User-Agent. A `429` sets an adapter-wide cooldown (the `Retry-After` header when present, at
+least 30 seconds and at most an hour); until it expires, uncached searches and resolves answer
+with a clear "try again in N seconds" warning instead of asking apibay again. Other failures
+become a `SourceError` warning; nothing is retried automatically.
 
 **Posters (#145).** The answer's `imdb` field is untrusted and only used to build a server-side
 `ThumbnailRef` for a film or series hit; the adapter never calls TMDb and never puts a picture
@@ -435,6 +438,40 @@ class PirateBayAdapter:
         self._lock = threading.Lock()
         # query hash -> (expires at, every hit of the answer); never the query itself
         self._answers: dict[str, tuple[float, list[SearchResult]]] = {}
+        # After a 429, stop asking apibay until this monotonic time. Its Cloudflare edge limits
+        # the shared VPN address, not one query; retrying immediately only extends the block.
+        self._cooldown_until = 0.0
+
+    def _check_cooldown(self) -> None:
+        now = time.monotonic()
+        with self._lock:
+            until = self._cooldown_until
+        if now < until:
+            wait = max(1, int(until - now + 0.999))
+            raise SourceError(
+                f"The Pirate Bay is rate-limiting this connection; try again in {wait} seconds",
+                status=429,
+                retry_after=until - now,
+            )
+
+    def _request_json(self, url: str, deadline: float) -> Any:
+        """One API request with the site's 429 cooldown (Retry-After when it gives one)."""
+        self._check_cooldown()
+        try:
+            return get_json(self._fetcher, url, user_agent=USER_AGENT, deadline=deadline)
+        except SourceError as error:
+            if error.status != 429:
+                raise
+            delay = float(error.retry_after or 60.0)
+            delay = max(30.0, min(delay, 3600.0))
+            with self._lock:
+                self._cooldown_until = max(self._cooldown_until, time.monotonic() + delay)
+            seconds = int(delay + 0.999)
+            raise SourceError(
+                f"The Pirate Bay is rate-limiting this connection; try again in {seconds} seconds",
+                status=429,
+                retry_after=delay,
+            ) from None
 
     def _all_hits(self, query: str, deadline: float) -> list[SearchResult]:
         """Every hit of one query: from the ten-minute memory, else one request to the API."""
@@ -444,9 +481,7 @@ class PirateBayAdapter:
             kept = self._answers.get(key)
             if kept is not None and kept[0] > now:
                 return kept[1]
-        payload = get_json(
-            self._fetcher, search_url(query), user_agent=USER_AGENT, deadline=deadline
-        )
+        payload = self._request_json(search_url(query), deadline)
         hits = parse_search(payload)
         with self._lock:
             for old_key in [k for k, (expires, _) in self._answers.items() if expires <= now]:
@@ -473,9 +508,7 @@ class PirateBayAdapter:
         wanted = validate_item_id(item_id)
         if not ID.fullmatch(wanted):
             raise InvalidItemId("this Pirate Bay torrent id has the wrong shape")
-        payload = get_json(
-            self._fetcher, resolve_url(wanted), user_agent=USER_AGENT, deadline=deadline
-        )
+        payload = self._request_json(resolve_url(wanted), deadline)
         return _plan(payload, wanted)
 
 

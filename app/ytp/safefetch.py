@@ -64,6 +64,8 @@ import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from urllib.parse import SplitResult, quote, urljoin, urlsplit
 
@@ -93,12 +95,36 @@ _WRAPPED_V6 = tuple(
 )
 
 
+def _retry_after(value: str | None) -> float | None:
+    """A Retry-After header as seconds from now, at most an hour, or None."""
+    if not value:
+        return None
+    value = value.strip()
+    if value.isdigit():
+        return min(float(value), 3600.0)
+    try:
+        when = parsedate_to_datetime(value)
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=UTC)
+        return max(0.0, min((when - datetime.now(UTC)).total_seconds(), 3600.0))
+    except (TypeError, ValueError):
+        return None
+
+
 class FetchError(Exception):
-    def __init__(self, kind: str, message: str, *, status: int = 0):
+    def __init__(
+        self,
+        kind: str,
+        message: str,
+        *,
+        status: int = 0,
+        retry_after: float | None = None,
+    ):
         super().__init__(message)
         self.kind = kind
         self.message = message
         self.status = status
+        self.retry_after = retry_after
 
 
 @dataclass(frozen=True)
@@ -648,11 +674,15 @@ class SafeFetcher:
                     status=status,
                 )
             if status == 429 or status >= 500:
+                retry_after = (
+                    _retry_after(response.getheader("Retry-After")) if status == 429 else None
+                )
                 conn.close()
                 raise FetchError(
                     "temporary",
                     f"{target.host} answered HTTP {status}; try later",
                     status=status,
+                    retry_after=retry_after,
                 )
             if status != 200:
                 conn.close()

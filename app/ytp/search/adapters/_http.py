@@ -75,7 +75,9 @@ def get_json(
     except FetchError as error:
         if not_found_empty and error.kind == "not_found":
             return {}
-        raise SourceError(error.message) from None
+        raise SourceError(
+            error.message, status=error.status, retry_after=error.retry_after
+        ) from None
     return _json(fetched)
 
 

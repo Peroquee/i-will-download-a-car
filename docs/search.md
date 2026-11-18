@@ -217,6 +217,10 @@ switch under *Settings > Experimental* (`PATCH /api/settings/search`).
   artist/author are prefilled from the name where it allows; the user checks them before the
   download.
 * **Fairness:** one request per second, burst one, the ten-minute cache, an honest User-Agent.
+  apibay sits behind Cloudflare and can answer `429` for the shared VPN address. The adapter then
+  sets an app-wide cooldown (`Retry-After` when present, at least 30 seconds, at most an hour);
+  cached queries keep working, uncached searches and resolves say "try again in N seconds"
+  instead of sending another request.
 * **What does not go through the VPN:** the torrent itself always does (qBittorrent lives in
   gluetun's network). The search request goes through `PODCAST_PROXY` like every source's; with
   that value empty it goes out directly, which is accepted for this source. The host name
