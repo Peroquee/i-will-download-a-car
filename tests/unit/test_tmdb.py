@@ -107,6 +107,17 @@ def test_the_title_fallback_needs_an_exact_title_and_year():
     assert len(fetcher.calls) == 1
 
 
+def test_a_series_title_fallback_uses_the_first_air_year():
+    fetcher = FakeFetcher("search_tv.json")
+    clock = FakeClock()
+    ref = ThumbnailRef("tmdb", "series", title="The Example Show", year=2011)
+    url = resolver(fetcher, clock).resolve(ref, deadline(clock))
+    assert url.endswith("/example-show-poster.jpg")
+    called = fetcher.calls[0][0]
+    assert "/3/search/tv?" in called
+    assert "first_air_date_year=2011" in called
+
+
 def test_a_title_without_a_year_never_guesses():
     with pytest.raises(ValueError, match="title and year"):
         ThumbnailRef("tmdb", "movie", title="Big Buck Bunny")
