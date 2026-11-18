@@ -112,6 +112,7 @@ Subscribing To A Channel Can Ask About The Whole Back Catalogue In The Dialog
     Click Button    id:dl-cancel
     Wait Until Element Is Not Visible    id:download-dialog
     Element Should Contain    id:result    Subscribed to the channel
+    Open Subscriptions Page
     Wait Until Keyword Succeeds    15s    0.5s    Element Should Contain    id:subs-youtube-list    Search Hit Channel
 
 Escape Closes The Dialog And The Focus Goes Back To The Button
