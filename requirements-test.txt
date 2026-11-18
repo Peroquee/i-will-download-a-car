@@ -1,4 +1,6 @@
 # What the test jobs need. Lint tools are in requirements-lint.txt.
 pytest==8.4.2
 pytest-timeout==2.4.0
+# The unit job runs on two processes (#143); the tests are independent (docs/testing.md).
+pytest-xdist==3.8.0
 PyYAML==6.0.3

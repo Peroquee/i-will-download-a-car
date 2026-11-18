@@ -249,8 +249,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         _stop(state)
 
 
-def _start_thread(worker, stop: threading.Event, name: str) -> threading.Thread:
-    thread = threading.Thread(target=worker.run, args=(stop,), name=name, daemon=True)
+class WorkerThread(threading.Thread):
+    """The thread of one download worker. It keeps the worker it runs: shutdown must wake THAT
+    object, whatever `AppState.<worker>` points to by then (a test replaces it with a double, and
+    the real worker would sit in its idle wait for five seconds; #143)."""
+
+    def __init__(self, worker, stop: threading.Event, name: str):
+        super().__init__(target=worker.run, args=(stop,), name=name, daemon=True)
+        self.worker = worker
+
+
+def _start_thread(worker, stop: threading.Event, name: str) -> WorkerThread:
+    thread = WorkerThread(worker, stop, name)
     thread.start()
     return thread
 
@@ -419,14 +429,17 @@ def _stop(state: AppState) -> None:
     # Stop the running downloads through their own CancelToken (reason SHUTDOWN, #128), and
     # wake idle workers: otherwise each would sit in its idle wait for up to five seconds.
     # `run_one` returns an interrupted job to `queued`, not `cancelled` (#117).
+    # The worker a thread RUNS is the one to stop; the attribute of the app state is stopped too
+    # when it is another object (a test double), so nothing waits for its idle timeout (#143).
     workers = [(role, getattr(state, role.worker), getattr(state, role.thread)) for role in WORKERS]
-    for _role, worker, _thread in workers:
-        if worker is not None:
-            stop_all = getattr(worker, "stop_all", None)
+    for _role, worker, thread in workers:
+        running = getattr(thread, "worker", None)
+        for each in {id(w): w for w in (running, worker) if w is not None}.values():
+            stop_all = getattr(each, "stop_all", None)
             if stop_all is not None:
                 stop_all()
             else:  # a test double without the cancel machinery: at least wake it
-                worker.wake()
+                each.wake()
     deadline = time.monotonic() + WORKER_STOP_SECONDS
     for _role, worker, thread in workers:
         if thread is None:

@@ -35,6 +35,27 @@ Cross-cutting markers, combinable with any level:
 - `slow`: more than ~10 s.
 - `nightly`: part of the nightly network run (#106, see "Where the tests run"): live APIs and real YouTube, gentle, no real downloads. Only for `network` tests that need no Docker, no VPN and no torrent client (`tests/unit/test_pipeline.py` refuses the marker on anything else).
 
+### Pipeline speed (#143)
+
+A merge request's pipeline takes the slowest of its jobs, not their sum, and aims at about five
+minutes:
+
+- **`test:ui` and `test:integration` start with `test:unit`** (`needs: []`), they do not wait for it.
+- **`test:unit` runs on two processes** (`pytest -n 2 --dist loadfile`, pytest-xdist): a file stays on one
+  process, so the tests of a file share their module state and fixtures as before. The tests are
+  independent (own temporary folders and ports, no shared files); the one thing xdist needs is the same
+  test ids in every process, so a parametrized test must not put an object's address in its id.
+- **The app stops in milliseconds.** Between the graceful shutdown of #117 and #143 every test that
+  replaced `app.state.<worker>` with a double (or the worker's `wake`) waited five seconds for the REAL
+  worker thread's idle timeout: 128 tests, about 11 minutes of the unit job. Shutdown now stops the
+  worker a thread runs (`WorkerThread.worker`) and sets its event directly, so a double cannot hide a
+  worker. `tests/unit/test_shutdown_speed.py` keeps it that way: the app stops in under a second also
+  with doubles, and every thread the app starts must be dead after the stop (a new loop that is not
+  woken fails there). When a test's setup or teardown takes five seconds again, look for a loop that ignores
+  the stop first (`pytest --durations=30`).
+- Peak memory and the timings of the jobs are in the merge request of #143; the runner (4 GB, 3 jobs)
+  holds the unit job (about 1 GB), the UI job (Chrome and the app, about 1.5 GB) and the small jobs.
+
 ### Where the tests run (#106)
 
 | Where | When | What | Why there |

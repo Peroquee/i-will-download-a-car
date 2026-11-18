@@ -35,7 +35,9 @@ LIMIT = 10
         "x" * (LIMIT + 1),  # over-long
         " " + "x" * (LIMIT + 1) + " ",
     ],
-    ids=lambda value: repr(value)[:30],
+    # A stable id: the repr of a plain `object()` holds its address, which differs in every process
+    # (pytest-xdist needs the same test ids in all workers, #143).
+    ids=lambda value: "an object" if type(value) is object else repr(value)[:30],
 )
 def test_raw_text_refuses_strings_we_must_not_show(value):
     assert raw_text(value, LIMIT) == ""
