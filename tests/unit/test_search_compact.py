@@ -832,3 +832,177 @@ def test_a_language_switch_keeps_a_section_closed_and_translates_the_count():
     assert out["reads"]["#search-group-alpha-picked"]["text"] == "1 ausgewählt"
     assert out["reads"]["#search-group-alpha-body"]["hidden"] is True
     assert out["reads"]["#search-group-alpha-toggle"]["attrs"]["aria-expanded"] == "false"
+
+
+# --- a result with a thumbnail (#135) ------------------------------------------------------------
+
+
+def thumb_hit(number=1, **extra):
+    return hit(
+        "alpha",
+        number,
+        thumb=True,
+        duration_s=125,
+        size_bytes=1572864,
+        description="A short <b>description</b> of the film.",
+        suggested_metadata={"title": f"alpha hit {number}", "channel": "Blender"},
+        **extra,
+    )
+
+
+def thumbs_answer(*hits):
+    return {
+        "results": list(hits),
+        "warnings": [],
+        "sources": ["alpha"],
+        "more": {"alpha": False},
+        "capped": {"alpha": False},
+        "total": {"alpha": None},
+    }
+
+
+@needs_node
+def test_a_hit_with_a_thumbnail_is_a_picture_row_with_the_text_beside_it():
+    out = alpha(
+        [
+            {"read": "#search-group-alpha-hits li.search-hit"},
+            {"read": ".search-thumb img"},
+            {"read": ".search-thumb-duration"},
+            {"read": ".search-hit-description"},
+            {"read": ".search-hit-meta"},
+            {"count": ".search-hit-head .search-hit-select"},
+            {"count": ".search-download-hit"},
+        ],
+        thumbs_answer(thumb_hit()),
+    )
+    assert "search-hit-with-thumb" in out["reads"]["#search-group-alpha-hits li.search-hit"]["cls"]
+    image = out["reads"][".search-thumb img"]["attrs"]
+    # the app's own route with the two names, never an address of the source
+    assert image["src"] == "/api/search/thumb?source=alpha&item_id=alpha0001"
+    assert image["loading"] == "lazy"
+    assert image["alt"] == ""
+    assert out["reads"][".search-thumb-duration"]["text"] == "2:05"
+    # textContent only: the tag stays text, it is not markup
+    assert (
+        out["reads"][".search-hit-description"]["text"] == "A short <b>description</b> of the film."
+    )
+    assert out["reads"][".search-hit-meta"]["text"] == "Blender · 1.5 MB", "no duration in the line"
+    assert out["counts"][".search-hit-head .search-hit-select"] == 1, "the checkbox heads the text"
+    assert out["counts"][".search-download-hit"] == 0
+
+
+@needs_node
+def test_the_download_icon_is_a_real_button_named_by_the_title_and_opens_the_editor():
+    out = alpha(
+        [
+            {"read": ".search-thumb .search-thumb-download"},
+            {"click": "#search-download-1"},
+            {"read": "#search-editor-1"},
+            {"read": "#search-download-1"},
+        ],
+        thumbs_answer(thumb_hit()),
+    )
+    button = out["reads"][".search-thumb .search-thumb-download"]
+    assert button["attrs"]["aria-label"] == "Download: alpha hit 1"
+    assert button["attrs"]["title"] == "Download: alpha hit 1"
+    assert button["attrs"]["type"] == "button"
+    assert button["text"] == "", "an icon, no text"
+    assert "aria-describedby" not in button["attrs"]
+    assert out["reads"]["#search-editor-1"]["hidden"] is False
+    assert out["reads"]["#search-download-1"]["attrs"]["aria-expanded"] == "true"
+
+
+@needs_node
+def test_the_icon_label_is_german_in_the_german_page():
+    out = page(
+        "/search",
+        language="de-DE",
+        answers={
+            "/api/search/sources": sources_of("alpha"),
+            "POST /api/search": {"__hold": True},
+        },
+        steps=[
+            {"set": "#search-query", "value": "sendung"},
+            {"submit": "#search-form"},
+            release(thumbs_answer(thumb_hit())),
+            {"read": "#search-download-1"},
+        ],
+    )
+    assert out["errors"] == []
+    assert out["reads"]["#search-download-1"]["attrs"]["aria-label"] == "Herunterladen: alpha hit 1"
+
+
+@needs_node
+def test_a_hit_without_a_thumbnail_looks_exactly_as_before():
+    out = alpha(
+        [
+            {"read": "#search-group-alpha-hits li.search-hit"},
+            {"read": "#search-download-1"},
+            {"count": ".search-thumb"},
+            {"count": ".search-hit-description"},
+            {"count": ".search-download-hit"},
+            {"count": ".search-hit-head"},
+        ],
+        thumbs_answer(hit("alpha", 1, description="Not shown without a picture", duration_s=125)),
+    )
+    assert (
+        "search-hit-with-thumb" not in out["reads"]["#search-group-alpha-hits li.search-hit"]["cls"]
+    )
+    button = out["reads"]["#search-download-1"]
+    assert button["text"] == "Download"
+    assert "primary" in button["cls"]
+    assert button["attrs"]["aria-describedby"] == "search-hit-title-1"
+    assert out["counts"] == {
+        ".search-thumb": 0,
+        ".search-hit-description": 0,
+        ".search-download-hit": 1,
+        ".search-hit-head": 0,
+    }
+
+
+@needs_node
+def test_a_picture_that_fails_leaves_the_same_box_with_the_icon():
+    out = alpha(
+        [
+            {"fire": ".search-thumb img", "type": "error"},
+            {"read": ".search-thumb"},
+            {"count": ".search-thumb .search-thumb-download"},
+        ],
+        thumbs_answer(thumb_hit()),
+    )
+    assert "search-thumb-missing" in out["reads"][".search-thumb"]["cls"]
+    assert out["counts"][".search-thumb .search-thumb-download"] == 1
+
+
+@needs_node
+def test_the_selection_of_a_thumbnail_hit_counts_for_the_bulk_download():
+    out = alpha(
+        [*tick(1), {"read": "#search-selection-count"}],
+        thumbs_answer(thumb_hit(), thumb_hit(2)),
+    )
+    assert out["reads"]["#search-selection-count"]["text"] == "1 selected"
+
+
+@needs_node
+def test_a_mix_of_sources_with_and_without_thumbnails_shows_each_in_its_own_style():
+    answer = {
+        "results": [thumb_hit(), hit("beta", 1)],
+        "warnings": [],
+        "sources": ["alpha", "beta"],
+        "more": {"alpha": False, "beta": False},
+        "capped": {"alpha": False, "beta": False},
+        "total": {"alpha": None, "beta": None},
+    }
+    out = grouped_page(
+        [{"count": ".search-hit-with-thumb"}, {"count": ".search-hit"}], answer, "alpha", "beta"
+    )
+    assert out["errors"] == []
+    assert out["counts"] == {".search-hit-with-thumb": 1, ".search-hit": 2}
+
+
+@needs_node
+def test_the_meta_line_shows_the_duration_only_when_there_is_no_badge():
+    plain = "L.searchMeta({size_bytes: 1048576, duration_s: 90, published: 1763100000}, 'en')"
+    assert run_node(plain) == "1.0 MB · 1:30 · 14/11/2025"
+    badge = "L.searchMeta({size_bytes: 1048576, duration_s: 90, published: 1763100000}, 'en', {noDuration: true})"
+    assert run_node(badge) == "1.0 MB · 14/11/2025"

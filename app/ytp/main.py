@@ -52,6 +52,7 @@ from .search.service import SearchService
 from .server_defaults import ServerDefaults
 from .storage import StorageSampler
 from .subscription_poller import POLL_JOB_ID, POLL_JOB_SECONDS, SubscriptionPoller
+from .thumbs import ThumbCache, ThumbService
 from .web import SecurityMiddleware, register_ui
 from .youtube import YoutubeProbe
 from .youtube_download import YoutubeDownloader
@@ -87,6 +88,7 @@ class AppState:
     podcast_feeds: PodcastFeedClient | None = None
     fetcher: SafeFetcher | None = None
     logos: LogoService | None = None
+    thumbs: ThumbService | None = None
     search: SearchService | None = None
     podcast_worker: PodcastWorker | None = None
     podcast_poller: PodcastPoller | None = None
@@ -210,7 +212,21 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         settings,
         lambda: state.db,
         AdapterContext(settings=settings, fetcher=fetcher),
+        # YouTube's thumbnails take the same egress as its search (YTDLP_PROXY); with a socks5
+        # proxy SafeFetcher cannot be used, so that source simply has none (#135).
+        thumb_sources=[
+            entry.spec.name
+            for entry in SEARCH_REGISTRY
+            if entry.spec.name != "youtube" or channel_fetcher is not None
+        ],
     )
+    state.thumbs = ThumbService(
+        state.search,
+        ThumbCache(settings.thumb_dir),
+        default_fetcher=fetcher,
+        fetchers={"youtube": channel_fetcher} if channel_fetcher is not None else {},
+    )
+    await asyncio.to_thread(state.thumbs.sweep)
     logger.info("search sources", extra={"enabled": state.search.enabled_names()})
     # The workers and the scheduler are two groups; each starts and stops as a unit (#122).
     state.worker_stop = threading.Event()
@@ -388,6 +404,8 @@ def _stop(state: AppState) -> None:
                 "worker thread still running at shutdown",
                 extra={"worker": worker.label if worker is not None else "?"},
             )
+    if state.thumbs is not None:
+        state.thumbs.close()
     if state.poller is not None:
         state.poller.stop.set()  # a run in progress ends after its current channel
     if state.podcast_poller is not None:

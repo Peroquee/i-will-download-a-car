@@ -15,6 +15,8 @@ Suite Teardown    Close All Browsers
 Test Teardown     Finish The Case
 
 *** Variables ***
+# The one picture of the pictures source that never arrives, on purpose, so the placeholder is on a screenshot (#135).
+${CONSOLE_IGNORE}    /api/search/thumb?source=pics&item_id=broken - Failed to load resource: the server responded with a status of 404
 ${DASHBOARD_PRIO_ON}    {"active": [{"id": 9003, "label": "A download with high priority", "status": "queued", "kind": "youtube", "queue_position": 1, "high_priority": true, "can_cancel": true, "shared": false}], "recent": [], "dismissed": 0, "vpn": {"current": {"state": "ok", "since": "2026-11-02T08:00:00Z"}, "history": []}, "disk": null, "deploy": null, "backlogs": []}
 
 *** Test Cases ***
@@ -144,6 +146,23 @@ Open Every Question And Window
     Click Button    ${hit}//button[contains(@class,'search-download')]
     Wait Until Element Is Visible    ${hit}//select[contains(@class,'search-target')]
     Audit The Screen    ${kind}    search-hit-editor
+    # Results with pictures next to a source without (#135): the thumbnail row, the duration badge and the
+    # download icon on the picture. On a computer the icon is there on hover and on focus, so the pointer
+    # is put on a picture for the second picture.
+    Go To    ${BASE_URL}/search
+    Reload Page
+    Wait Until Element Is Visible    id:search-query    timeout=15s
+    Search For Pictures
+    Settle The Page
+    Audit The Screen    ${kind}    search-results-mixed
+    Execute Javascript    document.getElementById('search-group-pics').scrollIntoView({block: 'start'})
+    Settle The Page
+    Audit The Screen    ${kind}    search-results-pictures
+    IF    '${kind}' == 'desktop'
+        Mouse Over    css:#search-group-pics-hits li.search-hit .search-thumb
+        Sleep    0.4s
+        Audit The Screen    ${kind}    search-results-pictures-hover
+    END
     # The how-to guide.
     Go To    ${BASE_URL}/
     Reload Page

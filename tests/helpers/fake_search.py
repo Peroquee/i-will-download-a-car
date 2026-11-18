@@ -185,3 +185,79 @@ def many_adapter() -> FakeMany:
             for number in range(1, MANY_HITS + 1)
         ],
     )
+
+
+PICTURES_QUERY = "bilder"
+PICTURE_HOST = "img.pics.example"
+BROKEN_PICTURE = "broken"  # the item id of the hit whose picture never arrives (#135)
+
+
+class FakePictures(FakeAdapter):
+    """A source with thumbnails (#135): four hits with a picture (one whose picture is broken),
+    answered only for the query "bilder" so the other search tests are not changed. Its pictures
+    come from a stand-in fetcher (tests/ui/test_c60_ui_robot.py); nothing touches the network."""
+
+    def search(
+        self, query: str, limit: int, deadline: float, offset: int = 0
+    ) -> list[SearchResult]:
+        if PICTURES_QUERY not in query.lower():
+            return SearchList(more=False)
+        return super().search(query, limit, deadline, offset)
+
+
+def pictures_adapter() -> FakePictures:
+    def picture(item_id: str, title: str, **extra) -> SearchResult:
+        return result(
+            "pics",
+            item_id,
+            title=title,
+            page_url="",
+            kind="direct",
+            suggested_target="movies",
+            suggested_metadata={"title": title, "year": 2012, **extra.pop("metadata", {})},
+            thumbnail_url=f"https://{PICTURE_HOST}/{item_id}.png?token=secret",
+            **extra,
+        )
+
+    hits = [
+        picture(
+            "bunny",
+            "Big Buck Bunny",
+            duration_s=635,
+            size_bytes=276134947,
+            published=1763100000,
+            description=(
+                "A large and lovable rabbit deals with three tiny bullies, "
+                "led by a flying squirrel."
+            ),
+            metadata={"channel": "Blender Foundation"},
+        ),
+        picture(
+            "long",
+            "A very long title that goes on and on so that it needs two lines on a computer and "
+            "perhaps three on a phone, and is cut after the second one",
+            duration_s=3725,
+            description="Words and more words. " * 30,
+            metadata={"channel": "A channel with a rather long name as well"},
+        ),
+        picture(BROKEN_PICTURE, "The picture of this one never arrives", duration_s=61),
+        picture("plain", "No duration and no description"),
+    ]
+    adapter = FakePictures(
+        spec_for(
+            "pics",
+            label="Pictures",
+            kinds=("direct",),
+            allowed_hosts=("pics.example",),
+            thumbnail_hosts=(PICTURE_HOST,),
+        ),
+        total=len(hits),
+        results=hits,
+    )
+    adapter.plans = {
+        hit.item_id: DownloadPlan(
+            "direct", f"https://pics.example/{hit.item_id}.mp4", hit.title, extension_hint="mp4"
+        )
+        for hit in hits
+    }
+    return adapter

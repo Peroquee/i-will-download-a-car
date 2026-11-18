@@ -46,6 +46,7 @@ from ..base import (
     SearchResult,
     SourceError,
     SourceSpec,
+    clean_description,
     validate_item_id,
 )
 
@@ -82,6 +83,7 @@ SPEC = SourceSpec(
     default_target="video",
     enabled_by_default=False,
     max_hits=SEARCH_LIMIT,  # yt-dlp's ytsearchN is one long list, not pages: 100 at most
+    thumbnail_hosts=("i.ytimg.com",),  # #135: YouTube's picture host, nothing else
 )
 
 
@@ -226,6 +228,9 @@ class YoutubeSearch:
                     title=title or video_id,
                     # Rebuilt from the id: the extractor's own URL is never trusted.
                     page_url=f"https://www.youtube.com/watch?v={video_id}",
+                    # Rebuilt from the id too: 320 x 180, 16:9 without bars (#135).
+                    thumbnail_url=f"https://i.ytimg.com/vi/{video_id}/mqdefault.jpg",
+                    description=_description(entry.get("description")),
                     duration_s=duration_s,
                     kind="youtube",
                     suggested_target="video",
@@ -243,6 +248,11 @@ class YoutubeSearch:
                     self._titles.move_to_end(result.item_id)
             while len(self._titles) > MAX_REMEMBERED_TITLES:
                 self._titles.popitem(last=False)
+
+
+def _description(value: object) -> str:
+    """A flat search entry has a description only sometimes; plain text, one line."""
+    return clean_description(value[:20000]) if isinstance(value, str) else ""
 
 
 def make_adapter(context: AdapterContext) -> YoutubeSearch:

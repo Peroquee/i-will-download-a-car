@@ -61,6 +61,8 @@ def test_every_registry_entry_has_its_paperwork(entry):
         value = getattr(spec, item.name)
         if isinstance(value, bool):
             continue
+        if item.name == "thumbnail_hosts":
+            continue  # only a source with pictures has them (#135)
         assert value not in ("", (), None, 0), f"{spec.name}: {item.name} is empty"
     for url in (spec.homepage, spec.api_docs, spec.terms_url):
         assert url.startswith("https://"), f"{spec.name}: {url} is not an https address"

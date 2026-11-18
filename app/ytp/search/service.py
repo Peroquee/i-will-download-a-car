@@ -14,6 +14,8 @@ Fairness towards the sources (#86):
   page 2, 3, ... up to `MAX_HITS` (500) hits of one source and search (`MAX_PAGES`); a source
   may lower that (`SourceSpec.max_hits`, YouTube 100). Every page is its own request through the
   same token bucket, so "load all" is paced by the source's rate limit and nothing else;
+* the thumbnail address of every hit that has one is remembered for an hour (`ThumbIndex`, #135):
+  `/api/search/thumb` takes the address from there and never from the browser;
 * one search in flight per account: a second one answers 429 (`SearchBusy`). A download's
   `resolve()` takes the same source token and allows at most `MAX_RESOLVING_PER_ACCOUNT` calls
   in flight per account, so the search page cannot bypass the source limits (#90 review).
@@ -43,6 +45,7 @@ from collections import OrderedDict
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlsplit
 
 from .. import db as dbmod
 from ..state_keys import SEARCH_SOURCE_ENABLED as STATE_KEY
@@ -176,6 +179,76 @@ class ResultCache:
         return len(self._items)
 
 
+THUMB_INDEX_ENTRIES = 5000
+THUMB_INDEX_SECONDS = 3600.0
+
+
+class ThumbIndex:
+    """(source, item id) -> the hit's thumbnail address, for the hits of recent searches (#135).
+
+    This is what makes the thumbnail route safe: the browser names a hit, never an address, and a
+    hit this server has not listed lately is unknown (404). Bounded (`entries`, least recently
+    used out first) and forgotten after `seconds`; `remember` only keeps an https address on one
+    of the spec's `thumbnail_hosts`, so nothing else can ever be looked up."""
+
+    def __init__(
+        self,
+        entries: int = THUMB_INDEX_ENTRIES,
+        seconds: float = THUMB_INDEX_SECONDS,
+        *,
+        clock=time.monotonic,
+    ):
+        self._entries = entries
+        self._seconds = seconds
+        self._clock = clock
+        self._items: OrderedDict[tuple[str, str], tuple[float, str]] = OrderedDict()
+        self._lock = threading.Lock()
+
+    def remember(self, spec, result: SearchResult) -> bool:
+        """Keep the result's address if it is allowed; True when there is a thumbnail now."""
+        url = result.thumbnail_url
+        if not url or not usable_thumbnail_url(spec, url):
+            return False
+        key = (result.source, result.item_id)
+        with self._lock:
+            self._items[key] = (self._clock() + self._seconds, url)
+            self._items.move_to_end(key)
+            while len(self._items) > self._entries:
+                self._items.popitem(last=False)
+        return True
+
+    def lookup(self, source: str, item_id: str) -> str | None:
+        key = (source, item_id)
+        with self._lock:
+            item = self._items.get(key)
+            if item is None:
+                return None
+            expires, url = item
+            if self._clock() >= expires:
+                del self._items[key]
+                return None
+            return url
+
+    def __len__(self) -> int:
+        return len(self._items)
+
+
+def usable_thumbnail_url(spec, url: str) -> bool:
+    """https, no login, on one of the spec's thumbnail hosts: the only addresses ever fetched."""
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+    except ValueError:
+        return False
+    return (
+        parts.scheme == "https"
+        and parts.username is None
+        and parts.password is None
+        and bool(host)
+        and spec.allows_thumbnail_host(host)
+    )
+
+
 @dataclass
 class SearchOutcome:
     results: list[dict[str, Any]] = field(default_factory=list)
@@ -210,6 +283,7 @@ class SearchService:
         source_timeout: float = SOURCE_TIMEOUT,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
+        thumb_sources: Iterable[str] | None = None,
     ):
         self._entries: dict[str, RegisteredSource] = {}
         for entry in registry:
@@ -230,6 +304,11 @@ class SearchService:
             for name, entry in self._entries.items()
         }
         self._cache = ResultCache(clock=clock)
+        # The thumbnails (#135): which sources can have them served (the app wires a fetcher for
+        # the source's egress; None = every source that declares thumbnail hosts) and where the
+        # addresses of the listed hits are kept.
+        self._thumb_sources = None if thumb_sources is None else frozenset(thumb_sources)
+        self.thumb_index = ThumbIndex(clock=clock)
         # The key of the log tag: random per process, never stored or logged (see the module doc).
         self._tag_key = secrets.token_bytes(32)
         self._busy: set[int] = set()
@@ -292,6 +371,12 @@ class SearchService:
         """GET /api/search/sources: what the page needs, in registry order, no secrets."""
         return [entry.spec.public_view(self.enabled(name)) for name, entry in self._entries.items()]
 
+    def serves_thumbnails(self, name: str) -> bool:
+        """Does this source have thumbnails that this app can fetch?"""
+        if not self.spec(name).thumbnail_hosts:
+            return False
+        return self._thumb_sources is None or name in self._thumb_sources
+
     def query_tag(self, query: str) -> str:
         """What the log gets instead of the query: a keyed, truncated digest (see module doc)."""
         return hmac.new(self._tag_key, query.encode(), hashlib.sha256).hexdigest()[:8]
@@ -340,6 +425,7 @@ class SearchService:
         key = ResultCache.key(name, query, limit, offset)
         cached = self._cache.get(key)
         if cached is not None:
+            self._remember_thumbnails(spec, cached)  # the index may have forgotten them
             return cached
         if offset >= min(MAX_HITS, spec.max_hits):
             return SearchList(more=False)  # past the cap: no request at all
@@ -355,8 +441,25 @@ class SearchService:
                 raise SourceError(f"{spec.label} answered with a result of another source")
             title = " ".join(result.title.split())[:MAX_TITLE] or "(untitled)"
             tidy.append(SearchResult(**{**result.__dict__, "title": title}))
+        # A hit keeps its thumbnail only if this app may fetch it; the rest is dropped here, so
+        # the page is never told about a picture it cannot get.
+        tidy[:] = self._with_thumbnails(spec, tidy)
         self._cache.put(key, tidy)
         return tidy
+
+    def _with_thumbnails(self, spec, results: list[SearchResult]) -> list[SearchResult]:
+        usable = self.serves_thumbnails(spec.name)
+        kept: list[SearchResult] = []
+        for result in results:
+            if result.thumbnail_url and not (usable and self.thumb_index.remember(spec, result)):
+                result = SearchResult(**{**result.__dict__, "thumbnail_url": ""})
+            kept.append(result)
+        return kept
+
+    def _remember_thumbnails(self, spec, results: list[SearchResult]) -> None:
+        for result in results:
+            if result.thumbnail_url:
+                self.thumb_index.remember(spec, result)
 
     async def _ask(self, name: str, query: str, limit: int, offset: int = 0) -> tuple[str, Any]:
         deadline = self._clock() + self._timeout
