@@ -318,9 +318,7 @@ class YtpBrowser:
         does not scroll an element that is already "visible" but partly under that header, so a
         click there lands on the header. The middle of the screen is always clear of it."""
         element = self.sl.find_element(locator)
-        self.sl.driver.execute_script(
-            "arguments[0].scrollIntoView({block: 'center'});", element
-        )
+        self.sl.driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", element)
 
     @keyword("Bounding Box")
     def bounding_box(self, locator: str) -> dict[str, float]:

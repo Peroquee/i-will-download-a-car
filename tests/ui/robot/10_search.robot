@@ -17,7 +17,10 @@ Open Search Page
 
 Open The Search Options
     ${state}=    Get Element Attribute    id:search-options-toggle    aria-expanded
-    IF    '${state}' != 'true'    Click Button    id:search-options-toggle
+    IF    '${state}' != 'true'
+        Scroll Element Into The Middle    id:search-options-toggle
+        Click Button    id:search-options-toggle
+    END
     Wait Until Element Is Visible    xpath=//div[@id='search-sources']//input[@type='checkbox']
     # The panel opens with a short height/opacity animation (#139): interacting with a checkbox
     # while it is still 0 px high makes a click land nowhere. Let it finish.
@@ -676,7 +679,9 @@ A Source Header Sticks To The Top While Its Section Scrolls
     Open The Search Options
     Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='archive']
     Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='slow']
-    Press Key    id:search-query    \13
+    Select Checkbox    xpath=//div[@id='search-sources']//input[@value='many']
+    Scroll Element Into The Middle    id:search-submit
+    Click Button    id:search-submit
     Wait Until Keyword Succeeds    20s    0.5s    Group Should Hold Hits    many    50
     Execute Javascript
     ...    document.getElementById('search-group-many-hits').children[10].scrollIntoView({block: 'center'})
@@ -702,6 +707,7 @@ There Are No Separator Lines Between Hits
     Should Not Be True    ${any}    msg=A hit still draws a separator: ${borders}
     Search For Podcasts
     ${show}=    The Show Row    The Fake Hour
+    Scroll Element Into The Middle    ${show}//button[contains(@class,'search-episodes-toggle')]
     Click Button    ${show}//button[contains(@class,'search-episodes-toggle')]
     Wait Until Keyword Succeeds    10s    0.5s    Element Count Should Be    ${show}//li[contains(@class,'search-episode')]    5
     ${borders}=    Execute Javascript
