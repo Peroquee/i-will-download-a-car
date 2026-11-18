@@ -99,14 +99,32 @@ Wait Until Reloaded Page Shows
     # whole check so a reload race does not fail the test.
     Wait Until Keyword Succeeds    15s    0.5s    Element Should Be Visible    ${locator}
 
-Select Mode
-    [Arguments]    ${mode}
-    Click Element    css:label[for=mode-${mode}]
-    Wait Until Element Is Visible    id:${mode}-fields
-
 Submit The Form
+    [Documentation]    The page's own button, "Continue": it opens the download dialog (#140).
     Scroll Element Into View    id:submit
     Click Button    id:submit
+
+Open The Dialog
+    [Documentation]    Paste an address, press Continue and wait for the dialog of its kind: video, channel, feed
+    ...    or magnet (the panel it shows).
+    [Arguments]    ${link}    ${kind}
+    Input Text    id:link    ${link}
+    Submit The Form
+    Wait Until Element Is Visible    id:download-dialog    timeout=15s
+    Wait Until Element Is Visible    id:dl-${kind}    timeout=15s
+
+Submit The Dialog
+    Scroll Element Into View    id:dl-submit
+    Click Button    id:dl-submit
+
+Close The Dialog
+    Click Button    id:dl-cancel
+    Wait Until Element Is Not Visible    id:download-dialog
+
+Choose The Media Type
+    [Arguments]    ${type}
+    Select From List By Value    id:media-type    ${type}
+    Wait Until Element Is Visible    css:.type-fields[data-type=${type}]
 
 Wait For Job Result
     Wait Until Keyword Succeeds    20s    0.5s    Element Should Contain    id:result    Job #

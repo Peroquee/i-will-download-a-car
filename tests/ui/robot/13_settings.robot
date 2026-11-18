@@ -149,6 +149,7 @@ Late Resolution Choices Keep The Admin Panels Typed Values
     Click Button    id:sd-save
     Wait Until Keyword Succeeds    10s    0.2s    Element Text Should Be    id:sd-result    The server defaults were saved.
     Click Element    id:settings-tab-experimental
+    Wait Until Element Is Visible    id:sd-smart_before_minutes
     Input Text    id:sd-smart_before_minutes    15
     Input Text    id:sd-smart_after_minutes    90
     Input Text    id:sd-smart_step_minutes    10

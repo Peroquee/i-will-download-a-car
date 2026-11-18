@@ -1195,11 +1195,13 @@ def test_the_guide_explains_the_magnet_link_and_the_legal_notice():
 
 
 def test_the_page_has_the_podcast_panel_and_the_script_builds_it_without_innerhtml():
-    for element_id in ("mode-podcast", "podcast-fields", "pc-status", "f-podcast", "pc-episode",
+    for element_id in ("dl-feed", "pc-status", "f-podcast", "pc-episode",
                        "pc-subscribe", "pc-backfill"):  # fmt: skip
         assert f'id="{element_id}"' in HTML
-    for route in ("/api/podcasts/probe", "/api/podcasts/episode", "/api/podcasts"):
-        assert f'"{route}"' in APP_JS
+    assert '"/api/podcasts/probe"' in APP_JS
+    logic = (STATIC_DIR / "logic.js").read_text(encoding="utf-8")
+    for route in ("/api/podcasts/episode", "/api/podcasts"):  # built by Logic.dialogRequests
+        assert f'"{route}"' in logic
     assert "innerHTML" not in APP_JS
     assert "textContent" in APP_JS
 
@@ -1323,7 +1325,9 @@ def test_the_page_has_the_target_choice_and_the_audio_checkbox():
     target = re.search(r'<select id="yt-target".*?</select>', HTML, re.S)
     assert target
     assert re.findall(r'<option value="(\w+)"', target.group(0)) == ["video", "podcast", "music"]
-    assert 'id="yt-audio-row" hidden' in HTML, "audio only is offered only for podcast episodes"
+    assert 'id="yt-audio-row" data-dlg="audio"' in HTML, (
+        "audio only is its own part of the dialog: Logic.dialogFields shows it for podcast and music"
+    )
 
 
 def test_the_resolution_choices_come_from_the_server_not_the_markup():
@@ -1460,8 +1464,8 @@ def test_what_the_page_sends_is_accepted_by_the_server(client):
 def test_the_page_has_the_music_fields():
     for element_id in ("yt-album-row", "f-yt-album", "f-yt-album-error", "yt-subscribe-row"):
         assert f'id="{element_id}"' in HTML
-    assert 'id="yt-album-row" class="row" hidden' in HTML, (
-        "the album field shows for the music target only"
+    assert 'id="yt-album-row" class="row" data-dlg="album"' in HTML, (
+        "the album field is its own part of the dialog: Logic.dialogFields shows it for music only"
     )
     assert 'for="f-yt-album"' in HTML
 
@@ -1500,9 +1504,11 @@ def test_what_the_page_sends_for_music_is_accepted_by_the_server(client):
 
 
 def test_subscribing_from_the_form_offers_the_older_videos_too():
-    row = re.search(r'<div id="yt-subscribe-row">(.*?)\n        </div>', HTML, re.S)
+    row = re.search(
+        r'<div id="yt-subscribe-row" data-dlg="subscribe">(.*?)\n        </div>', HTML, re.S
+    )
     assert row
-    assert 'id="yt-backfill-row" class="row sub-option" hidden' in row.group(1)
+    assert 'id="yt-backfill-row" class="row sub-option" data-dlg="backfill"' in row.group(1)
     assert re.search(r'<input id="yt-backfill"[^>]*value="0"', row.group(1))
     assert 'for="yt-backfill"' in row.group(1)
 
@@ -1520,7 +1526,8 @@ def test_the_older_videos_are_checked_only_when_subscribing(backfill, subscribe,
 
 
 def test_a_422_on_the_album_lands_on_the_album_field():
-    assert '{ channel: $("f-channel"), title: $("f-yt-title"), album: $("f-yt-album") }' in APP_JS
+    assert 'album: $("f-yt-album")' in APP_JS
+    assert 'dlKind === "video"' in APP_JS
 
 
 # --- the alert strip and the dashboard (#38) ----------------------

@@ -127,6 +127,45 @@ and the helper's timer); the panel then opens and closes at once. After closing 
 the toggle. The reason for the short animation is orientation: the eye keeps the panel it just
 opened, without the app feeling slow.
 
+## The download dialog (#140)
+
+Everything that is added to the app goes through **one window**. The input page is only the link
+field and a **Continue** button; Continue (or Enter) works out what was pasted (magnet, YouTube
+video, YouTube channel, podcast feed; anything else is a message under the field, never an empty
+window) and opens the dialog with **only the parts that kind needs**: a magnet first only the media
+type and then that type's fields; a video its target, resolution, channel and title (filled in by the
+server's lookup, editable) and the optional subscription; a channel the subscribe options and, only
+there, "Load whole channel" (#137); a feed its folder, episode, subscription and all-episodes
+choice. What shows is one table, `Logic.dialogFields`, applied to the `data-dlg` blocks; what is sent
+is `Logic.dialogRequests`, built by the helpers the form always used (no server change). Step B
+brings the search's single and bulk downloads into the same window.
+
+Why a dialog and not a bigger form: the form had grown to three panels and a mode switch that the
+page switched by itself anyway; the owner wanted one field and then only what the item needs, and the
+search needs the same window. The modal is not a new surface: it is the `dialog` the How-to guide
+and the subscription Settings window already are (`dialog.howto`, on the framed list), with a
+form in it. Rules:
+
+- **Buttons:** `primary` (Add / Subscribe / Start) and `ghost` (Cancel / Not now / Close) in one
+  `.actions` line at the bottom, which stays visible while the fields scroll; nothing else is a
+  button. Fields are the existing `label.field`, inputs, selects and checkboxes; notes `.note`,
+  errors `.error`, a question or a count `.job-note`. No frame inside the dialog.
+- **Errors stay inside:** next to the field (`aria-invalid`, the first one has the focus) or, when
+  the server names no field (the link itself), in the line at the top; the dialog stays open and
+  the buttons work again. Success closes it and the page's result line says what happened.
+- **Keyboard and focus:** a native `<dialog>` opened with `showModal()`: Esc closes it, focus stays
+  inside, starts at the first field and returns to the Continue button; the page behind does not
+  scroll (`body.modal-open`). The title is `aria-labelledby`, every field has a label.
+- **The notice line** under the title is reserved for questions about the download itself (#138's
+  "Already downloaded. Download again?" lands there).
+- **Phone** (narrow or touch): a **bottom sheet**: full width, on the bottom edge, at most 92 % of the
+  height, rounded top corners (still only the dialog surface), buttons 44 px, nothing scrolls sideways.
+- **Motion:** a 120 ms fade and rise when it opens; none under `prefers-reduced-motion`.
+
+The guard opens the dialog for each kind on a computer and on a phone (the media type alone, a
+series with errors, a video, a video with the subscription, a channel with the whole-channel option,
+a feed).
+
 ## A result with a thumbnail (the search, #135)
 
 A hit of a source that has pictures (YouTube, Internet Archive, Wikimedia Commons, LibriVox) is a
@@ -288,7 +327,8 @@ On a computer (default window) and on a phone (360 px), for every page and tab, 
 and the open states (the cancel question, the two-step remove, the subscription Settings window and
 the how-to window), and for the search results with pictures (mixed with a source without, the
 second one with the pointer on a picture so the icon shows) and the podcast results (#136: a show,
-its subscribe editor, its open episodes and the channel editor of a video):
+its subscribe editor, its open episodes and the channel editor of a video), and the download dialog
+of every kind (#140, above):
 
 - **frame**: a visible element that is not on the `framed` list has a border on three or more sides,
   or rounded corners together with a border or a background;

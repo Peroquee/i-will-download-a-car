@@ -23,7 +23,7 @@ ${DASHBOARD_PRIO_ON}    {"active": [{"id": 9003, "label": "A download with high 
 Every Page Follows The Design On A Computer
     [Documentation]    Each page and tab as the admin sees it.
     [Template]    Screen Follows The Design
-    desktop    input-youtube        /                    id:youtube-fields
+    desktop    input                /                    id:link
     desktop    search               /search              id:search-query
     desktop    dashboard-overview   /dashboard#overview  id:dash-overview
     desktop    dashboard-jobs       /dashboard#jobs      id:dash-jobs-view
@@ -38,7 +38,7 @@ Every Page Follows The Design On A Phone
     [Template]    Screen Follows The Design
     [Setup]       Open A Phone    360    740
     [Teardown]    Close The Phone
-    phone    input-youtube        /                    id:youtube-fields
+    phone    input                /                    id:link
     phone    search               /search              id:search-query
     phone    dashboard-overview   /dashboard#overview  id:dash-overview
     phone    dashboard-jobs       /dashboard#jobs      id:dash-jobs-view
@@ -48,10 +48,14 @@ Every Page Follows The Design On A Phone
     phone    settings-account     /settings#account    id:settings-account
     phone    settings-users       /settings#users      id:settings-users
 
-The Other Input Modes Follow The Design
-    [Template]    Input Mode Follows The Design
-    podcast
-    magnet
+The Download Dialogs Follow The Design On A Computer
+    [Documentation]    The dialog of #140 for each kind, on a computer; the phone's sheet is the next case.
+    Every Download Dialog Follows The Design    desktop
+
+The Download Dialogs Follow The Design On A Phone
+    [Setup]       Open A Phone    360    740
+    [Teardown]    Close The Phone
+    Every Download Dialog Follows The Design    phone
 
 The Sign-in Page Follows The Design
     [Teardown]    Sign In Again
@@ -79,12 +83,34 @@ Screen Follows The Design
     Settle The Page
     Audit The Screen    ${kind}    ${name}
 
-Input Mode Follows The Design
-    [Arguments]    ${mode}
+Every Download Dialog Follows The Design
+    [Arguments]    ${kind}
     Go To    ${BASE_URL}/
-    Wait Until Element Is Visible    id:youtube-fields    timeout=15s
-    Select Mode    ${mode}
-    Audit The Screen    desktop    input-${mode}
+    Reload Page
+    Wait Until Element Is Visible    id:link    timeout=15s
+    Open The Dialog    magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa    magnet
+    Audit The Screen    ${kind}    dialog-magnet-type-only
+    Choose The Media Type    series
+    Audit The Screen    ${kind}    dialog-magnet-series
+    Submit The Dialog
+    Wait Until Element Is Visible    id:dl-error
+    Audit The Screen    ${kind}    dialog-magnet-errors
+    Close The Dialog
+    Open The Dialog    https://www.youtube.com/watch?v=aqz-KE-bpKQ    video
+    Wait Until Keyword Succeeds    20s    0.5s    Textfield Value Should Be    id:f-yt-title    Big Buck Bunny
+    Audit The Screen    ${kind}    dialog-video
+    Select Checkbox    id:subscribe
+    Wait Until Element Is Visible    id:yt-backfill-row
+    Audit The Screen    ${kind}    dialog-video-subscribe
+    Close The Dialog
+    Open The Dialog    https://www.youtube.com/channel/UCDialogChannelAbCdEfG12    channel
+    Select Checkbox    id:ch-whole
+    Audit The Screen    ${kind}    dialog-channel
+    Close The Dialog
+    Open The Dialog    https://example.org/feed.xml    feed
+    Wait Until Keyword Succeeds    20s    0.5s    Textfield Value Should Be    id:f-podcast    Seeded Podcast
+    Audit The Screen    ${kind}    dialog-feed
+    Close The Dialog
 
 Open Every Question And Window
     [Arguments]    ${kind}
@@ -237,7 +263,7 @@ Sign In Again
     [Documentation]    Teardown of the sign-in page case: the signed-out page asked the API without a session
     ...    (401), which is what that page does, so only the sign-in itself is checked afterwards.
     Sign In As Admin
-    Wait Until Element Is Visible    id:youtube-fields    timeout=15s
+    Wait Until Element Is Visible    id:link    timeout=15s
 
 Settle The Page
     [Documentation]    Let the page's own refresh and the fonts finish so the picture and the sizes are final.

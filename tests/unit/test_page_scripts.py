@@ -93,6 +93,18 @@ def page(path="/", hash_="", language="en-US", steps=None, answers=None) -> dict
     return json.loads(result.stdout)
 
 
+MAGNET_LINK = "magnet:?xt=urn:btih:" + "a" * 40
+
+
+def open_dialog(link, *more):
+    """Paste an address and press "Continue": the download dialog (#140) opens."""
+    return [{"set": "#link", "value": link}, {"submit": "#form"}, *more]
+
+
+def submit_dialog(*more):
+    return [{"submit": "#dl-form"}, *more]
+
+
 @needs_node
 @pytest.mark.parametrize(
     ("path", "hash_", "language"),
@@ -1007,13 +1019,14 @@ def test_options_arriving_late_fill_the_account_menu_selects():
 
 @needs_node
 def test_the_resolution_dropdown_is_hidden_for_podcast_and_audio_only():
-    video = page("/", steps=[{"read": "#yt-resolution-row"}])
+    video = page("/", steps=[*open_dialog(VIDEO), {"read": "#yt-resolution-row"}])
     assert video["errors"] == [], video["errors"]
     assert video["reads"]["#yt-resolution-row"]["hidden"] is False
 
     podcast = page(
         "/",
         steps=[
+            *open_dialog(VIDEO),
             {"set": "#yt-target", "value": "podcast"},
             {"fire": "#yt-target", "type": "change"},
             {"read": "#yt-resolution-row"},
@@ -1025,6 +1038,7 @@ def test_the_resolution_dropdown_is_hidden_for_podcast_and_audio_only():
     audio = page(
         "/",
         steps=[
+            *open_dialog(VIDEO),
             {"set": "#yt-target", "value": "podcast"},
             {"fire": "#yt-target", "type": "change"},
             {"check": "#yt-audio", "value": True},
@@ -1041,14 +1055,12 @@ def test_a_bad_season_is_a_field_error_and_nothing_is_sent():
     out = page(
         "/",
         steps=[
-            {"check": "#mode-magnet", "value": True},
-            {"fire": "#mode-magnet", "type": "change"},
+            *open_dialog(MAGNET_LINK),
             {"set": "#media-type", "value": "series"},
             {"fire": "#media-type", "type": "change"},
-            {"set": "#link", "value": "magnet:?xt=urn:btih:" + "a" * 40},
             {"set": "#f-series-title", "value": "Tatort"},
             {"set": "#f-season", "value": "x"},
-            {"submit": "#form"},
+            {"submit": "#dl-form"},
             {"read": "#f-season-error"},
         ],
     )
@@ -1064,15 +1076,13 @@ def test_a_multi_season_spec_with_an_episode_is_a_field_error_and_nothing_is_sen
     out = page(
         "/",
         steps=[
-            {"check": "#mode-magnet", "value": True},
-            {"fire": "#mode-magnet", "type": "change"},
+            *open_dialog(MAGNET_LINK),
             {"set": "#media-type", "value": "series"},
             {"fire": "#media-type", "type": "change"},
-            {"set": "#link", "value": "magnet:?xt=urn:btih:" + "a" * 40},
             {"set": "#f-series-title", "value": "Tatort"},
             {"set": "#f-season", "value": "1-3"},
             {"set": "#f-episode", "value": "5"},
-            {"submit": "#form"},
+            {"submit": "#dl-form"},
             {"read": "#f-episode-error"},
         ],
     )
@@ -1088,14 +1098,12 @@ def test_a_season_range_is_submitted():
     out = page(
         "/",
         steps=[
-            {"check": "#mode-magnet", "value": True},
-            {"fire": "#mode-magnet", "type": "change"},
+            *open_dialog(MAGNET_LINK),
             {"set": "#media-type", "value": "series"},
             {"fire": "#media-type", "type": "change"},
-            {"set": "#link", "value": "magnet:?xt=urn:btih:" + "a" * 40},
             {"set": "#f-series-title", "value": "Tatort"},
             {"set": "#f-season", "value": "1-3"},
-            {"submit": "#form"},
+            {"submit": "#dl-form"},
             {"read": "#f-season-error"},
         ],
     )
@@ -1107,13 +1115,13 @@ def test_a_season_range_is_submitted():
 @needs_node
 def test_the_high_priority_checkbox_marks_the_job():
     steps = [
-        {"check": "#mode-magnet", "value": True},
-        {"fire": "#mode-magnet", "type": "change"},
-        {"set": "#link", "value": "magnet:?xt=urn:btih:" + "a" * 40},
+        *open_dialog(MAGNET_LINK),
+        {"set": "#media-type", "value": "movies"},
+        {"fire": "#media-type", "type": "change"},
         {"set": "#f-movie-title", "value": "A Film"},
         {"set": "#f-year", "value": "2000"},
         {"check": "#high-priority", "value": True},
-        {"submit": "#form"},
+        {"submit": "#dl-form"},
     ]
     out = page("/", steps=steps)
     assert out["errors"] == [], out["errors"]
@@ -1130,12 +1138,11 @@ def test_a_youtube_link_is_looked_up_and_submitted_without_a_native_submit():
     out = page(
         "/",
         steps=[
-            {"set": "#link", "value": VIDEO},
-            {"fire": "#link", "type": "input"},
+            *open_dialog(VIDEO),
             {"tick": 1},
             {"read": "#f-yt-title"},
             {"read": "#f-channel"},
-            {"submit": "#form"},
+            {"submit": "#dl-form"},
             {"read": "#result"},
         ],
     )
@@ -1145,6 +1152,7 @@ def test_a_youtube_link_is_looked_up_and_submitted_without_a_native_submit():
     assert out["reads"]["#f-channel"]["value"] == "Blender"
     assert ["POST", "/api/youtube/download"] in out["fetched"], "the job was requested"
     assert out["prevented"]["#form"] is True, "the browser's own form submission is stopped"
+    assert out["prevented"]["#dl-form"] is True, "and the dialog's too"
     assert "Job #1" in out["reads"]["#result"]["text"]
 
 
@@ -1216,9 +1224,9 @@ def test_the_page_names_its_version_in_the_meta_tag():
 
 
 def probe_steps(*extra):
+    """Paste the video address, press "Continue" and let the lookup of the dialog answer."""
     return [
-        {"set": "#link", "value": VIDEO},
-        {"fire": "#link", "type": "input"},
+        *open_dialog(VIDEO),
         {"tick": 1},
         {"read": "#probe-status"},
         *extra,
@@ -1233,7 +1241,7 @@ BOT = {"__status": 502, "body": {"detail": "YouTube wants proof", "kind": "bot_c
 
 
 @needs_node
-def test_a_bot_check_is_explained_next_to_the_address_in_german_and_the_fields_stay_editable():
+def test_a_bot_check_is_explained_in_the_dialog_in_german_and_the_fields_stay_editable():
     out = page(
         "/",
         language="de-DE",
@@ -1260,7 +1268,7 @@ def test_after_a_failed_lookup_the_job_can_be_submitted_with_channel_and_title_t
         steps=probe_steps(
             {"set": "#f-channel", "value": "Blender Foundation"},
             {"set": "#f-yt-title", "value": "Big Buck Bunny"},
-            {"submit": "#form"},
+            {"submit": "#dl-form"},
             {"read": "#result"},
         ),
     )
@@ -1296,39 +1304,25 @@ def test_every_failure_of_the_lookup_says_why_and_that_it_can_be_typed_in(status
 
 
 @needs_node
-@pytest.mark.parametrize("event", ["input", "change", "blur", "paste"])
-def test_every_way_an_address_arrives_starts_the_lookup(event):
-    out = page(
-        "/",
-        steps=[
-            {"set": "#link", "value": VIDEO},
-            {"fire": "#link", "type": event},
-            {"tick": 1},  # a paste is handled one timer later ...
-            {"tick": 1},  # ... and then the lookup itself waits half a second
-            {"read": "#f-yt-title"},
-        ],
-    )
+def test_the_lookup_starts_when_the_dialog_opens_and_not_while_typing_or_pasting():
+    quiet = [{"set": "#link", "value": VIDEO}]
+    for event in ("input", "change", "blur", "paste"):
+        quiet += [{"fire": "#link", "type": event}, {"tick": 1}]
+    out = page("/", steps=quiet)
+    assert out["errors"] == [], out["errors"]
+    assert posts(out, "/api/youtube/probe") == [], "nothing is asked until the person continues"
+    out = page("/", steps=[*quiet, {"submit": "#form"}, {"tick": 1}, {"read": "#f-yt-title"}])
     assert len(posts(out, "/api/youtube/probe")) == 1
     assert out["reads"]["#f-yt-title"]["value"] == "Big Buck Bunny"
 
 
 @needs_node
-def test_one_paste_that_fires_several_events_asks_youtube_once():
-    steps = [{"set": "#link", "value": VIDEO}]
-    for event in ("paste", "input", "change", "blur"):
-        steps += [{"fire": "#link", "type": event}, {"tick": 1}]
-    steps += [{"tick": 1}]
-    out = page("/", steps=steps)
-    assert len(posts(out, "/api/youtube/probe")) == 1
-
-
-@needs_node
-def test_a_failed_lookup_is_tried_again_on_the_next_change_but_a_good_one_is_not():
-    again = [{"fire": "#link", "type": "blur"}, {"tick": 1}]
-    failed = page("/", answers={"POST /api/youtube/probe": BOT}, steps=probe_steps(*again))
-    assert len(posts(failed, "/api/youtube/probe")) == 2
-    good = page("/", steps=probe_steps(*again))
-    assert len(posts(good, "/api/youtube/probe")) == 1
+def test_a_lookup_is_made_once_for_each_opening_of_the_dialog():
+    close = [{"click": "#dl-cancel"}]
+    twice = page("/", steps=[*probe_steps(), *close, {"submit": "#form"}, {"tick": 1}])
+    assert len(posts(twice, "/api/youtube/probe")) == 2
+    once = page("/", steps=[*probe_steps(), {"tick": 1}, {"tick": 1}])
+    assert len(posts(once, "/api/youtube/probe")) == 1
 
 
 @needs_node
@@ -1336,21 +1330,63 @@ def test_a_different_address_is_looked_up_again():
     other = "https://youtu.be/dQw4w9WgXcQ"
     out = page(
         "/",
-        steps=probe_steps(
-            {"set": "#link", "value": other}, {"fire": "#link", "type": "input"}, {"tick": 1}
-        ),
+        steps=[*probe_steps(), {"click": "#dl-cancel"}, *open_dialog(other), {"tick": 1}],
     )
-    assert len(posts(out, "/api/youtube/probe")) == 2
+    assert [
+        json.loads(item["body"]) for item in out["sent"] if item["url"] == "/api/youtube/probe"
+    ] == [{"url": VIDEO}, {"url": other}]
 
 
-def test_the_lookup_answer_sits_in_the_address_row_before_the_mode_choice():
+@needs_node
+def test_an_answer_that_comes_after_the_dialog_was_closed_fills_nothing():
+    out = page(
+        "/",
+        answers={"POST /api/youtube/probe": {"__hold": True}},
+        steps=[
+            *open_dialog(VIDEO),
+            {"click": "#dl-cancel"},
+            {"release": "POST /api/youtube/probe", "answer": {"title": "Late", "channel": "Late"}},
+            {"tick": 1},
+            {"read": "#f-yt-title"},
+            {"read": "#download-dialog"},
+        ],
+    )
+    assert out["errors"] == [], out["errors"]
+    assert out["reads"]["#f-yt-title"]["value"] == ""
+    assert out["reads"]["#download-dialog"]["open"] is False
+
+
+@needs_node
+def test_what_the_person_typed_while_the_lookup_ran_is_kept():
+    out = page(
+        "/",
+        answers={"POST /api/youtube/probe": {"__hold": True}},
+        steps=[
+            *open_dialog(VIDEO),
+            {"set": "#f-yt-title", "value": "My own title"},
+            {
+                "release": "POST /api/youtube/probe",
+                "answer": {"title": "Big Buck Bunny", "channel": "Blender"},
+            },
+            {"tick": 1},
+            {"read": "#f-yt-title"},
+            {"read": "#f-channel"},
+        ],
+    )
+    assert out["reads"]["#f-yt-title"]["value"] == "My own title"
+    assert out["reads"]["#f-channel"]["value"] == "Blender"
+
+
+def test_the_lookup_answer_sits_at_the_top_of_the_dialog_before_the_fields():
     from ytp.web import STATIC_DIR as static
 
     html = (static / "index.html").read_text(encoding="utf-8")
     assert (
-        html.index('id="link-error"')
+        html.index('id="dl-title"')
+        < html.index('id="dl-source"')
         < html.index('id="probe-status"')
-        < html.index('id="mode-label"')
+        < html.index('id="dl-error"')
+        < html.index('id="dl-video"')
     )
     assert html.count('id="probe-status"') == 1
 
@@ -1992,7 +2028,7 @@ def subscribe_steps(backfill):
         {"fire": "#subscribe", "type": "change"},
         {"read": "#yt-backfill-row"},
         {"set": "#yt-backfill", "value": backfill},
-        {"submit": "#form"},
+        {"submit": "#dl-form"},
         {"read": "#result"},
         {"read": "#yt-backfill-error"},
     )
@@ -2072,8 +2108,7 @@ STARTED = {
 def podcast_feed_steps(*more):
     """Paste a feed address and let the lookup answer."""
     return [
-        {"set": "#link", "value": FEED_URL},
-        {"fire": "#link", "type": "input"},
+        *open_dialog(FEED_URL),
         {"tick": 1},
         {"read": "#pc-all-note"},
         *more,
@@ -2130,7 +2165,7 @@ def test_the_german_note_is_german():
 def submit_all(*extra):
     return [
         {"check": "#pc-all", "value": True},
-        {"submit": "#form"},
+        {"submit": "#dl-form"},
         {"read": "#pc-all-confirm"},
         {"read": "#result"},
         *extra,
@@ -2140,7 +2175,7 @@ def submit_all(*extra):
 @needs_node
 def test_all_episodes_asks_first_and_only_the_second_press_starts_it():
     out = podcast_page(
-        steps=submit_all({"submit": "#form"}, {"read": "#result"}),
+        steps=submit_all({"submit": "#dl-form"}, {"read": "#result"}),
         answers={"POST /api/podcasts/backlog": {"__status": 201, "body": STARTED}},
     )
     assert out["errors"] == [], out["errors"]
@@ -2156,10 +2191,10 @@ def test_ticking_the_box_again_takes_the_question_back():
     out = podcast_page(
         steps=[
             {"check": "#pc-all", "value": True},
-            {"submit": "#form"},
+            {"submit": "#dl-form"},
             {"fire": "#pc-all", "type": "change"},
             {"read": "#pc-all-confirm"},
-            {"submit": "#form"},
+            {"submit": "#dl-form"},
         ],
     )
     assert out["reads"]["#pc-all-confirm"]["hidden"] is True
@@ -2170,7 +2205,7 @@ def test_ticking_the_box_again_takes_the_question_back():
 def test_with_too_little_room_it_says_so_and_never_starts():
     out = podcast_page(
         {"space_ok": False},
-        steps=submit_all({"submit": "#form"}),
+        steps=submit_all({"submit": "#dl-form"}),
     )
     text = out["reads"]["#pc-all-confirm"]["text"]
     assert "not enough free space" in text
@@ -2193,13 +2228,13 @@ def test_a_refusal_for_lack_of_space_is_explained():
     refusal = {"__status": 409, "body": {"detail": "x", "kind": "not_enough_space"}}
     out = page(
         "/",
-        steps=podcast_feed_steps(*submit_all({"submit": "#form"}, {"read": "#result"})),
+        steps=podcast_feed_steps(*submit_all({"submit": "#dl-form"}, {"read": "#dl-error"})),
         answers={
             "POST /api/podcasts/probe": {**FEED_ANSWER, "catalogue": None},
             "POST /api/podcasts/backlog": refusal,
         },
     )
-    text = out["reads"]["#result"]["text"]
+    text = out["reads"]["#dl-error"]["text"]
     assert "could not be started" in text
     assert "not enough free space" in text
 
@@ -2208,7 +2243,7 @@ def test_a_refusal_for_lack_of_space_is_explained():
 def test_joining_a_run_that_goes_is_said():
     joined = {**STARTED, "started": False, "joined": True}
     out = podcast_page(
-        steps=submit_all({"submit": "#form"}, {"read": "#result"}),
+        steps=submit_all({"submit": "#dl-form"}, {"read": "#result"}),
         answers={"POST /api/podcasts/backlog": joined},
     )
     assert "already running; you are part of it" in out["reads"]["#result"]["text"]
@@ -2220,8 +2255,8 @@ def test_all_episodes_works_together_with_subscribing_and_without_one():
         steps=[
             {"check": "#pc-subscribe", "value": True},
             {"check": "#pc-all", "value": True},
-            {"submit": "#form"},
-            {"submit": "#form"},
+            {"submit": "#dl-form"},
+            {"submit": "#dl-form"},
             {"read": "#result"},
         ],
         answers={
@@ -2241,7 +2276,7 @@ def test_all_episodes_alone_is_enough_to_send_the_form():
     out = podcast_page(
         steps=[
             {"check": "#pc-all", "value": True},
-            {"submit": "#form"},
+            {"submit": "#dl-form"},
             {"read": "#pc-episode-error"},
         ]
     )
@@ -2250,7 +2285,7 @@ def test_all_episodes_alone_is_enough_to_send_the_form():
 
 @needs_node
 def test_without_any_choice_the_form_still_asks_for_one():
-    out = podcast_page(steps=[{"submit": "#form"}, {"read": "#pc-episode-error"}])
+    out = podcast_page(steps=[{"submit": "#dl-form"}, {"read": "#pc-episode-error"}])
     assert (
         out["reads"]["#pc-episode-error"]["text"]
         == "Please choose an episode or subscribe to the podcast."
@@ -2483,6 +2518,7 @@ def test_the_subscription_resolution_field_is_offered_when_subscribing_to_a_chan
     out = page(
         "/",
         steps=[
+            *open_dialog(VIDEO),
             {"check": "#subscribe", "value": True},
             {"fire": "#subscribe", "type": "change"},
             {"read": "#yt-sub-resolution-row"},
@@ -2498,6 +2534,7 @@ def test_a_podcast_subscription_has_no_resolution_field():
     out = page(
         "/",
         steps=[
+            *open_dialog(VIDEO),
             {"set": "#yt-target", "value": "podcast"},
             {"fire": "#yt-target", "type": "change"},
             {"check": "#subscribe", "value": True},
@@ -2515,6 +2552,7 @@ def test_without_the_right_the_subscription_resolution_field_is_not_offered():
         "/",
         answers={"/api/youtube/options": options(can_choose=False)},
         steps=[
+            *open_dialog(VIDEO),
             {"check": "#subscribe", "value": True},
             {"fire": "#subscribe", "type": "change"},
             {"read": "#yt-sub-resolution-row"},
@@ -3380,7 +3418,7 @@ def test_the_subscription_resolution_is_sent_with_the_subscription():
             {"check": "#subscribe", "value": True},
             {"fire": "#subscribe", "type": "change"},
             {"set": "#yt-sub-resolution", "value": "720"},
-            {"submit": "#form"},
+            {"submit": "#dl-form"},
         ),
     )
     assert out["errors"] == [], out["errors"]
