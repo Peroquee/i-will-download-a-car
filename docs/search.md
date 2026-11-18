@@ -209,9 +209,11 @@ switch under *Settings > Experimental* (`PATCH /api/settings/search`).
   once (no paging); the adapter cuts the requested page out of that answer (`max_hits` = 100) and
   keeps a query's parsed answer in memory for ten minutes, so paging asks the API only once. An
   empty search answers with one placeholder (`id "0"`, "No results returned") that is dropped.
-* **Resolve:** `GET https://apibay.org/t.php?id=<id>`; the magnet link is built in the adapter
-  from the validated 40-hex `info_hash`, the sanitised name and a fixed tracker list, then checked
-  again by `check_plan()` (`infohash_from_magnet`). From there it runs like any magnet job.
+* **Resolve:** `GET https://apibay.org/t.php?id=<id>` after a restart; a hit still in the
+  recent-search memory is resolved from its raw search entry, so a bulk download does not make
+  one request per hit. The magnet link is built in the adapter from the validated 40-hex
+  `info_hash`, the sanitised name and a fixed tracker list, then checked again by
+  `check_plan()` (`infohash_from_magnet`). From there it runs like any magnet job.
 * **Library:** the API's category suggests the target (1xx music/audiobooks, 201/207/211 movies,
   205/208/212 series; an `SxxEyy` in the name means series). Year, season, episode and
   artist/author are prefilled from the name where it allows; the user checks them before the

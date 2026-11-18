@@ -261,6 +261,16 @@ def test_paging_cuts_the_one_answer_into_pages():
     assert adapter.search("x", 4, deadline(), offset=100) == []
 
 
+def test_a_download_from_a_recent_search_needs_no_second_api_request():
+    fetcher = FixtureFetcher("search.json")
+    adapter = adapter_for(fetcher)
+    assert adapter.search("big buck bunny", 4, deadline())
+    plan = adapter.resolve("5316077", deadline())
+    assert plan.kind == "torrent"
+    assert plan.url.startswith("magnet:?xt=urn:btih:")
+    assert [urlsplit(url).path for url, _ in fetcher.calls] == ["/q.php"]
+
+
 def test_paging_through_one_search_asks_the_api_only_once():
     fetcher = FixtureFetcher("search.json")
     adapter = adapter_for(fetcher)
