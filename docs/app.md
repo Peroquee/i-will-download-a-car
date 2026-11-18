@@ -364,8 +364,9 @@ variables above set.
 
 ## The submission form (issue #25)
 
-`GET /` (through the proxy: `http://<vm>/`) is the form: one text field for a link, a
-YouTube/Magnet toggle, and the fields of the chosen branch. Plain HTML, CSS and two small scripts
+`GET /` (through the proxy: `http://<vm>/`) is the form: **one text field for a link and a
+Continue button** (#140). Continue works out what was pasted and opens the **download dialog** with
+only the fields of that kind (docs/design.md, "The download dialog"). Plain HTML, CSS and a few small scripts
 from `app/ytp/static/`; **nothing is loaded from another site** (no CDN, no web font; a test
 fails if a page file mentions one) and the content security policy allows only this site's own
 scripts and styles.
@@ -410,8 +411,8 @@ Not part of this form: the how-to guide (#33).
 
 ## Podcasts in the form (issue #34)
 
-A third type, **Podcast**, is picked automatically for any web address that is not YouTube. On
-paste the page asks `POST /api/podcasts/probe` and fills the folder name and a list of episodes
+A third kind, **podcast feed**, is recognised for any web address that is not YouTube. When the
+dialog opens the page asks `POST /api/podcasts/probe` and fills the folder name and a list of episodes
 (newest first); *Add* sends `POST /api/podcasts/episode` for the chosen episode and/or
 `POST /api/podcasts` for the subscription and, with **All episodes**, `POST /api/podcasts/backlog`
 (after a question that says how many episodes and how much space, answered by pressing *Add* again),

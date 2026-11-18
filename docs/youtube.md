@@ -102,8 +102,10 @@ so the id is looked up **once**, when subscribing, and stored.
 - `POST /api/subscriptions {"channel": ..., "name": ..., "backfill": 0}`. `channel` can be the
   channel id, an `@handle`, a `youtube.com/channel/UC...`, `youtube.com/@handle` or the old-style
   `youtube.com/c/name` / `youtube.com/user/name` address (optionally with a tab like `/videos`),
-  or the address of **one video** (which is how the form subscribes: the channel is read from the
-  video). All of them end in the same stored `UC...` id (`tests/system/test_c20_channel_listing.py`
+  or the address of **one video** (which is how a video's "Subscribe to the channel" tick works:
+  the channel is read from the video). The input page also takes a channel address itself (#140):
+  it opens the subscribe dialog, which offers "Load whole channel" (never a single video's dialog; for a
+  channel that is already subscribed the subscriptions page offers it). All of them end in the same stored `UC...` id (`tests/system/test_c20_channel_listing.py`
   checks `@mkbhd`, `/c/mkbhd`, `/user/marquesbrownlee`, `/channel/UC...` against real YouTube).
   Everything else is refused with a message, the same way as for videos (other sites, ports,
   logins, playlists), and what yt-dlp gets is rebuilt from the parsed value. The lookup uses the same proxy and

@@ -1,4 +1,4 @@
-// Runs the page's real scripts (logic.js, dashboard.js, auth.js, search.js, app.js) against the real index.html in a
+// Runs the page's real scripts (logic.js, dashboard.js, auth.js, search.js, dialog.js, app.js) against the real index.html in a
 // small DOM written for this purpose, and reports what happened. Not a browser: no layout and no
 // CSS; but every script error that does not depend on one shows up, and that is what a page
 // whose scripts "do not run to the end" (issue #43) needs.
@@ -54,6 +54,7 @@ class El {
   }
   set value(v) { this._value = String(v); }
   get options() { return this.querySelectorAll("option"); }
+  contains(other) { for (let n = other; n; n = n.parentNode) if (n === this) return true; return false; }
   get dataset() {
     const el = this;
     return new Proxy({}, {
@@ -201,7 +202,7 @@ function run(file) {
   try { new Function("window", "document", "navigator", "fetch", code)(window, document, navigator, fetchStub); }
   catch (e) { errors.push({ file, message: String(e && e.message), stack: String(e && e.stack).split("\n").slice(0, 6).join("\n") }); }
 }
-for (const f of ["dashboard.js", "auth.js", "search.js", "app.js"]) run(f);   // the order the page loads them in (logic.js is window.Logic)
+for (const f of ["dashboard.js", "auth.js", "search.js", "dialog.js", "app.js"]) run(f);   // the order the page loads them in (logic.js is window.Logic)
 function select(sel, nth = 0) { const el = document.querySelectorAll(sel)[nth]; if (!el) throw new Error("no element for " + sel + (nth ? " #" + nth : "")); return el; }
 const pause = (ms = 15) => new Promise((resolve) => setTimeout(resolve, ms));
 (async () => {
