@@ -141,9 +141,7 @@ async def search_stream(body: SearchStreamRequest, request: Request) -> Response
     if body.sources is not None and len(body.sources) > MAX_SOURCES:
         return problem(422, "too many sources")
     try:
-        stream = service.open_stream(
-            body.query, request.state.account.id, sources=body.sources
-        )
+        stream = service.open_stream(body.query, request.state.account.id, sources=body.sources)
     except (InvalidQuery, InvalidPage, UnknownSource) as error:
         return problem(422, str(error))
     except SearchBusy as error:

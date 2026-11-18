@@ -40,8 +40,7 @@ def database(tmp_path):
 
 def many(source: str, count: int, **extra):
     return [
-        result(source, f"id{number:04d}", f"{source} {number}", **extra)
-        for number in range(count)
+        result(source, f"id{number:04d}", f"{source} {number}", **extra) for number in range(count)
     ]
 
 
@@ -72,9 +71,7 @@ def test_the_fast_source_is_delivered_before_the_slow_one(tmp_path, database):
 
 def test_a_slow_source_becomes_its_own_warning_event(tmp_path, database):
     fast = FakeAdapter(spec_for("fast"), [result("fast", "a")])
-    slow = FakeAdapter(
-        spec_for("slow"), [result("slow", "b")], delay=1.5, honour_deadline=False
-    )
+    slow = FakeAdapter(spec_for("slow"), [result("slow", "b")], delay=1.5, honour_deadline=False)
     stream = service(tmp_path, database, fast, slow, source_timeout=0.1).open_stream("bunny", 1)
     found = events(stream)
     by_source = {item["source"]: item for item in source_events(found)}
@@ -145,14 +142,14 @@ def test_the_first_ten_are_offered_to_the_background_warmer(tmp_path, database):
     picture = "https://img.example/a.png"
     hits = [
         result(
-            "pics", f"id{number:02d}", thumbnail_url=f"{picture}?{number}",
+            "pics",
+            f"id{number:02d}",
+            thumbnail_url=f"{picture}?{number}",
             **{"description": ""},
         )
         for number in range(12)
     ]
-    adapter = FakeAdapter(
-        spec_for("pics", thumbnail_hosts=("img.example",)), results=hits
-    )
+    adapter = FakeAdapter(spec_for("pics", thumbnail_hosts=("img.example",)), results=hits)
     warmed: list[tuple[str, list[str]]] = []
     svc = service(tmp_path, database, adapter)
     svc.set_thumb_prewarm(lambda source, ids: warmed.append((source, ids)))

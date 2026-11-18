@@ -994,9 +994,7 @@ class SearchService:
         views = self._views(data.results, account_id)
         if offset == 0 and self._thumb_prewarm is not None:
             shown = [
-                result.item_id
-                for result in data.results[:FIRST_SLICE]
-                if result.thumbnail_url
+                result.item_id for result in data.results[:FIRST_SLICE] if result.thumbnail_url
             ]
             if shown:
                 try:
