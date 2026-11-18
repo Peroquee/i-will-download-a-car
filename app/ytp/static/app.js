@@ -3,6 +3,7 @@
   "use strict";
 
   var L = window.Logic;
+  var Modal = window.Modal;   // the one open/close of every dialog (modal.js, #140)
   var $ = function (id) { return document.getElementById(id); };
   var I18N = JSON.parse($("i18n").textContent);
   var lang = "en";
@@ -1667,11 +1668,7 @@
       settingsError("");
       renderSettings();
       document.body.classList.add("modal-open");   // the page behind does not scroll
-      if (typeof dialog.showModal === "function") {
-        if (!dialog.open) dialog.showModal();   // Esc closes it, focus stays inside
-      } else {
-        dialog.setAttribute("open", "");
-      }
+      Modal.open(dialog);   // Esc closes it, focus stays inside
       (settingsKind() === "channel" ? $("sub-settings-resolution") : settingsControls.first).focus();
     }).catch(function () {
       settingsFor = null;   // whatever went wrong: the next click must be able to try again
@@ -1680,9 +1677,7 @@
   }
 
   function closeSettings() {
-    var dialog = $("sub-settings");
-    if (typeof dialog.close === "function") dialog.close();
-    else dialog.removeAttribute("open");
+    Modal.close($("sub-settings"));
     settingsClosed();   // at once: the browser's own "close" event comes later (and Esc has only that one)
   }
 
@@ -1905,21 +1900,16 @@
   /* ---------------------------------------------------------------- How to guide (#33) */
 
   function openHowto() {
-    var dialog = $("howto");
-    if (typeof dialog.showModal === "function") {
-      if (!dialog.open) dialog.showModal();   // Esc closes it, focus stays inside, then returns here
-    } else {
-      dialog.setAttribute("open", "");
-    }
+    Modal.open($("howto"));   // Esc closes it, focus stays inside, then returns here
   }
 
   function closeHowto() {
-    var dialog = $("howto");
-    if (typeof dialog.close === "function") dialog.close();
-    else dialog.removeAttribute("open");
+    Modal.close($("howto"));
   }
 
   function startHowto() {
+    Modal.attach($("howto"));
+    Modal.attach($("sub-settings"));
     $("howto-open").addEventListener("click", openHowto);
     $("howto-close").addEventListener("click", closeHowto);
     // A click on the dark area around the guide (the dialog element itself) closes it.

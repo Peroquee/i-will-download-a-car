@@ -95,7 +95,7 @@
    {
     "name": "ghost small touch",
     "look": "minh44 minw44 pad4/10 font12/400 radius10 bg rgb(36, 52, 68) ink rgb(233, 228, 216) border1",
-    "only": "button.queue-handle, button.priority-toggle, button.alert-dismiss"
+    "only": "button.queue-handle, button.priority-toggle, button.alert-dismiss, button.modal-close"
    },
    {
     "name": "ghost small touch, switched on",
@@ -151,5 +151,18 @@
     "background": "rgb(36, 52, 68)"
    }
   ]
+ },
+ "dialogs": {
+  "selector": "dialog.modal[open]",
+  "phoneBelow": 700,
+  "phoneMargin": 16,
+  "width": [560, 720],
+  "radius": [8, 12],
+  "topVh": 10,
+  "topTolerance": 2,
+  "centreTolerance": 2,
+  "bottomGap": 8,
+  "footPadding": 30,
+  "why": "one dialog look for the download dialog, the subscription Settings window and the How-to guide (#140)"
  }
 }

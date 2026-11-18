@@ -204,7 +204,7 @@ button.queue-handle { cursor: grab; touch-action: none; }
    of the class; nothing is stretched to a taller neighbour. */
 @media (pointer: coarse) {
   button.small { min-height: 44px; }
-  button.queue-handle, button.priority-toggle, button.alert-dismiss { min-width: 44px; }
+  button.queue-handle, button.priority-toggle, button.alert-dismiss, button.modal-close { min-width: 44px; }
 }
 .result { margin: 0; font-size: 14px; min-height: 0; }
 .result:empty { display: none; }
@@ -299,35 +299,44 @@ button.queue-handle { cursor: grab; touch-action: none; }
 .row-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 /* Delete and remove buttons: crimson (#56, #58). */
 button.danger { background: var(--danger-bg); border-color: var(--danger-bg); color: var(--danger-ink); }
-dialog.howto {
-  width: min(720px, calc(100% - 24px));
-  max-height: calc(100% - 24px);
-  padding: 20px;
+/* One dialog look for the download dialog, the subscription Settings window and the How-to guide
+   (#140, docs/design.md "The dialog"): centred, 10 vh from the top, on a computer and on a phone
+   (16 px at each side there); a header with the title and a close button, a body that scrolls by
+   itself, a footer with the buttons on the right, thin lines between the three. No bottom sheet. */
+dialog.modal {
+  width: min(600px, calc(100% - 32px));
+  max-width: calc(100% - 32px);   /* the browser's own rule keeps 2em and 6px: 16 px at each side here */
+  max-height: 80vh;
+  margin: 10vh auto auto;
+  padding: 0;
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: 10px; /* the rounding of the buttons and inputs: a dialog is not sharper than its controls */
   background: var(--panel);
   color: var(--ink);
-  overflow-y: auto;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
 }
-dialog.howto::backdrop { background: rgba(0, 0, 0, 0.65); }
-/* The subscription's Settings window (#79): narrower than the guide; the page behind stays put. */
-dialog.sub-settings { width: min(520px, calc(100% - 24px)); }
-dialog.sub-settings form { display: grid; gap: 12px; }
-/* The download dialog (#140): the one window every download and subscription goes through. A
-   computer gets it in the middle; a phone (narrow or touch) gets it as a sheet from the bottom edge. */
-dialog.download-dialog { width: min(560px, calc(100% - 24px)); }
-dialog.download-dialog form { display: grid; gap: 12px; }
+dialog.modal[open] { display: flex; flex-direction: column; animation: modal-in 120ms ease-out; }
+dialog.modal[data-closing] { animation: modal-out 120ms ease-in forwards; }
+dialog.modal::backdrop { background: rgba(0, 0, 0, 0.65); }
+dialog.modal > form { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; max-height: 80vh; }
+dialog.howto { width: min(720px, calc(100% - 32px)); }
+dialog.sub-settings { width: min(560px, calc(100% - 32px)); }
+.modal-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--line); flex: 0 0 auto; }
+.modal-title { margin: 0; font-size: 17px; line-height: 1.3; overflow-wrap: anywhere; }
+.modal-body { display: grid; gap: 12px; align-content: start; padding: 16px 20px; overflow-y: auto; min-height: 0; flex: 1 1 auto; }
+.modal-foot { padding: 12px 20px; border-top: 1px solid var(--line); flex: 0 0 auto; }
+@keyframes modal-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes modal-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) {
+  dialog.modal[open], dialog.modal[data-closing] { animation: none; }
+}
 .dl-source { margin: 0; overflow-wrap: anywhere; }
 .dl-body { display: grid; gap: 14px; }
 .dl-body > .panel { border-top: 0; padding-top: 0; }
-.dl-actions { position: sticky; bottom: -20px; background: var(--panel); padding: 10px 0 0; border-top: 1px solid var(--line); }
-dialog.download-dialog[open] { animation: dl-in 120ms ease-out; }
-@keyframes dl-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { dialog.download-dialog[open] { animation: none; } }
 body.modal-open { overflow: hidden; }
 .sched-kind { font-size: 15px; margin: 8px 0 0; }
 .row input[type="number"], .row input[type="time"] { margin-top: 8px; }
-.howto-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; position: sticky; top: -20px; background: var(--panel); padding: 8px 0; }
 .howto h3 { font-size: 16px; margin: 0 0 8px; }
 .howto h4 { font-size: 14px; margin: 16px 0 6px; }
 .howto p, .howto li { font-size: 15px; line-height: 1.5; }
@@ -929,16 +938,6 @@ body:not([data-auth="in"]) .page-head { display: none; }
 /* A phone, or any touch screen: the row is a real 44 px row; the meta and the link go under the
    title (the Download button is the ordinary primary button, 44 px on a phone). */
 @media (max-width: 640px), (pointer: coarse) {
-  /* The download dialog (#140) is a sheet from the bottom edge here. */
-  dialog.download-dialog {
-    width: 100%;
-    max-width: 100%;
-    max-height: 92%;
-    margin: auto 0 0;
-    padding: 16px;
-    border-bottom: 0;
-    border-radius: var(--radius) var(--radius) 0 0;
-  }
   .search-hit-row { min-height: 52px; gap: 6px; padding: 4px 0; }
   .search-hit-select { width: 44px; height: 44px; }
   .search-hit-select::before { content: none; }
