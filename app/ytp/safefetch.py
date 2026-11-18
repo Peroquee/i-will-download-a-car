@@ -62,7 +62,7 @@ import socket
 import ssl
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import SplitResult, quote, urljoin, urlsplit
@@ -510,6 +510,7 @@ class SafeFetcher:
         body: bytes | None = None,
         content_type: str | None = None,
         user_agent: str | None = None,
+        extra_headers: Mapping[str, str] | None = None,
     ) -> tuple[http.client.HTTPConnection, http.client.HTTPResponse, socket.socket]:
         sock = self._dial(target, ip)
         conn = http.client.HTTPConnection(target.host, target.port, timeout=READ_TIMEOUT)
@@ -525,6 +526,8 @@ class SafeFetcher:
             headers["Content-Type"] = content_type
         if body is not None:
             headers["Content-Length"] = str(len(body))
+        if extra_headers:
+            headers.update(extra_headers)  # the caller's, for ONE exact host only (see `_open`)
         # Plain http through a proxy is an absolute-URI request, to the IP: the proxy never
         # looks the name up. (https goes through a CONNECT tunnel to the IP, see make_dialer.)
         if self.proxy and target.scheme == "http":
@@ -558,6 +561,9 @@ class SafeFetcher:
         body: bytes | None = None,
         content_type: str | None = None,
         user_agent: str | None = None,
+        extra_headers: Mapping[str, str] | None = None,
+        extra_headers_host: str | None = None,
+        max_redirects: int = MAX_REDIRECTS,
     ):
         """Follow redirects (each hop fully checked); returns (conn, response, final Target,
         content type, the connected socket). `require_https` refuses a downgrade on any hop
@@ -570,14 +576,27 @@ class SafeFetcher:
         `method`/`body`/`content_type` are for JSON APIs (#92-#94). A redirect of a non-GET
         request is refused: repeating a POST silently at a new address would hide where the
         request really goes.
+
+        `extra_headers` (an API's credentials, #136) are sent ONLY to `extra_headers_host`, that
+        exact host name over https, on every hop: a redirect to any other host (or to http) gets
+        none of them. Both must be given together. They are never logged. `max_redirects` lowers
+        the limit of redirects (at most `MAX_REDIRECTS`).
         """
+        if bool(extra_headers) != bool(extra_headers_host):
+            raise ValueError("extra_headers and extra_headers_host belong together")
+        limit = max(0, min(int(max_redirects), MAX_REDIRECTS))
         target = check_url(url)
         if require_https and target.scheme != "https":
             raise FetchError("blocked", "the address is not https")
         if allow_host is not None and not allow_host(target.host):
             raise FetchError("blocked", "the address is not one this source may use")
-        for _hop in range(MAX_REDIRECTS + 1):
+        for _hop in range(limit + 1):
             addresses = resolve_public(target, self._resolver, self._blocked_networks())
+            hop_headers = (
+                extra_headers
+                if extra_headers and target.scheme == "https" and target.host == extra_headers_host
+                else None
+            )
             conn = response = sock = None
             last_error: Exception | None = None
             for ip in addresses[:MAX_ADDRESSES_TRIED]:
@@ -589,6 +608,7 @@ class SafeFetcher:
                         body=body,
                         content_type=content_type,
                         user_agent=user_agent,
+                        extra_headers=hop_headers,
                     )
                     break
                 except (OSError, http.client.HTTPException, ssl.SSLError) as error:
@@ -640,7 +660,7 @@ class SafeFetcher:
                     f"unexpected content type {content_type.split(';')[0][:60]!r}",
                 )
             return conn, response, target, content_type, sock
-        raise FetchError("bad_response", f"more than {MAX_REDIRECTS} redirects")
+        raise FetchError("bad_response", f"more than {limit} redirects")
 
     @staticmethod
     def _declared_size(response: http.client.HTTPResponse, max_bytes: int) -> None:
@@ -663,6 +683,9 @@ class SafeFetcher:
         body: bytes | None = None,
         content_type: str | None = None,
         user_agent: str | None = None,
+        extra_headers: Mapping[str, str] | None = None,
+        extra_headers_host: str | None = None,
+        max_redirects: int = MAX_REDIRECTS,
     ) -> Fetched:
         """A small answer (feed, cover, JSON) in memory, within `deadline_seconds` altogether.
 
@@ -677,6 +700,9 @@ class SafeFetcher:
             body=body,
             content_type=content_type,
             user_agent=user_agent,
+            extra_headers=extra_headers,
+            extra_headers_host=extra_headers_host,
+            max_redirects=max_redirects,
         )
         started = self._clock()
         chunks: list[bytes] = []

@@ -41,6 +41,7 @@ from tests.helpers.fake_search import (
     many_adapter,
     mediathek_adapter,
     pictures_adapter,
+    podcasts_adapter,
     result,
     spec_for,
 )
@@ -48,7 +49,7 @@ from tests.helpers.images import png
 from tests.helpers.net import free_port
 from ytp import accounts, alertlog, logos, subscriptions
 from ytp import jobs as job_store
-from ytp.channels import ChannelResolver
+from ytp.channels import Channel, ChannelResolver
 from ytp.config import Settings
 from ytp.main import create_app
 from ytp.podcast_subscriptions import add as add_podcast_subscription
@@ -101,12 +102,24 @@ class StandInProbe:
         )
 
 
+class StandInChannels(ChannelResolver):
+    """The channel lookup: a video's channel as before; a channel id (the search's "Subscribe to
+    channel", #136) is answered without yt-dlp."""
+
+    async def resolve(self, ref):
+        if ref.kind == "id":
+            return Channel(ref.value, "Search Hit Channel", None)
+        return await super().resolve(ref)
+
+
 class NoDownload:
     def download(self, *args, **kwargs):
         raise RuntimeError("the UI test downloads nothing")
 
 
 VIDEO_URL = "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
+# The channel of the search's YouTube-like hit (#136): 22 characters after "UC".
+SEARCH_CHANNEL = "UCSearchHitChannel_AbCd1"
 MAGNET = "magnet:?xt=urn:btih:" + "e" * 40 + "&dn=Big%20Buck%20Bunny"
 
 
@@ -169,6 +182,7 @@ def search_service(app) -> SearchService:
                     "channel": "Blender",
                     "album": "Album",
                 },
+                channel_id=SEARCH_CHANNEL,  # "Subscribe to channel" on this video (#136)
             ),
         ],
     )
@@ -179,7 +193,22 @@ def search_service(app) -> SearchService:
     slow = FakeAdapter(spec_for("slow", label="Slow"), delay=5.0)
     off = FakeAdapter(spec_for("off", label="Off", enabled_by_default=False))
     return SearchService(
-        fake_registry(archive, slow, off, mediathek_adapter(), many_adapter(), pictures_adapter()),
+        fake_registry(
+            archive,
+            slow,
+            off,
+            mediathek_adapter(),
+            many_adapter(),
+            pictures_adapter(),
+            # The podcast source answers "podcasts" only; its first two episodes are the ones the
+            # stand-in feed really has (guids "one" and "two"), the rest only the directory knows.
+            podcasts_adapter(gate="podcasts", real_guids=("one", "two")),
+            # A source that needs an API key it does not have: listed, greyed out, never asked.
+            FakeAdapter(
+                spec_for("keyless", label="Keyless", kinds=("podcast",), default_target="podcast"),
+                unavailable="api_key_missing",
+            ),
+        ),
         app.state.settings,
         lambda: app.state.db,
         context(),
@@ -315,7 +344,7 @@ def base_url(tmp_path_factory: pytest.TempPathFactory):
     reconciler_patch.setattr(Reconciler, "_reconcile", lambda self, job, torrent, result: None)
     server, thread, url = start_server(app)
     app.state.youtube = StandInProbe()
-    app.state.channels = ChannelResolver(app.state.youtube)
+    app.state.channels = StandInChannels(app.state.youtube)
     app.state.youtube_worker.downloader = NoDownload()
     app.state.search = search_service(app)
     app.state.thumbs = ThumbService(

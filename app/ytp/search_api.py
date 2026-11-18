@@ -21,7 +21,11 @@ GET  /api/search/thumb?source=&item_id=
                                   unknown or expired hit, a source without thumbnails, a refused or
                                   broken picture), 503 when too many are being fetched.
 PATCH /api/settings/search        admins only: {"source", "enabled"} -> the sources list above
-                                  422 bad body or unknown source, 503 without a database
+                                  422 bad body or unknown source, 409 {"reason"} switching on a
+                                  source that is unavailable (no API key, #136), 503 without a
+                                  database
+POST /api/search/subscribe, /api/search/episodes, /api/search/episode-download
+                                  podcasts in the search (#136): see search_podcasts.py
 
 The browser never sends a download address: a result's `item_id` is all it will give back
 (`POST /api/search/download`, #90). The same-origin middleware and the login policy (`auth.POLICY`)
@@ -37,7 +41,7 @@ from fastapi import FastAPI, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt, StrictStr
 
-from . import search_download
+from . import search_download, search_podcasts
 from .apiutil import problem
 from .search.base import InvalidQuery
 from .search.service import (
@@ -45,6 +49,7 @@ from .search.service import (
     NoSourceEnabled,
     SearchBusy,
     SearchService,
+    SourceUnavailable,
     StateUnavailable,
     UnknownSource,
 )
@@ -144,6 +149,11 @@ async def switch_source(body: SourceSwitch, request: Request) -> JSONResponse:
         service.set_enabled(body.source, body.enabled)
     except UnknownSource as error:
         return problem(422, str(error))
+    except SourceUnavailable as error:
+        # e.g. the Podcast Index without its API key (#136): listed as unavailable, not an error
+        return JSONResponse(
+            {"detail": "this source cannot be used now", "reason": error.reason}, status_code=409
+        )
     except StateUnavailable as error:
         return problem(503, str(error))
     logger.info(
@@ -163,3 +173,4 @@ def register(app: FastAPI) -> None:
     app.add_api_route("/api/search/thumb", thumbnail, methods=["GET"])
     app.add_api_route("/api/settings/search", switch_source, methods=["PATCH"])
     search_download.register(app)
+    search_podcasts.register(app)

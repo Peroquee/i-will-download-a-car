@@ -49,11 +49,14 @@ def get_json(
     deadline: float,
     max_bytes: int = MAX_JSON_BYTES,
     not_found_empty: bool = False,
+    extra_headers: Any = None,
+    extra_headers_host: str | None = None,
 ) -> Any:
     """`GET url` through the SafeFetcher and parse the answer as JSON.
 
     `not_found_empty` is for an API that answers a search without matches with HTTP 404 and an
-    error body (LibriVox): the caller gets `{}` instead of a source warning.
+    error body (LibriVox): the caller gets `{}` instead of a source warning. `extra_headers`
+    (an API's credentials) go only to `extra_headers_host`, that exact host (#136).
     """
     try:
         fetched = fetcher.fetch_bytes(
@@ -63,6 +66,11 @@ def get_json(
             deadline_seconds=_seconds_left(deadline),
             require_https=True,
             user_agent=user_agent,
+            **(
+                {"extra_headers": extra_headers, "extra_headers_host": extra_headers_host}
+                if extra_headers
+                else {}
+            ),
         )
     except FetchError as error:
         if not_found_empty and error.kind == "not_found":

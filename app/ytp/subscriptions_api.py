@@ -129,6 +129,12 @@ class SubscribeRequest(BaseModel):
 
 
 async def subscribe(body: SubscribeRequest, request: Request) -> JSONResponse:
+    return await subscribe_channel(request, body)
+
+
+async def subscribe_channel(request: Request, body: SubscribeRequest) -> JSONResponse:
+    """Subscribe to a channel (the one implementation: the subscribe route and the search page's
+    "Subscribe to channel" both end here, #136). `body.channel` may be a channel id."""
     db = request.app.state.db
     resolver: ChannelResolver | None = request.app.state.channels
     if db is None or resolver is None:

@@ -8,7 +8,10 @@ cache or fetches the picture first. What makes that safe:
   (the hits of recent searches). A hit this server did not list lately, an unknown source and a
   source without thumbnails are all `ThumbMiss` (404).
 * **Only the source's own hosts.** The address must be https on one of the spec's
-  `thumbnail_hosts`, and so must every redirect hop (`allow_host`).
+  `thumbnail_hosts`, and so must every redirect hop (`allow_host`). The one exception is a source
+  with `thumbnail_any_host` (Podcast Index, #136: a show's artwork lives on its own host): any
+  host, but https only, public addresses only on every hop, at most three redirects and, like
+  every picture fetch here, never any credentials or extra headers.
 * **Through `SafeFetcher`** (public addresses only, size and time limits), over the egress of
   that source's search, with the source's honest User-Agent.
 * **Only a picture.** At most `MAX_THUMB_BYTES` (512 KiB); PNG, JPEG or WebP decided by the first
@@ -49,6 +52,7 @@ logger = logging.getLogger(__name__)
 
 MAX_THUMB_BYTES = 512 * 1024
 MAX_CONCURRENT = 4
+ANY_HOST_REDIRECTS = 3  # a source with `thumbnail_any_host` (#136)
 CACHE_SECONDS = 24 * 3600.0
 CACHE_BYTES = 200 * 1000 * 1000
 FETCH_SECONDS = 15.0  # the whole fetch of one picture
@@ -250,7 +254,7 @@ class ThumbService:
             validate_item_id(item_id)
         except (UnknownSource, InvalidItemId):
             raise ThumbMiss("unknown source or item id") from None
-        if not spec.thumbnail_hosts or not self._search.serves_thumbnails(source):
+        if not spec.has_thumbnails or not self._search.serves_thumbnails(source):
             raise ThumbMiss("the source has no thumbnails")
         url = self._search.thumb_index.lookup(source, item_id)
         if url is None:
@@ -282,6 +286,9 @@ class ThumbService:
                 require_https=True,
                 allow_host=spec.allows_thumbnail_host,
                 user_agent=spec.user_agent,
+                # No credentials, ever, on a picture fetch; a source that may fetch from any host
+                # (#136) follows at most three redirects, each hop checked again.
+                **({"max_redirects": ANY_HOST_REDIRECTS} if spec.thumbnail_any_host else {}),
             )
         except FetchError as error:
             raise ThumbMiss(f"fetch refused ({error.kind}) for {safe_url(url)}") from None

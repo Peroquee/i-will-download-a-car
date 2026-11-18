@@ -138,6 +138,11 @@
 
     /* The checkboxes from GET /api/search/sources. A source an admin switched off stays
        visible, disabled, with the reason next to it. */
+    /* Why a source cannot be used at all (a missing API key, #136): a hint, not an error. */
+    function unavailableText(reason) {
+      return reason === "api_key_missing" ? t("search.source_no_key") : t("search.source_off");
+    }
+
     function renderSources() {
       var box = $("search-sources");
       var error = $("search-sources-error");
@@ -166,12 +171,13 @@
         input.checked = source.enabled === true
           && (previous === null || previous.indexOf(source.name) >= 0);
         input.disabled = !source.enabled;
-        if (!source.enabled) input.title = t("search.source_off");
+        var why = source.available === false ? unavailableText(source.unavailable_reason) : t("search.source_off");
+        if (!source.enabled) input.title = why;
         input.addEventListener("change", renderOptions);
         label.appendChild(input);
         label.appendChild(el("span", "search-source-label", source.label || source.name));
         if (!source.enabled) {
-          label.appendChild(el("span", "search-source-off", t("search.source_off")));
+          label.appendChild(el("span", "search-source-off", why));
         }
         box.appendChild(label);
       });
@@ -192,10 +198,14 @@
     /* ------------------------------------------------------------ the selection */
 
     /* Every loaded hit, in the order the page shows them: group by group. */
+    /* A podcast hit is a show: it is subscribed or opened to its episodes, never selected or
+       downloaded as one file (#136). */
+    function isShow(hit) { return hit.kind === "podcast"; }
+
     function resultHits() {
       var hits = [];
       (groups || []).forEach(function (group) {
-        shownHits(group).forEach(function (hit) { hits.push(hit); });
+        shownHits(group).forEach(function (hit) { if (!isShow(hit)) hits.push(hit); });
       });
       return hits;
     }
@@ -549,20 +559,24 @@
        still on it, so the row does not jump (#135). The duration is a badge on the picture. */
     function buildThumb(hit, button) {
       var box = el("div", "search-thumb");
-      var image = el("img");
-      image.setAttribute("alt", "");
-      image.setAttribute("loading", "lazy");
-      image.setAttribute("decoding", "async");
-      image.addEventListener("error", function () { box.classList.add("search-thumb-missing"); });
-      image.setAttribute(
-        "src",
-        "/api/search/thumb?source=" + encodeURIComponent(hit.source) +
-          "&item_id=" + encodeURIComponent(hit.item_id)
-      );
-      box.appendChild(image);
+      if (hit.thumb === true) {
+        var image = el("img");
+        image.setAttribute("alt", "");
+        image.setAttribute("loading", "lazy");
+        image.setAttribute("decoding", "async");
+        image.addEventListener("error", function () { box.classList.add("search-thumb-missing"); });
+        image.setAttribute(
+          "src",
+          "/api/search/thumb?source=" + encodeURIComponent(hit.source) +
+            "&item_id=" + encodeURIComponent(hit.item_id)
+        );
+        box.appendChild(image);
+      } else {
+        box.classList.add("search-thumb-missing");   // a show without artwork: the neutral box
+      }
       var duration = L.searchDuration(hit.duration_s);
       if (duration) box.appendChild(el("span", "search-thumb-duration", duration));
-      box.appendChild(button);
+      if (button) box.appendChild(button);
       return box;
     }
 
@@ -586,10 +600,382 @@
       return svg;
     }
 
+    /* ------------------------------------------------ podcasts and subscriptions (#136) */
+
+    var MAX_BACKFILL = { podcast: 20, channel: 15 };
+
+    /* A text field with its label, inside an editor. */
+    function editorField(editor, id, labelKey, input) {
+      var label = el("label", "field", t(labelKey));
+      label.setAttribute("for", id);
+      input.id = id;
+      editor.appendChild(label);
+      editor.appendChild(input);
+      return input;
+    }
+
+    /* "Subscribe" (a podcast) / "Subscribe to channel" (a YouTube video) with its small editor
+       under the row, and "Subscribed" when the account already follows it. The page only names the
+       hit: the server knows the feed or the channel, and the subscription is made by the same
+       code as the subscription pages (#136). `host` is where the action sits in the text column. */
+    function attachSubscribe(hit, hitId, item, host) {
+      var kind = hit.subscribe;
+      var holder = el("span", "search-subscribe");
+      host.appendChild(holder);
+      var editor = el("div", "search-hit-editor search-subscribe-editor");
+      editor.id = "search-sub-editor-" + hitId;
+      editor.hidden = true;
+      var resultClass = "result search-hit-result search-sub-result";
+      var result = el("p", resultClass);
+      result.setAttribute("role", "status");
+      result.setAttribute("aria-live", "polite");
+      result.setAttribute("tabindex", "-1");
+      item.appendChild(editor);
+      item.appendChild(result);
+      var button = null;
+
+      function who() {
+        var meta = hit.suggested_metadata || {};
+        return (kind === "channel" ? (meta.channel || hit.title) : (meta.title || hit.title)) || "";
+      }
+
+      function render() {
+        holder.textContent = "";
+        if (hit.subscribed === true) {
+          var done = el("span", "search-subscribed", t("search.subscribed"));
+          holder.appendChild(done);
+          button = null;
+          return;
+        }
+        var key = kind === "channel" ? "search.subscribe_channel" : "search.subscribe";
+        button = el("button", "ghost small search-subscribe-button", t(key));
+        button.type = "button";
+        button.id = "search-subscribe-" + hitId;
+        button.setAttribute("aria-label", t(key + "_title", { title: who() }));
+        button.setAttribute("aria-expanded", "false");
+        button.setAttribute("aria-controls", editor.id);
+        button.addEventListener("click", function () {
+          if (!editor.hidden) closeEditor(); else openEditor();
+        });
+        holder.appendChild(button);
+      }
+
+      function closeEditor() {
+        editor.hidden = true;
+        if (button) button.setAttribute("aria-expanded", "false");
+      }
+
+      function openEditor() {
+        editor.textContent = "";
+        var isChannel = kind === "channel";
+        var name = editorField(editor, "search-sub-name-" + hitId,
+          isChannel ? "search.sub_name" : "pc.folder", el("input"));
+        name.type = "text";
+        name.setAttribute("maxlength", "200");
+        name.setAttribute("autocomplete", "off");
+        name.value = who();
+        var older = editorField(editor, "search-sub-older-" + hitId,
+          isChannel ? "subs.backfill" : "pc.backfill", el("input", "narrow"));
+        older.type = "text";
+        older.setAttribute("inputmode", "numeric");
+        older.setAttribute("maxlength", "2");
+        older.setAttribute("autocomplete", "off");
+        older.value = "0";
+        var type = null;
+        var audio = null;
+        var audioRow = null;
+        if (isChannel) {
+          type = editorField(editor, "search-sub-type-" + hitId, "yt.target", el("select"));
+          ["video", "podcast"].forEach(function (value) {
+            var option = el("option", null, t(value === "video" ? "yt.target_video" : "yt.target_podcast"));
+            option.value = value;
+            type.appendChild(option);
+          });
+          audioRow = el("label", "checkbox");
+          audio = el("input");
+          audio.type = "checkbox";
+          audio.id = "search-sub-audio-" + hitId;
+          audioRow.appendChild(audio);
+          audioRow.appendChild(el("span", null, t("yt.audio")));
+          audioRow.hidden = true;
+          editor.appendChild(audioRow);
+          type.addEventListener("change", function () {
+            audioRow.hidden = type.value !== "podcast";
+            if (audioRow.hidden) audio.checked = false;
+          });
+        }
+        var error = el("p", "error");
+        error.setAttribute("role", "alert");
+        editor.appendChild(error);
+        var actions = el("div", "actions search-editor-actions");
+        var cancel = el("button", "ghost search-cancel", t("search.cancel"));
+        cancel.type = "button";
+        var confirm = el("button", "primary search-confirm", t(isChannel ? "search.subscribe_channel" : "search.subscribe"));
+        confirm.type = "button";
+        actions.appendChild(cancel);
+        actions.appendChild(confirm);
+        editor.appendChild(actions);
+
+        function cancelEditor() {
+          closeEditor();
+          if (button && typeof button.focus === "function") button.focus();
+        }
+
+        function submit() {
+          var text = String(older.value).trim();
+          var max = MAX_BACKFILL[kind];
+          if (text !== "" && (!/^\d{1,2}$/.test(text) || Number(text) > max)) {
+            error.textContent = t("search.sub_backfill_bad", { max: max });
+            if (typeof older.focus === "function") older.focus();
+            return;
+          }
+          error.textContent = "";
+          var payload = { source: hit.source, item_id: hit.item_id, backfill: text === "" ? 0 : Number(text) };
+          var folder = String(name.value).trim();
+          if (folder) payload.name = folder;
+          if (isChannel) {
+            payload.target = type.value;
+            if (type.value === "podcast" && audio.checked) payload.audio_only = true;
+          }
+          confirm.disabled = true;
+          ctx.post("/api/search/subscribe", payload).then(function (reply) {
+            confirm.disabled = false;
+            if (reply.status === 200 || reply.status === 201) {
+              var data = reply.data || {};
+              var shown = data.title || data.channel_name || who();
+              var prefix = isChannel ? "sub" : "pc";
+              var key = !data.duplicate ? (isChannel ? "sub.created" : "pc.subscribed")
+                : (data.other_followers > 0 ? prefix + ".joined" : (isChannel ? "sub.duplicate" : "pc.already"));
+              result.textContent = t(key, { name: shown, n: data.other_followers });
+              result.className = resultClass + " ok";
+              hit.subscribed = true;
+              closeEditor();
+              render();
+              if (typeof result.focus === "function") result.focus();
+              return;
+            }
+            error.textContent = errorText(reply, "sub.failed");
+          }).catch(function () {
+            confirm.disabled = false;
+            error.textContent = t("sub.failed") + " " + t("result.network");
+          });
+        }
+
+        cancel.addEventListener("click", cancelEditor);
+        confirm.addEventListener("click", submit);
+        [name, older].forEach(function (input) {
+          input.addEventListener("keydown", function (event) {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              submit();
+            } else if (event.key === "Escape") {
+              event.preventDefault();
+              cancelEditor();
+            }
+          });
+        });
+        editor.hidden = false;
+        if (button) button.setAttribute("aria-expanded", "true");
+        if (typeof name.focus === "function") name.focus();
+      }
+
+      render();
+    }
+
+    /* The episodes of a podcast hit: a toggle that opens a list, the newest 5 first and then 20
+       more per click (#136). An episode is a picture row with the download icon (the pattern of #135) and
+       is downloaded through the podcast flow; the page names it by {source, item_id} only. */
+    function attachEpisodes(hit, hitId, item, host) {
+      var panelId = "search-episodes-" + hitId;
+      var toggle = el("button", "ghost small search-episodes-toggle");
+      toggle.type = "button";
+      toggle.id = "search-episodes-toggle-" + hitId;
+      toggle.setAttribute("aria-expanded", "false");
+      toggle.setAttribute("aria-controls", panelId);
+      toggle.setAttribute("aria-label", t("search.episodes_of", { title: hit.title }));
+      var arrow = el("span", "search-options-arrow");
+      arrow.setAttribute("aria-hidden", "true");
+      toggle.appendChild(arrow);
+      toggle.appendChild(el("span", null, t("search.episodes")));
+      host.appendChild(toggle);
+
+      var panel = el("div", "search-episodes");
+      panel.id = panelId;
+      panel.hidden = true;
+      var list = el("ul", "search-episode-list");
+      var status = el("p", "note search-episodes-status");
+      status.setAttribute("role", "status");
+      status.setAttribute("aria-live", "polite");
+      var more = el("button", "ghost small search-episodes-more", t("search.episodes_more"));
+      more.type = "button";
+      more.id = "search-episodes-more-" + hitId;
+      more.hidden = true;
+      panel.appendChild(list);
+      panel.appendChild(status);
+      panel.appendChild(more);
+      item.appendChild(panel);
+
+      var state = { loaded: false, loading: false, offset: 0, more: false, rows: 0 };
+
+      function load() {
+        if (state.loading) return;
+        state.loading = true;
+        more.disabled = true;
+        status.textContent = t("search.episodes_loading");
+        var limit = state.offset === 0 ? 5 : 20;
+        ctx.post("/api/search/episodes", {
+          source: hit.source, item_id: hit.item_id, offset: state.offset, limit: limit,
+        }).then(function (reply) {
+          state.loading = false;
+          more.disabled = false;
+          if (reply.status !== 200) {
+            status.textContent = errorText(reply, "search.episodes_failed");
+            more.hidden = !state.loaded || !state.more;
+            return;
+          }
+          var episodes = Array.isArray(reply.data.episodes) ? reply.data.episodes : [];
+          var firstNew = null;
+          episodes.forEach(function (episode) {
+            state.rows += 1;
+            var row = buildEpisode(hit, episode, hitId + "-" + state.rows);
+            if (!firstNew) firstNew = row;
+            list.appendChild(row);
+          });
+          state.offset += episodes.length;
+          state.loaded = true;
+          state.more = reply.data.more === true;
+          more.hidden = !state.more;
+          status.textContent = state.rows === 0 ? t("search.episodes_empty") : "";
+          if (state.offset > episodes.length && firstNew) {
+            var icon = firstNew.querySelector("button");
+            if (icon && typeof icon.focus === "function") icon.focus();
+          }
+        }).catch(function () {
+          state.loading = false;
+          more.disabled = false;
+          status.textContent = t("search.episodes_failed") + " " + t("result.network");
+        });
+      }
+
+      toggle.addEventListener("click", function () {
+        var open = panel.hidden;
+        panel.hidden = !open;
+        toggle.setAttribute("aria-expanded", open ? "true" : "false");
+        if (open && !state.loaded) load();
+      });
+      more.addEventListener("click", load);
+    }
+
+    /* One episode: the picture (its own, or the show's) with the duration and the download icon,
+       the title, the date and size, and what the directory says about it. */
+    function buildEpisode(show, episode, rowId) {
+      var item = el("li", "search-episode");
+      var row = el("div", "search-hit-row");
+      var button = el("button", "search-download search-thumb-download");
+      button.type = "button";
+      button.id = "search-episode-download-" + rowId;
+      var label = t("search.download_title", { title: episode.title });
+      button.setAttribute("aria-label", label);
+      button.title = label;
+      button.appendChild(downloadIcon());
+      row.appendChild(buildThumb(episode, button));
+      var main = el("div", "search-hit-main");
+      var head = el("div", "search-hit-head");
+      head.appendChild(el("h4", "search-hit-title search-episode-title", episode.title));
+      main.appendChild(head);
+      var meta = L.searchMeta(episode, ctx.lang(), { noDuration: true });
+      if (meta) {
+        var sub = el("div", "search-hit-sub");
+        sub.appendChild(el("p", "search-hit-meta", meta));
+        main.appendChild(sub);
+      }
+      if (typeof episode.description === "string" && episode.description) {
+        main.appendChild(el("p", "search-hit-description", episode.description));
+      }
+      row.appendChild(main);
+      item.appendChild(row);
+      var result = el("p", "result search-hit-result");
+      result.setAttribute("role", "status");
+      result.setAttribute("aria-live", "polite");
+      item.appendChild(result);
+      button.addEventListener("click", function () {
+        button.disabled = true;
+        result.textContent = t("search.searching");
+        result.className = "result search-hit-result";
+        ctx.post("/api/search/episode-download", {
+          source: episode.source, item_id: episode.item_id,
+        }).then(function (reply) {
+          button.disabled = false;
+          if (reply.status === 200 || reply.status === 201) {
+            var data = reply.data || {};
+            var vars = { id: data.id != null ? data.id : "?", status: data.status ? t("status." + data.status) : "?" };
+            result.textContent = t(data.duplicate === true ? "pc.queued_again" : "pc.queued", vars);
+            result.className = "result search-hit-result ok";
+            if (typeof ctx.refreshJobs === "function") ctx.refreshJobs();
+            return;
+          }
+          result.textContent = errorText(reply, "search.download_failed");
+          result.className = "result search-hit-result bad";
+        }).catch(function () {
+          button.disabled = false;
+          result.textContent = t("search.download_failed") + " " + t("result.network");
+          result.className = "result search-hit-result bad";
+        });
+      });
+      return item;
+    }
+
+    /* A podcast hit: its artwork, the text, and the two actions (Subscribe, Episodes). No
+       checkbox and no download: a show is not a file. */
+    function buildShow(hit) {
+      serial += 1;
+      var hitId = serial;
+      var item = el("li", "search-hit search-hit-with-thumb search-hit-show");
+      var row = el("div", "search-hit-row");
+      row.appendChild(buildThumb(hit, null));
+      var main = el("div", "search-hit-main");
+      var head = el("div", "search-hit-head");
+      var title = el("h3", "search-hit-title", hit.title);
+      title.id = "search-hit-title-" + hitId;
+      title.title = hit.title;
+      head.appendChild(title);
+      main.appendChild(head);
+      var sub = el("div", "search-hit-sub");
+      var parts = [];
+      var meta = hit.suggested_metadata || {};
+      if (typeof meta.author === "string" && meta.author) parts.push(meta.author);
+      if (typeof hit.episode_count === "number") {
+        parts.push(t("search.episode_count", { n: L.searchCount(hit.episode_count, ctx.lang()) }));
+      }
+      var line = L.searchMeta({ published: hit.published }, ctx.lang(), { noDuration: true });
+      if (line) parts.push(t("search.updated", { date: line }));
+      if (parts.length) sub.appendChild(el("p", "search-hit-meta", parts.join(" · ")));
+      var href = L.searchLink(hit.page_url, allowedHosts(hit.source));
+      if (href) {
+        var link = el("a", "search-hit-link", t("search.source_link"));
+        link.href = href;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        sub.appendChild(link);
+      }
+      if (sub.firstChild) main.appendChild(sub);
+      if (typeof hit.description === "string" && hit.description) {
+        main.appendChild(el("p", "search-hit-description", hit.description));
+      }
+      var actions = el("div", "search-hit-actions");
+      main.appendChild(actions);
+      row.appendChild(main);
+      item.appendChild(row);
+      if (hit.subscribe === "podcast") attachSubscribe(hit, hitId, item, actions);
+      if (hit.episodes === true) attachEpisodes(hit, hitId, item, actions);
+      return item;
+    }
+
     /* One hit is one line: checkbox, title (cut with an ellipsis), the small meta, the link to
        the source and "Download". The target list and the metadata fields are not on the page
        until "Download" is clicked; then they open under the row (#104). */
     function buildHit(hit) {
+      if (isShow(hit)) return buildShow(hit);
       serial += 1;
       var hitId = serial;
       var key = hitKey(hit);
@@ -692,6 +1078,17 @@
         row.appendChild(hitArea);
       }
       item.appendChild(row);
+      /* A video of a YouTube hit can also be followed as a channel (#136). */
+      var channelHost = null;
+      if (hit.subscribe === "channel") {
+        if (withThumb) {
+          channelHost = el("div", "search-hit-actions");
+          main.appendChild(channelHost);
+        } else {
+          channelHost = sub;
+          if (!sub.parentNode) main.appendChild(sub);
+        }
+      }
 
       var editor = el("div", "search-hit-editor");
       editor.id = "search-editor-" + hitId;
@@ -740,6 +1137,7 @@
       });
       item.appendChild(editor);
       item.appendChild(resultNode);
+      if (channelHost) attachSubscribe(hit, hitId, item, channelHost);
       hitRuntime[key] = {
         item: item,
         hitId: hitId,
@@ -850,6 +1248,7 @@
         run.all.disabled = blocked;
         run.cancel.disabled = false;
         run.select.disabled = bulkRunning || bulkPrompting;
+        run.select.hidden = group.hits.length > 0 && group.hits.every(isShow);   // shows: nothing to select
         syncFoot(run);
       });
       $("search-submit").disabled = busy;
@@ -1010,6 +1409,7 @@
 
     function selectGroup(group) {
       group.hits.forEach(function (hit) {
+        if (isShow(hit)) return;
         selected[hitKey(hit)] = true;
         var runtime = hitRuntime[hitKey(hit)];
         if (runtime) runtime.checkbox.checked = true;

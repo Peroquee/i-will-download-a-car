@@ -459,6 +459,7 @@ def test_no_translation_is_empty_and_german_differs_from_english():
         "vpn.details",
         "login.user",  # "Name"
         "accounts.name",
+        "search.sub_name",  # "Name" (#136)
         "role.admin",  # "Administrator"
         "dash.vpn",
         "dash.vpn_tab",
@@ -2893,3 +2894,51 @@ def test_the_csp_still_allows_only_the_apps_own_pictures(client):
     policy = client.get("/").headers["content-security-policy"]
     assert "img-src 'self';" in policy
     assert "img-src 'self' " not in policy
+
+
+# --- podcasts in the search (#136) ---------------------------------------------------------------
+
+
+def test_the_podcast_actions_are_existing_row_buttons_and_no_new_size_or_frame():
+    for classes in (
+        '"ghost small search-subscribe-button"',
+        '"ghost small search-episodes-toggle"',
+        '"ghost small search-episodes-more"',
+    ):
+        assert classes in SEARCH_JS, classes
+    # the editor's buttons are the ones of the download editor
+    assert '"primary search-confirm"' in SEARCH_JS
+    for rule in (
+        ".search-subscribe-button",
+        ".search-episodes-toggle",
+        ".search-episodes-more",
+    ):
+        for own in ("min-height", "padding", "font-size", "border-radius"):
+            body = "".join(re.findall(re.escape(rule) + r" \{[^}]*\}", CSS))
+            assert own not in body, (rule, own)
+
+
+def test_the_episode_list_is_a_line_separated_section_without_a_frame():
+    episodes = css_rule(".search-episodes")
+    assert "border-top: 1px solid var(--line)" in episodes
+    assert "border: " not in episodes
+    assert "border-radius" not in episodes
+    assert "background" not in episodes
+    assert "border-bottom: 1px solid var(--line)" in css_rule(".search-episode")
+    assert 'aria-expanded="true"' in CSS[CSS.index(".search-episodes-toggle[") :][:200]
+
+
+def test_a_followed_show_says_subscribed_as_high_as_the_button_it_replaces():
+    assert "min-height: 32px" in css_rule(".search-subscribed")
+
+
+def test_the_page_never_builds_a_feed_or_channel_address_for_the_server():
+    section = SEARCH_JS[
+        SEARCH_JS.index("function attachSubscribe") : SEARCH_JS.index("function buildShow")
+    ]
+    assert "feed_url" not in section
+    assert "channel_id" not in section
+    assert '"/api/search/subscribe"' in section
+    assert '"/api/search/episodes"' in section
+    assert '"/api/search/episode-download"' in section
+    assert "innerHTML" not in SEARCH_JS

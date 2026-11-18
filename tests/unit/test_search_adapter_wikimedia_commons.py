@@ -111,7 +111,7 @@ def test_the_source_is_registered_after_youtube():
     assert entry is not None
     assert entry.spec is wc.SPEC
     names = tuple(e.spec.name for e in REGISTRY)
-    assert names.index("wikimedia_commons") == names.index("piratebay") - 1
+    assert names.index("wikimedia_commons") < names.index("piratebay")  # testing-only source last
     assert names.index("youtube") < names.index("wikimedia_commons")
     built = entry.factory(AdapterContext(settings=None, fetcher=FixtureFetcher(SEARCH_FIXTURE)))
     assert isinstance(built, wc.WikimediaCommonsAdapter)

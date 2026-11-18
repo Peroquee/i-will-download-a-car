@@ -163,6 +163,35 @@ Open Every Question And Window
         Sleep    0.4s
         Audit The Screen    ${kind}    search-results-pictures-hover
     END
+    # The podcast results (#136): a show with Subscribe and Episodes, its open subscribe editor, its open list of
+    # episodes (the icon shows on hover on a computer) and the YouTube-like video with its channel action.
+    Go To    ${BASE_URL}/search
+    Reload Page
+    Wait Until Element Is Visible    id:search-query    timeout=15s
+    Search For Podcasts
+    Execute Javascript    document.getElementById('search-group-podcastindex').scrollIntoView({block: 'start'})
+    Settle The Page
+    Audit The Screen    ${kind}    search-results-podcasts
+    ${show}=    Set Variable    xpath=//*[@id='search-group-podcastindex-hits']/li[1]
+    Click Button    ${show}//button[contains(@class,'search-subscribe-button')]
+    Wait Until Element Is Visible    ${show}//div[contains(@class,'search-subscribe-editor')]
+    Audit The Screen    ${kind}    search-podcast-subscribe-editor
+    Click Button    ${show}//button[contains(@class,'search-subscribe-button')]
+    Click Button    ${show}//button[contains(@class,'search-episodes-toggle')]
+    Wait Until Keyword Succeeds    10s    0.5s    Element Count Should Be    ${show}//li[contains(@class,'search-episode')]    5
+    Wait Until Keyword Succeeds    10s    0.5s    The Pictures Of The Results Have Arrived
+    Settle The Page
+    Audit The Screen    ${kind}    search-podcast-episodes
+    IF    '${kind}' == 'desktop'
+        Mouse Over    ${show}//li[contains(@class,'search-episode')][1]//div[contains(@class,'search-thumb')]
+        Sleep    0.4s
+        Audit The Screen    ${kind}    search-podcast-episodes-hover
+    END
+    Execute Javascript    document.getElementById('search-group-archive').scrollIntoView({block: 'start'})
+    ${video}=    Set Variable    xpath=//*[@id='search-group-archive-hits']/li[contains(.,'Blender Open Movie')]
+    Click Button    ${video}//button[contains(@class,'search-subscribe-button')]
+    Wait Until Element Is Visible    ${video}//div[contains(@class,'search-subscribe-editor')]
+    Audit The Screen    ${kind}    search-channel-subscribe-editor
     # The how-to guide.
     Go To    ${BASE_URL}/
     Reload Page
