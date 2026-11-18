@@ -1058,6 +1058,17 @@ def test_the_navigation_has_its_own_lighter_grey_surface():
     assert "inset 0 0 0 3px var(--gold-soft" not in CSS
 
 
+def test_the_navigation_does_not_show_chromes_blue_tap_highlight():
+    """#134 review: a phone's tap painted a blue square over the Settings chevron. The
+    navigation keeps its own chosen and focus look; only the browser's highlight is off."""
+    rule = re.search(
+        r"\.nav-menu, \.nav-toggle, \.nav-item, \.nav-sub-item, \.nav-howto "
+        r"\{[^}]*-webkit-tap-highlight-color: transparent",
+        CSS,
+    )
+    assert rule, "the navigation controls must not paint the browser's tap highlight"
+
+
 def test_the_subscriptions_are_a_view_for_managing_them_without_a_form():
     """Subscribing happens with the main form ("subscribe to the channel"); the subscriptions view
     only lists them, with "check now" and "remove"."""
