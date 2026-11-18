@@ -110,6 +110,7 @@ POLICY: dict[tuple[str, str], str] = {
     # the search (#86): every account may search; only the on/off switches are an admin's
     ("GET", "/api/search/sources"): USER,
     ("POST", "/api/search"): USER,
+    ("POST", "/api/search/slice"): USER,
     ("GET", "/api/search/thumb"): USER,
     ("POST", "/api/search/subscribe"): USER,
     ("POST", "/api/search/episodes"): USER,

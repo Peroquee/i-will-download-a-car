@@ -51,7 +51,10 @@ from .search.service import SearchService, TokenBucket, UnknownSource, usable_th
 logger = logging.getLogger(__name__)
 
 MAX_THUMB_BYTES = 512 * 1024
-MAX_CONCURRENT = 4
+# Eight pictures at once (#142): Google's image CDN answers a YouTube picture in about 0.2 s
+# and allows 10 requests per second, so a screen of ten is full in about a second. The source
+# buckets still apply: Internet Archive and LibriVox stay at two per second by their own spec.
+MAX_CONCURRENT = 8
 ANY_HOST_REDIRECTS = 3  # a source with `thumbnail_any_host` (#136)
 CACHE_SECONDS = 24 * 3600.0
 CACHE_BYTES = 200 * 1000 * 1000
@@ -223,8 +226,18 @@ class ThumbService:
         self._buckets: dict[str, TokenBucket] = {}
         self._buckets_lock = threading.Lock()
         self._sleep = sleep
+        # The low-priority warmer (#142): one thread, and it waits while a browser request is
+        # running, so the first picture the user sees is never held back by a prefetch.
+        self._prewarm_executor = ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix="thumb-prewarm"
+        )
+        self._prewarm_lock = threading.Lock()
+        self._prewarm_queued: set[tuple[str, str]] = set()
+        self._foreground = 0
+        self._foreground_cond = threading.Condition()
 
     def close(self) -> None:
+        self._prewarm_executor.shutdown(wait=False, cancel_futures=True)
         self.executor.shutdown(wait=False, cancel_futures=True)
 
     def sweep(self) -> int:
@@ -247,8 +260,55 @@ class ThumbService:
                 )
             return bucket
 
+    def prewarm(self, source: str, item_ids: list[str]) -> None:
+        """Fetch pictures of hits the page is about to show, in the background (#142).
+
+        Only for the first ten hits of a source, only when the picture is not already cached, and
+        at a lower priority than the browser: one warm thread waits until no `get` is running.
+        Failures are silent (the browser request will try again in its own way)."""
+        for item_id in item_ids:
+            key = (source, item_id)
+            with self._prewarm_lock:
+                if key in self._prewarm_queued:
+                    continue
+                self._prewarm_queued.add(key)
+            try:
+                self._prewarm_executor.submit(self._prewarm_one, source, item_id)
+            except RuntimeError:  # the cache is closing
+                with self._prewarm_lock:
+                    self._prewarm_queued.discard(key)
+
+    def _prewarm_one(self, source: str, item_id: str) -> None:
+        key = (source, item_id)
+        try:
+            deadline = self._clock() + self._wait
+            with self._foreground_cond:
+                while self._foreground > 0:
+                    remaining = deadline - self._clock()
+                    if remaining <= 0:
+                        return
+                    self._foreground_cond.wait(min(0.2, remaining))
+            self._get(source, item_id)
+        except (ThumbMiss, ThumbBusy):
+            return
+        except Exception:
+            logger.warning("thumbnail prewarm failed", exc_info=True)
+        finally:
+            with self._prewarm_lock:
+                self._prewarm_queued.discard(key)
+
     def get(self, source: str, item_id: str) -> Thumb:
         """Blocking (run it in a worker thread). Raises ThumbMiss or ThumbBusy."""
+        with self._foreground_cond:
+            self._foreground += 1
+        try:
+            return self._get(source, item_id)
+        finally:
+            with self._foreground_cond:
+                self._foreground -= 1
+                self._foreground_cond.notify_all()
+
+    def _get(self, source: str, item_id: str) -> Thumb:
         try:
             spec = self._search.spec(source)
             validate_item_id(item_id)

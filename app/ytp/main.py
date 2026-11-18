@@ -237,6 +237,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         default_fetcher=fetcher,
         fetchers={"youtube": channel_fetcher} if channel_fetcher is not None else {},
     )
+    # The first ten hits of every source are pre-warmed in the background (#142); the browser's
+    # own requests are served first (ThumbService.prewarm).
+    state.search.set_thumb_prewarm(state.thumbs.prewarm)
     await asyncio.to_thread(state.thumbs.sweep)
     logger.info("search sources", extra={"enabled": state.search.enabled_names()})
     # The workers and the scheduler are two groups; each starts and stops as a unit (#122).

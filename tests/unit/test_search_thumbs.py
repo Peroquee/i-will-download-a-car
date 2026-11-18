@@ -3,6 +3,7 @@ the disk cache and the limits. A fake fetcher stands in for the network; nothing
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import threading
@@ -265,7 +266,73 @@ def test_at_most_four_pictures_are_fetched_at_the_same_time(tmp_path):
         thread.join()
     assert errors == []
     assert len(fetcher.calls) == 12
-    assert 1 < fetcher.most <= MAX_CONCURRENT == 4
+    assert 1 < fetcher.most <= MAX_CONCURRENT == 8
+
+
+def test_the_first_ten_hits_are_prewarmed_and_a_cached_picture_is_not_asked_again(tmp_path):
+    hits = [hit(f"h{number:02d}") for number in range(12)]
+    fetcher = FakeFetcher(delay=0.01)
+    search, thumbs, *_ = make(tmp_path, *hits, fetcher=fetcher, wait_seconds=30.0)
+    search.set_thumb_prewarm(thumbs.prewarm)
+
+    def stream_once():
+        async def collect():
+            stream = search.open_stream("anything", 1)
+            async for _line in stream.events():
+                pass
+
+        asyncio.run(collect())
+
+    stream_once()
+    deadline = time.monotonic() + 5
+    while len(fetcher.calls) < 10 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert len(fetcher.calls) == 10, "only the first ten hits are pre-warmed"
+    assert {url.rsplit("/", 1)[-1] for url, _ in fetcher.calls} == {
+        f"h{number:02d}.png?{SECRET}" for number in range(10)
+    }
+
+    stream_once()
+    time.sleep(0.2)
+    assert len(fetcher.calls) == 10, "a picture already on disk is not fetched again"
+
+
+def test_prewarm_does_not_touch_the_disk_on_the_calling_thread(tmp_path):
+    class GuardedCache(ThumbCache):
+        def get(self, source, item_id):
+            if threading.current_thread() is threading.main_thread():
+                raise AssertionError("prewarm did file I/O on the event-loop thread")
+            return super().get(source, item_id)
+
+    hits = [hit("a"), hit("b")]
+    search, thumbs, fetcher, _ = make(tmp_path, *hits, fetcher=FakeFetcher())
+    find(search)  # list the hits, so the warmer may fetch them
+    thumbs._cache = GuardedCache(tmp_path / "guarded-thumbs")
+    search.set_thumb_prewarm(thumbs.prewarm)
+    thumbs.prewarm("pics", ["a", "b"])  # must only queue; no cache.get in this thread
+    deadline = time.monotonic() + 3
+    while len(fetcher.calls) < 2 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert len(fetcher.calls) == 2
+
+
+def test_the_warmer_waits_for_the_browser_request(tmp_path):
+    hits = [hit("a"), hit("b")]
+    fetcher = FakeFetcher(delay=0.3)
+    search, thumbs, *_ = make(tmp_path, *hits, fetcher=fetcher, wait_seconds=30.0)
+    find(search)  # list a and b, so their addresses are known
+    search.set_thumb_prewarm(thumbs.prewarm)
+    foreground = threading.Thread(target=thumbs.get, args=("pics", "a"))
+    foreground.start()
+    time.sleep(0.05)
+    thumbs.prewarm("pics", ["b"])
+    time.sleep(0.1)
+    assert len(fetcher.calls) == 1, "the background warmer did not start beside the browser"
+    foreground.join()
+    deadline = time.monotonic() + 3
+    while len(fetcher.calls) < 2 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert len(fetcher.calls) == 2
 
 
 def test_a_request_that_waits_too_long_for_a_slot_is_busy_not_hung(tmp_path):
@@ -505,12 +572,10 @@ def test_the_real_registry_declares_thumbnail_hosts_where_the_issue_says():
     }
     for entry in search.REGISTRY:
         assert entry.spec.thumb_rate_limit_per_second > 0
-    assert (
-        next(
-            e for e in search.REGISTRY if e.spec.name == "internet_archive"
-        ).spec.thumb_rate_limit_per_second
-        == 2.0
-    )
+    by_name = {entry.spec.name: entry.spec for entry in search.REGISTRY}
+    assert by_name["youtube"].thumb_rate_limit_per_second == 10.0
+    assert by_name["internet_archive"].thumb_rate_limit_per_second == 2.0
+    assert by_name["librivox"].thumb_rate_limit_per_second == 2.0
 
 
 def test_a_thumbnail_host_must_be_a_bare_host_name():

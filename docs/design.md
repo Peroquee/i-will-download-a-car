@@ -193,6 +193,8 @@ without pictures (MediathekView, Pirate Bay) keeps the compact one-line row and 
   keyboard focus is on the icon (it stays in the tab order, only invisible), and it stays visible
   while its editor is open; on a phone, and wherever there is no hover (`pointer: coarse`), it is
   always visible. The duration badge stays in the bottom right corner, away from the centred icon.
+  A picture fades in over 180 ms when it has loaded (#142); the box keeps its size, so nothing
+  shifts. `prefers-reduced-motion: reduce` turns the fade off (the picture is simply there).
 - **A new button variant, with its reason.** The icon is round, sits on a picture and has no text, so
   none of the variants above fits: it is a **48 px** circle on `--scrim` with the ink colour on a
   computer and **54 px** on a phone and on a touch screen (within the owner's 52–56 px), with a
@@ -242,6 +244,19 @@ channel editor, on a computer and on a phone.
   gap), not by a line. Only the source sections are separated, by their `border-top`. The "load
   more" row and the podcast episode list have no line of their own either; the episode list is
   indented under its show. The guard checks that a hit draws no border (`separator`).
+
+## Snappy search (#142)
+
+- **A source's section appears as soon as that source answers.** While it is still being asked,
+  its section shows one quiet line, "lädt …" / "loading …", in the text style (`.note`); the
+  section order stays the registry order, so nothing jumps. A source that answers with no hits
+  and no warning takes its empty section away again.
+- **The first answer shows 10 hits per source.** "Weitere Treffer laden" adds 25; the source is
+  asked for whole 50-hit pages and the server takes the slices from its cache, so the +25 costs no
+  second source request. "Alle laden" and the caps are unchanged. YouTube's first request is the
+  small one (`ytsearch10`); after that it asks for 50 and 100, never more often than before.
+- **Thumbnails fade in** when they arrive (see the picture row above). The first ten hits of a
+  source are warmed in the background, behind the browser's own requests; that is not visible.
 
 ## Surfaces (#134)
 

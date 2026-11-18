@@ -32,6 +32,13 @@ Search For Bunny
     # layout shift between the click and the key (an alert strip appearing, #127) loses the Enter.
     Press Key    id:search-query    \\13
     Wait Until Keyword Succeeds    20s    0.5s    Search Shows Three Hits
+    Wait For The Search To Finish
+
+Wait For The Search To Finish
+    [Documentation]    The stream is done when the results list is no longer aria-busy (#142). A
+    ...    test that searches again or moves the focus must wait: finishSearch focuses the status.
+    Wait Until Keyword Succeeds    20s    0.5s
+    ...    Element Attribute Value Should Be    id:search-results    aria-busy    false
 
 Search Shows Three Hits
     ${count}=    Get Element Count    xpath=//li[contains(@class,'search-hit')]
@@ -169,6 +176,18 @@ The Hit Count Shares The Search Button's Line
     ...    msg=The hit count is not on the Search button's line: ${status} ${button}
     Should Be True    ${status}[x] + ${status}[width] <= ${button}[x] + 1
     ...    msg=The hit count does not sit left of Search: ${status} ${button}
+
+# #142: the fast source's section is already there while the slow source still says "loading …".
+The Fast Section Appears While The Slow Source Is Still Loading
+    [Tags]    c43
+    Input Text    id:search-query    bunny
+    Press Key    id:search-query    \\13
+    Wait Until Element Is Visible    id:search-group-archive-hits
+    Element Should Be Visible    id:search-group-slow-loading
+    Element Text Should Be    id:search-group-slow-loading    loading …
+    Wait Until Keyword Succeeds    10s    0.5s
+    ...    Element Should Contain    id:search-group-slow-warning    Slow
+    Element Should Not Be Visible    id:search-group-slow-loading
 
 A Hit On A Disallowed Host Has No Link
     [Tags]    c43
@@ -323,8 +342,8 @@ Mediathek Episodes Without Numbers Are Numbered Before They Are Sent
     ${expected}=    Create List    Direct - Die Serie S01E04    Direct - Die Serie S01E05    Direct - Die Serie S01E06
     Should Be Equal    ${labels}    ${expected}    msg=The direct jobs of the three episodes carry the wrong labels.
 
-# A source with 120 hits: the first page has 50, "Load all" fetches the rest (the server paces the
-# pages by the source's rate limit), and "Select all" takes every loaded hit (#102).
+# A source with 120 hits: the first answer has 10, +25 per "load more", "Load all" fetches the
+# rest (the server paces the source's pages by its rate limit), and "Select all" takes them (#142).
 Load All Gets Every Hit Of A Source And Select All Takes Them
     [Tags]    c43
     Input Text    id:search-query    viele
@@ -335,15 +354,16 @@ Load All Gets Every Hit Of A Source And Select All Takes Them
     Click Button    id:search-options-toggle
     Element Text Should Be    id:search-options-summary    4 sources
     Press Key    id:search-query    \\13
-    Wait Until Keyword Succeeds    20s    0.5s    Group Should Hold Hits    many    50
-    Element Text Should Be    id:search-group-many-count    50 of 120
+    Wait Until Keyword Succeeds    20s    0.5s    Group Should Hold Hits    many    10
+    Wait For The Search To Finish
+    Element Text Should Be    id:search-group-many-count    10 of 120
     ${more}=    Bounding Box    id:search-group-many-more
     ${last}=    Bounding Box    xpath=//*[@id='search-group-many-hits']/li[last()]
     Should Be True    ${more}[y] > ${last}[y]    msg=Load more does not sit below the hits.
     Click Button    id:search-group-many-more
-    Wait Until Keyword Succeeds    20s    0.5s    Group Should Hold Hits    many    100
-    Element Text Should Be    id:search-group-many-count    100 of 120
-    Element Attribute Value Should Be    css:#search-group-many .search-group-progress    value    100
+    Wait Until Keyword Succeeds    20s    0.5s    Group Should Hold Hits    many    35
+    Element Text Should Be    id:search-group-many-count    35 of 120
+    Element Attribute Value Should Be    css:#search-group-many .search-group-progress    value    35
     Click Button    id:search-group-many-all
     Wait Until Keyword Succeeds    30s    0.5s    Group Should Hold Hits    many    120
     Element Text Should Be    id:search-group-many-count    120 of 120
@@ -413,7 +433,8 @@ Load More Sits Inside Its Own Source Group And The Counter Follows
     Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='archive']
     Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='slow']
     Press Key    id:search-query    \\13
-    Wait Until Keyword Succeeds    20s    0.5s    Group Should Hold Hits    many    50
+    Wait Until Keyword Succeeds    20s    0.5s    Group Should Hold Hits    many    10
+    Wait For The Search To Finish
     Element Should Be Visible
     ...    xpath=//section[@id='search-group-many']//div[contains(@class,'search-group-foot')]//button[@id='search-group-many-more']
     Element Should Be Visible
@@ -421,9 +442,9 @@ Load More Sits Inside Its Own Source Group And The Counter Follows
     ${in_header}=    Get Element Count
     ...    xpath=//div[contains(@class,'search-group-head')]//button[contains(@class,'search-group-more')]
     Should Be Equal As Integers    ${in_header}    0
-    Element Text Should Be    id:search-group-many-count    50 of 120
+    Element Text Should Be    id:search-group-many-count    10 of 120
     Click Button    id:search-group-many-more
-    Wait Until Keyword Succeeds    20s    0.5s    Element Text Should Be    id:search-group-many-count    100 of 120
+    Wait Until Keyword Succeeds    20s    0.5s    Element Text Should Be    id:search-group-many-count    35 of 120
 
 A Torrent Hit Can Be Downloaded
     [Tags]    c43
@@ -568,7 +589,10 @@ A Source Section Collapses To Its Header And Opens Again
     Search For Bunny
     Element Attribute Value Should Be    id:search-group-archive-toggle    aria-expanded    true
     Element Attribute Value Should Be    id:search-group-slow-toggle    aria-expanded    true
-    Element Should Be Visible    id:search-group-slow-warning
+    # The new stream has delivered every source when it is done; the slow section is open
+    # (its warning is checked before the new search, where the section was collapsed).
+    Wait For The Search To Finish
+    Element Should Be Visible    id:search-group-slow-body
     Click Button    id:search-group-archive-toggle
     Element Attribute Value Should Be    id:search-group-archive-toggle    aria-expanded    false
     Wait Until Element Is Not Visible    id:search-group-archive-hits
@@ -647,11 +671,15 @@ A New Search Opens Every Section Again
     Click Button    id:search-group-archive-toggle
     Click Button    id:search-group-slow-toggle
     Wait Until Element Is Not Visible    id:search-group-archive-hits
+    # The page may be scrolled: the query field must not sit under the sticky source header.
+    Scroll Element Into The Middle    id:search-query
     Press Key    id:search-query    \\13
+    Wait Until Keyword Succeeds    5s    0.2s
+    ...    Element Attribute Value Should Be    id:search-results    aria-busy    true
     Wait Until Keyword Succeeds    20s    0.5s    Element Should Be Visible    id:search-group-archive-hits
     Element Attribute Value Should Be    id:search-group-archive-toggle    aria-expanded    true
     Element Attribute Value Should Be    id:search-group-slow-toggle    aria-expanded    true
-    Element Should Be Visible    id:search-group-slow-warning
+    Element Should Be Visible    id:search-group-slow-body
 
 On A Phone The Collapsed Header Is One Line Inside The Screen
     [Documentation]    #130: 360 px is the narrowest phone: the name (the toggle), the count, "n selected" and "Select all"
@@ -693,9 +721,12 @@ A Source Header Sticks To The Top While Its Section Scrolls
     Select Checkbox    xpath=//div[@id='search-sources']//input[@value='many']
     Scroll Element Into The Middle    id:search-submit
     Click Button    id:search-submit
-    Wait Until Keyword Succeeds    20s    0.5s    Group Should Hold Hits    many    50
+    Wait Until Keyword Succeeds    20s    0.5s    Group Should Hold Hits    many    10
+    Wait For The Search To Finish
+    Click Button    id:search-group-many-more
+    Wait Until Keyword Succeeds    20s    0.5s    Group Should Hold Hits    many    35
     Execute Javascript
-    ...    document.getElementById('search-group-many-hits').children[10].scrollIntoView({block: 'center'})
+    ...    var section = document.getElementById('search-group-many'); window.scrollTo(0, section.getBoundingClientRect().top + window.scrollY + 200);
     Sleep    0.3s
     ${header}=    Bounding Box    id:search-group-many-head
     Should Be True    abs(${header}[y]) <= 1    msg=The header is not stuck to the top: ${header}

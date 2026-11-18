@@ -145,6 +145,7 @@ def test_the_app_exposes_only_the_known_routes(tmp_path):
         "/api/settings/defaults",  # the server-wide defaults (#79)
         "/api/search/sources",  # the search page (#86, #88)
         "/api/search",
+        "/api/search/slice",  # the next 25-hit slice (#142)
         "/api/search/thumb",  # a hit's picture, served from the app's own cache (#135)
         "/api/search/subscribe",  # podcasts in the search (#136)
         "/api/search/episodes",

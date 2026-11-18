@@ -517,6 +517,87 @@ def hit(source, number, **extra):
     }
 
 
+@needs_node
+def test_a_streamed_source_appears_while_another_source_is_still_loading():
+    stream = {
+        "__stream": [
+            {"type": "start", "sources": ["alpha", "beta"], "offset": 0, "limit": 10},
+            {
+                "type": "source",
+                "source": "alpha",
+                "results": [hit("alpha", number) for number in range(10)],
+                "more": True,
+                "capped": False,
+                "total": 120,
+            },
+            {
+                "type": "source",
+                "source": "beta",
+                "results": [],
+                "more": False,
+                "capped": False,
+                "total": None,
+                "warning": "Beta is down",
+            },
+            {"type": "done", "results": 10, "failed": ["beta"]},
+        ]
+    }
+    out = page(
+        "/search",
+        answers={
+            "/api/search/sources": sources_of("alpha", "beta"),
+            "POST /api/search": stream,
+        },
+        steps=[
+            {"set": "#search-query", "value": "sendung"},
+            {"submit": "#search-form"},
+            {"read": "#search-group-alpha-hits"},
+            {"read": "#search-group-beta-warning"},
+            {"read": "#search-status"},
+        ],
+    )
+    assert out["errors"] == [], out["errors"]
+    assert out["reads"]["#search-group-alpha-hits"]["children"] == 10
+    assert "Beta is down" in out["reads"]["#search-group-beta-warning"]["text"]
+    assert out["reads"]["#search-status"]["text"] == "10 hits"
+
+
+@needs_node
+def test_load_more_takes_the_next_25_from_the_server_slice():
+    stream = {
+        "__stream": [
+            {"type": "start", "sources": ["alpha"], "offset": 0, "limit": 10},
+            {
+                "type": "source",
+                "source": "alpha",
+                "results": [hit("alpha", number) for number in range(10)],
+                "more": True,
+                "capped": False,
+                "total": 120,
+            },
+            {"type": "done", "results": 10, "failed": []},
+        ]
+    }
+    out = page(
+        "/search",
+        answers={
+            "/api/search/sources": sources_of("alpha"),
+            "POST /api/search": stream,
+            "POST /api/search/slice": page_answer("alpha", 10, 25, more=True, total=120),
+        },
+        steps=[
+            {"set": "#search-query", "value": "sendung"},
+            {"submit": "#search-form"},
+            {"click": "#search-group-alpha-more"},
+            {"read": "#search-group-alpha-hits"},
+            {"read": "#search-group-alpha-count"},
+        ],
+    )
+    assert out["errors"] == [], out["errors"]
+    assert out["reads"]["#search-group-alpha-hits"]["children"] == 35
+    assert out["reads"]["#search-group-alpha-count"]["text"] == "35 of 120"
+
+
 def page_answer(source, start, count, *, more, capped=False, warnings=(), total=None):
     """The answer of POST /api/search for one source's page: `count` hits from number `start`.
     `total` is what the source says the whole query has (#104), None when it does not say."""
@@ -550,6 +631,10 @@ def grouped_page(steps, first, *names, **answers):
 
 def search_posts(out):
     return sent_bodies(out, "POST", "/api/search")
+
+
+def slice_posts(out):
+    return sent_bodies(out, "POST", "/api/search/slice")
 
 
 def release(answer):
@@ -727,7 +812,7 @@ def test_cancel_stops_load_all_after_the_running_page_and_keeps_what_was_loaded(
         "big",
     )
     assert out["errors"] == [], out["errors"]
-    assert len(search_posts(out)) == 2, "no third request after the cancel"
+    assert len(slice_posts(out)) == 1, "no third request after the cancel"
     reads = out["reads"]
     assert reads["#search-group-big-hits"]["children"] == 100
     assert reads["#search-group-big-status"]["text"] == "Stopped at 100 hits."
@@ -776,7 +861,7 @@ def test_a_failed_page_is_the_groups_warning_and_keeps_the_hits_and_the_buttons(
     assert "a search of this account is running" in reads["#search-group-big-warning"]["text"]
     assert reads["#search-group-big-more"]["disabled"] is False
     assert reads["#search-submit"]["disabled"] is False
-    assert [post.get("page") for post in search_posts(out)] == [None, {"big": 2}, {"big": 2}]
+    assert [post.get("offset") for post in slice_posts(out)] == [50, 50]
 
 
 @needs_node
@@ -797,7 +882,7 @@ def test_a_source_warning_on_a_later_page_keeps_the_page_number_for_a_retry():
         "big",
     )
     assert out["errors"] == [], out["errors"]
-    assert [post.get("page") for post in search_posts(out)] == [None, {"big": 2}, {"big": 2}]
+    assert [post.get("offset") for post in slice_posts(out)] == [50, 50]
     assert out["reads"]["#search-group-big-hits"]["children"] == 100
     assert out["reads"]["#search-group-big-warning"]["text"] == "", "a good page clears the warning"
 
@@ -927,7 +1012,7 @@ def test_loading_more_asks_for_the_query_of_the_search_not_for_what_is_typed_now
         FIRST_FIFTY,
         "big",
     )
-    assert search_posts(out)[1]["query"] == "sendung"
+    assert slice_posts(out)[0]["query"] == "sendung"
 
 
 @needs_node

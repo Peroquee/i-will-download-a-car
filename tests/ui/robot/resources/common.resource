@@ -366,6 +366,8 @@ Search For Pictures
     Press Key    id:search-query    \\13
     Wait Until Keyword Succeeds    20s    0.5s    Element Should Be Visible    css:#search-group-pics-hits li.search-hit
     Wait Until Keyword Succeeds    10s    0.5s    The Pictures Of The Results Have Arrived
+    Wait Until Keyword Succeeds    20s    0.5s
+    ...    Element Attribute Value Should Be    id:search-results    aria-busy    false
 
 Element Count Should Be
     [Arguments]    ${locator}    ${expected}
@@ -379,6 +381,8 @@ Search For Podcasts
     Press Key    id:search-query    \\13
     Wait Until Keyword Succeeds    20s    0.5s    Element Should Be Visible    css:#search-group-podcastindex-hits li.search-hit
     Wait Until Keyword Succeeds    10s    0.5s    The Pictures Of The Results Have Arrived
+    Wait Until Keyword Succeeds    20s    0.5s
+    ...    Element Attribute Value Should Be    id:search-results    aria-busy    false
 
 Unsubscribe By Name
     [Documentation]    Take the subscription named ${name} (a "podcast" or a "channel") away again, for everybody, so a case that

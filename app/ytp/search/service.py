@@ -38,13 +38,14 @@ import asyncio
 import contextlib
 import hashlib
 import hmac
+import json
 import logging
 import re
 import secrets
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import AsyncIterator, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
@@ -70,11 +71,17 @@ logger = logging.getLogger(__name__)
 SOURCE_TIMEOUT = 15.0
 CACHE_SECONDS = 600.0
 CACHE_ENTRIES = 200
-PAGE_SIZE = 50
+PAGE_SIZE = 50  # one source page asked from an adapter, cached as a whole
+FIRST_SLICE = 10  # the first answer shows this many hits per source (#142)
+MORE_SLICE = 25  # every "load more" adds this many (#142)
 MAX_HITS = 500  # per source and search; the page stops "load all" here
 MAX_PAGES = MAX_HITS // PAGE_SIZE
 DEFAULT_LIMIT = PAGE_SIZE
 MAX_TITLE = 300
+# YouTube is the one source whose first page is expensive: a smaller first request is much faster.
+# Once more hits are wanted it asks for 50 and then 100 (the source's cap), so it is never asked
+# more often than before (#142).
+YOUTUBE_SLICES = (10, 50, 100)
 
 # One account may have this many `resolve()` calls in flight (a download request). The search
 # itself stays at one. The cap keeps a single account from occupying the shared thread pool.
@@ -361,6 +368,139 @@ class SearchOutcome:
         }
 
 
+@dataclass
+class SourceSlice:
+    """One source's part of an answer (#142): the hits of [offset, offset+limit), or a warning."""
+
+    source: str
+    results: list[dict[str, Any]] = field(default_factory=list)
+    warning: str = ""
+    more: bool = False  # another slice exists (inside the cached page or on a next page)
+    capped: bool = False  # the source has more, but the source's cap stops it
+    total: int | None = None
+
+    def as_event(self) -> dict[str, Any]:
+        event: dict[str, Any] = {
+            "type": "source",
+            "source": self.source,
+            "results": self.results,
+            "more": self.more,
+            "capped": self.capped,
+            "total": self.total,
+        }
+        if self.warning:
+            event["warning"] = self.warning
+        return event
+
+
+@dataclass
+class _SourceData:
+    """The raw hits of one slice and what the source said about more/total (server-side)."""
+
+    results: list[SearchResult]
+    more: bool = False
+    capped: bool = False
+    total: int | None = None
+
+
+class SearchStream:
+    """The first answer of one search, source by source (#142).
+
+    The service holds the account's search slot until the last source has answered (or the client
+    goes away), so this is still one search of the account, not several. The route returns the
+    events as NDJSON; the page shows each source's section as soon as its event arrives.
+    """
+
+    def __init__(
+        self,
+        service: SearchService,
+        text: str,
+        account_id: int,
+        names: list[str],
+        *,
+        offset: int,
+        limit: int,
+        batch: tuple[str, int],
+        started: float,
+    ):
+        self._service = service
+        self._text = text
+        self._account_id = account_id
+        self._names = names
+        self._offset = offset
+        self._limit = limit
+        self._batch = batch
+        self._started = started
+        self._released = False
+        self._logged = False
+        self._results = 0
+        self._failed: list[str] = []
+
+    def close(self) -> None:
+        self._release()
+        self._log()
+
+    def _release(self) -> None:
+        if self._released:
+            return
+        self._released = True
+        self._service._release_batch(self._account_id, self._batch)
+
+    def _log(self) -> None:
+        if self._logged:
+            return
+        self._logged = True
+        self._service._log_search(
+            self._names,
+            self._text,
+            self._results,
+            self._failed,
+            self._started,
+            offset=self._offset,
+            limit=self._limit,
+        )
+
+    @staticmethod
+    def _line(event: dict[str, Any]) -> str:
+        return json.dumps(event, ensure_ascii=False) + "\n"
+
+    async def events(self) -> AsyncIterator[str]:
+        pending: set[asyncio.Task[SourceSlice]] = set()
+        try:
+            yield self._line(
+                {
+                    "type": "start",
+                    "sources": self._names,
+                    "offset": self._offset,
+                    "limit": self._limit,
+                }
+            )
+            tasks = [
+                asyncio.create_task(
+                    self._service._ask_slice(
+                        name, self._text, self._offset, self._limit, self._account_id
+                    )
+                )
+                for name in self._names
+            ]
+            pending = set(tasks)
+            while pending:
+                done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+                for task in done:
+                    slice_ = task.result()
+                    if slice_.warning:
+                        self._failed.append(slice_.source)
+                    else:
+                        self._results += len(slice_.results)
+                    yield self._line(slice_.as_event())
+            yield self._line({"type": "done", "results": self._results, "failed": self._failed})
+        finally:
+            for task in pending:
+                task.cancel()
+            self._release()
+            self._log()
+
+
 class SearchService:
     def __init__(
         self,
@@ -405,6 +545,15 @@ class SearchService:
         self._tag_key = secrets.token_bytes(32)
         self._busy: set[int] = set()
         self._busy_lock = threading.Lock()
+        # The first search of an account and its slices (#142): account -> (query tag, requests
+        # in flight, started, generation). A slice of the same query is part of the same search;
+        # another query is busy. A reservation older than a search can run is treated as free, so
+        # a dropped response cannot keep the account blocked (#142 review).
+        self._batches: dict[int, tuple[str, int, float, int]] = {}
+        self._batch_lock = threading.Lock()
+        self._batch_generation = 0
+        # Wired by main after the ThumbService exists (#142): source, item ids of the first slice.
+        self._thumb_prewarm: Callable[[str, list[str]], None] | None = None
         # account id -> how many download resolves are running for it (see resolve()).
         self._resolving: dict[int, int] = {}
         self._resolving_lock = threading.Lock()
@@ -712,6 +861,236 @@ class SearchService:
         except Exception:  # the page still shows its hits, just not who follows what
             logger.warning("followed subscriptions not read", exc_info=True)
             return set(), set()
+
+    # -- the first answer source by source, and the slices after it (#142) -------------------
+
+    def set_thumb_prewarm(self, prewarm: Callable[[str, list[str]], None]) -> None:
+        """Wire the thumbnail cache's low-priority warmer (main does it after both exist)."""
+        self._thumb_prewarm = prewarm
+
+    def _batch_tag(self, text: str) -> str:
+        """The full keyed digest that says "the same search" without keeping the query."""
+        return hmac.new(self._tag_key, text.encode(), hashlib.sha256).hexdigest()
+
+    def _acquire_batch(self, account_id: int, text: str, *, initial: bool) -> tuple[str, int]:
+        """Reserve the account's search, or one slice of it. Returns (query tag, generation)."""
+        key = self._batch_tag(text)
+        now = self._clock()
+        with self._batch_lock:
+            current = self._batches.get(account_id)
+            if current is not None and now - current[2] > SOURCE_TIMEOUT + 10.0:
+                # No legitimate search can last this long: a dropped response never released it.
+                self._batches.pop(account_id, None)
+                current = None
+            if current is not None:
+                if initial or current[0] != key:
+                    raise SearchBusy("a search of this account is still running")
+                self._batches[account_id] = (key, current[1] + 1, current[2], current[3])
+                return key, current[3]
+            self._batch_generation += 1
+            generation = self._batch_generation
+            self._batches[account_id] = (key, 1, now, generation)
+        return key, generation
+
+    def _release_batch(self, account_id: int, batch: tuple[str, int]) -> None:
+        key, generation = batch
+        with self._batch_lock:
+            current = self._batches.get(account_id)
+            if current is None or current[0] != key or current[3] != generation:
+                return
+            if current[1] <= 1:
+                self._batches.pop(account_id, None)
+            else:
+                self._batches[account_id] = (key, current[1] - 1, current[2], generation)
+
+    def _prepare_slice(
+        self,
+        query: object,
+        sources: Iterable[str] | None,
+        offset: object,
+        limit: object,
+    ) -> tuple[str, list[str], int, int]:
+        text = validate_query(query)
+        wanted = list(sources) if sources is not None else list(self._entries)
+        for name in wanted:
+            self.spec(name)
+        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+            raise InvalidPage("offset must be a whole number of at least zero")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= PAGE_SIZE:
+            raise InvalidPage(f"limit must be a whole number from 1 to {PAGE_SIZE}")
+        enabled = [name for name in self._entries if name in wanted and self.enabled(name)]
+        if not enabled:
+            raise NoSourceEnabled("no search source is switched on")
+        return text, enabled, offset, limit
+
+    def open_stream(
+        self,
+        query: object,
+        account_id: int,
+        sources: Iterable[str] | None = None,
+    ) -> SearchStream:
+        """Validate and reserve the account's search slot; the route then streams the events."""
+        text, names, offset, limit = self._prepare_slice(query, sources, 0, FIRST_SLICE)
+        batch = self._acquire_batch(account_id, text, initial=True)
+        return SearchStream(
+            self,
+            text,
+            account_id,
+            names,
+            offset=offset,
+            limit=limit,
+            batch=batch,
+            started=self._clock(),
+        )
+
+    async def slice(
+        self,
+        query: object,
+        account_id: int,
+        sources: Iterable[str] | None = None,
+        offset: object = 0,
+        limit: object = MORE_SLICE,
+    ) -> SearchOutcome:
+        """The next `limit` hits from `offset` of one (or more) sources of the same search."""
+        text, names, offset, limit = self._prepare_slice(query, sources, offset, limit)
+        batch = self._acquire_batch(account_id, text, initial=False)
+        started = self._clock()
+        try:
+            answers = await asyncio.gather(
+                *(self._ask_slice(name, text, offset, limit, account_id) for name in names)
+            )
+        finally:
+            self._release_batch(account_id, batch)
+        outcome = SearchOutcome(sources=names)
+        for answer in answers:
+            if answer.warning:
+                outcome.warnings.append({"source": answer.source, "message": answer.warning})
+            else:
+                outcome.results.extend(answer.results)
+                outcome.more[answer.source] = answer.more
+                outcome.capped[answer.source] = answer.capped
+                outcome.total[answer.source] = answer.total
+        self._log_search(
+            names,
+            text,
+            len(outcome.results),
+            [warning["source"] for warning in outcome.warnings],
+            started,
+            offset=offset,
+            limit=limit,
+        )
+        return outcome
+
+    async def _ask_slice(
+        self, name: str, text: str, offset: int, limit: int, account_id: int
+    ) -> SourceSlice:
+        deadline = self._clock() + self._timeout
+        try:
+            data = await asyncio.wait_for(
+                asyncio.to_thread(self._run_slice, name, text, offset, limit, deadline),
+                timeout=self._timeout + 1.0,
+            )
+        except SourceError as error:
+            return SourceSlice(name, warning=str(error))
+        except TimeoutError:
+            label = self.spec(name).label
+            return SourceSlice(
+                name,
+                warning=f"{label} did not answer within {self._timeout:.0f} seconds",
+            )
+        except Exception:
+            logger.exception("search source failed", extra={"source": name})
+            return SourceSlice(name, warning=f"{self.spec(name).label} failed unexpectedly")
+        views = self._views(data.results, account_id)
+        if offset == 0 and self._thumb_prewarm is not None:
+            shown = [
+                result.item_id for result in data.results[:FIRST_SLICE] if result.thumbnail_url
+            ]
+            if shown:
+                try:
+                    self._thumb_prewarm(name, shown)
+                except Exception:  # a warmer must never take the search down
+                    logger.warning("thumbnail prewarm failed", exc_info=True)
+        return SourceSlice(name, views, "", data.more, data.capped, data.total)
+
+    def _run_slice(
+        self, name: str, text: str, offset: int, limit: int, deadline: float
+    ) -> _SourceData:
+        spec = self.spec(name)
+        cap = min(MAX_HITS, spec.max_hits)
+        end = min(offset + limit, cap)
+        if end <= offset:
+            return _SourceData([])
+        if name == "youtube":
+            return self._youtube_data(name, text, offset, end, cap, deadline)
+        return self._page_data(name, text, offset, end, cap, deadline)
+
+    def _youtube_data(
+        self, name: str, text: str, offset: int, end: int, cap: int, deadline: float
+    ) -> _SourceData:
+        if end <= YOUTUBE_SLICES[0]:
+            ask = YOUTUBE_SLICES[0]
+        elif end <= YOUTUBE_SLICES[1]:
+            ask = YOUTUBE_SLICES[1]
+        else:
+            ask = min(YOUTUBE_SLICES[2], cap)
+        ask = min(ask, cap)
+        page = self._run_source(name, text, ask, 0, deadline)
+        chosen = list(page)[offset : offset + (end - offset)]
+        has_beyond = len(page) > offset + len(chosen)
+        more = has_beyond or (bool(page.more) and end < cap)
+        capped = bool(page.more) and end >= cap
+        return _SourceData(chosen, more=more, capped=capped, total=page.total)
+
+    def _page_data(
+        self, name: str, text: str, offset: int, end: int, cap: int, deadline: float
+    ) -> _SourceData:
+        first_page = (offset // PAGE_SIZE) * PAGE_SIZE
+        at = first_page
+        collected: list[SearchResult] = []
+        page_more = False
+        total: int | None = None
+        while at < end:
+            page = self._run_source(name, text, PAGE_SIZE, at, deadline)
+            if total is None:
+                total = page.total
+            collected.extend(page)
+            page_more = bool(page.more)
+            if not page_more:
+                break
+            at += PAGE_SIZE
+        rel = offset - first_page
+        chosen = collected[rel : rel + (end - offset)]
+        has_beyond = len(collected) > rel + len(chosen)
+        more = has_beyond or (page_more and end < cap)
+        capped = page_more and end >= cap
+        return _SourceData(chosen, more=more, capped=capped, total=total)
+
+    def _log_search(
+        self,
+        names: list[str],
+        text: str,
+        results: int,
+        failed: list[str],
+        started: float,
+        *,
+        offset: int,
+        limit: int,
+    ) -> None:
+        # Never the query itself: its length and a short hash are enough to see repeats.
+        logger.info(
+            "search",
+            extra={
+                "sources": names,
+                "query_len": len(text),
+                "query_tag": self.query_tag(text),
+                "results": results,
+                "offset": offset,
+                "limit": limit,
+                "failed": failed,
+                "seconds": round(self._clock() - started, 3),
+            },
+        )
 
     async def _ask(self, name: str, query: str, limit: int, offset: int = 0) -> tuple[str, Any]:
         deadline = self._clock() + self._timeout

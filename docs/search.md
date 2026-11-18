@@ -45,11 +45,13 @@ navigation) and needs the same login as everything else.
    admin enables them. A source an admin switched off stays visible but disabled, with "Von der
    Verwaltung ausgeschaltet" next to it.
 2. Enter a query of 2 to 120 printable characters and submit. The page asks all ticked sources
-   at once and shows their hits in one list; a source that is slow, down or refuses us becomes a
-   warning in its own group, and the other sources' hits are still shown.
+   at once and **shows each source's hits as soon as that source answers** (#142); the sections
+   keep the registry order. While a source is still being asked, its section shows a quiet
+   "lädt …" line. A source that is slow, down or refuses us becomes a warning in its own group,
+   and the other sources' hits are still shown.
 3. The hits are grouped by source; every source is a section separated by a line: a header with the source's name, a
-   counter ("50 von 1.234" when the source says how many hits the query has, "50 · weitere
-   verfügbar" when only more is known, else just "50", plus a thin progress bar when the total is
+   counter ("10 von 1.234" when the source says how many hits the query has, "10 · weitere
+   verfügbar" when only more is known, else just "10", plus a thin progress bar when the total is
    known) and *Alle dieser Quelle auswählen*, then its warning (if it failed), the hits in the
    source's order (a source that dates its hits, like MediathekView, is shown oldest first, so a
    season stands in episode order), and last the *Weitere Treffer laden* / *Alle laden* buttons.
@@ -59,9 +61,12 @@ navigation) and needs the same login as everything else.
    about 30 % taller than its checkbox; on a phone or any touch screen the checkbox and the button
    are real 44 px targets and the small line goes under the title. No hit carries a licence
    (#121): the app is private and every user knows the downloads are private copies (#102).
-   **More hits (#102):** a source's first page has 50 hits. Its section ends with *Weitere Treffer laden*
-   (the next 50), *Alle laden* (page after page, with progress and a *Abbrechen* button; the server
-   paces the pages by the source's rate limit). At most 500 hits
+   **More hits (#102, #142):** the first answer shows **10** hits per source and its section ends
+   with *Weitere Treffer laden* (**+25**) and *Alle laden* (the next slices one after the other,
+   with progress and a *Abbrechen* button; the server paces the source requests by its rate
+   limit). The source itself is asked for a whole 50-hit page and the server caches it; 10 and +25
+   are slices of that cache, so a +25 costs no new source request. YouTube is the exception: its
+   first request is `ytsearch10`, the next larger ones ask for 50 and then 100. At most 500 hits
    per source and search are loaded (YouTube and The Pirate Bay: 100; the first because that is
    all `ytsearchN` gives, the second because apibay has no paging); at the cap the group says so
    and asks to narrow the search. *Alle auswählen* takes every hit loaded so far.
@@ -254,10 +259,17 @@ works, and why it is safe:
   the first bytes (the check of the subscription logos, `ytp.logos.sniff_image`), never by the
   server's Content-Type; the answer carries `X-Content-Type-Options: nosniff` and
   `Cache-Control: private, max-age=86400`.
-* **Load.** `loading="lazy"` on every picture, at most **4 fetches at the same time**
-  server-wide, and a token bucket of its own per source (`thumb_rate_limit_per_second`, 4 per
-  second, Internet Archive and LibriVox 2) that is not the search's bucket: a page of pictures
+* **Load.** `loading="lazy"` on every picture, at most **8 fetches at the same time** server-wide
+  (#142: Google's image CDN answers a YouTube picture in about 0.2 s and allows 10 per second), and
+  a token bucket of its own per source (`thumb_rate_limit_per_second`: YouTube 10, Internet
+  Archive and LibriVox 2, the other sources 4) that is not the search's bucket: a page of pictures
   never delays a search. A request waits at most 10 seconds for a slot or a token, then `503`.
+* **Prewarm (#142).** As soon as a source's first slice of 10 hits is known, the server asks the
+  thumbnail cache to fetch those ten pictures in the background. The warmer has one thread, skips
+  a picture that is already on disk, and waits while a browser request is running, so the browser
+  is always served first. Nothing outside the first ten shown hits is pre-warmed.
+* **Fade-in (#142).** A picture fades in over 180 ms when it has loaded; the box keeps its fixed
+  size, so the row never shifts. `prefers-reduced-motion: reduce` turns the fade off.
 * **Disk cache** under `/config/cache/thumbs/` (never `/tmp`: that is a tmpfs inside the
   container's memory limit): one file per hit, named by a SHA-256 of source and item id, 24 hours,
   at most 200 MB in total, the oldest first out; written atomically, removed when expired,
@@ -265,29 +277,38 @@ works, and why it is safe:
 
 ## How a search runs
 
-1. `POST /api/search {query, sources?, page?}`: the query is 2 to 120 printable characters.
-   `page` maps a source to the page it should answer (`{"mediathekview": 2}`; whole numbers 1 to
-   10, 50 hits each, only for a source that is asked); a source without an entry answers page 1.
-   The answer lists the hits, the warnings, the sources asked and, for each source that answered,
-   `more` (a next page exists), `capped` (it exists, but the 500 cap, or the source's lower
-   `SourceSpec.max_hits`, stops it) and `total` (#104: how many hits the whole query has, when the
-   source's own answer says so, else `null`: Internet Archive `response.numFound`, MediathekView
-   `queryInfo.totalResults`, Wikimedia Commons `searchinfo.totalhits` (asked for with `gsrinfo`
-   in the same request); the other sources do not say). No request is ever made just to count.
-   A bad `page` is a `422`.
-2. The service asks every switched-on source in its own thread, each with a 15-second deadline
+1. **The page uses a stream.** `POST /api/search {query, sources?}` with
+   `Accept: application/x-ndjson` answers one JSON object per line: first
+   `{"type":"start","sources":[...],"offset":0,"limit":10}`, then one
+   `{"type":"source","source","results","more","capped","total","warning"?}` for each source as
+   soon as it answers, then `{"type":"done","results","failed"}`. The page shows the section at
+   once. A client that does not ask for NDJSON gets the older one-answer JSON with 50 hits per
+   page and `page` (`{"mediathekview": 2}`; whole numbers 1 to 10); that path is kept for
+   non-page clients. The query is 2 to 120 printable characters; a bad query, source, page,
+   offset or limit is a `422`.
+2. **More hits are slices of the same search.** `POST /api/search/slice {query, sources?,
+   offset, limit}` (`limit` 1 to 50) answers the JSON shape with `results`, `warnings`,
+   `sources`, `more`, `capped` and `total` for that slice. The page asks for 25 after its 10.
+   A slice of the same query is part of the same search and is allowed while its stream runs; a
+   search with another query answers `429`. A non-YouTube source is asked for a whole 50-hit page
+   (`offset` 0, 50, ...), cached; 10 and every +25 are cut from that cache and never ask the
+   source again. YouTube asks 10 first, then 50 and 100 (`YOUTUBE_SLICES`), so it is not asked
+   more often than before.
+3. The service asks every switched-on source in its own thread, each with a 15-second deadline
    (`ytp.search.service`). A source that is slow, down or refusing us becomes a warning; the hits
-   of the others are shown anyway. Each source's adapter answers one page with its API's own
+   of the others are shown anyway. Each source's adapter answers one whole page with its API's own
    paging: MediathekView `offset`/`size`, Internet Archive `page`/`rows`, LibriVox
    `offset`/`limit`, Wikimedia Commons `gsroffset`/`gsrlimit`, YouTube `ytsearchN` (the tail of
    the list); The Pirate Bay has no paging API, so the adapter caches the one answer and cuts
    the page out of it. The adapter says whether a next page exists (`SearchList.more`), because
    only it knows which entries of the answer it could use; a plain list means "a full page may
    be followed by another".
-3. Hits of the same (source, query, page) are cached for 10 minutes (at most 200 entries, keyed by
-   a hash). One search per account runs at a time; a second one answers `429`. *Alle laden* is
-   the page asking for page 2, 3, ... one after the other: every page takes a token of the
-   source's bucket, so a source with one request per second sees one request per second.
+4. Whole source pages are cached for 10 minutes (at most 200 entries, keyed by a hash).
+   `total` (#104) is passed through from the source that says it: Internet Archive
+   `response.numFound`, MediathekView `queryInfo.totalResults`, Wikimedia Commons
+   `searchinfo.totalhits` (asked for with `gsrinfo` in the same request); the other sources do not
+   say. No request is ever made just to count. Every source request takes a token of its bucket,
+   so a source with one request per second sees one request per second.
 
 ## Privacy
 
@@ -313,14 +334,18 @@ current registry before the fetch — a stored address is not trusted for being 
 ## Limits
 
 * The query is 2 to 120 printable characters (control characters and newlines are refused).
-  A page has 50 hits and a source gives at most 500 per search (`MAX_HITS`, ten pages; YouTube
-  and The Pirate Bay 100). Every source has 15 seconds per request (plus one second of
-  grace); a source that misses it becomes a warning, the other sources' hits are returned.
+  The page shows 10 hits per source first, then 25 per *Weitere Treffer laden*; a source request
+  is still one 50-hit page (YouTube: 10, then 50 and 100), and a source gives at most 500 hits per
+  search (`MAX_HITS`; YouTube and The Pirate Bay 100). Every source has 15 seconds per request
+  (plus one second of grace); a source that misses it becomes a warning, the other sources' hits
+  are returned.
 * Every source is asked at the rate in its `SourceSpec` (currently one request per second, burst
   one); the same bucket is taken for a download's `resolve()`, so a page cannot bypass it.
 * Answers are cached for 10 minutes, at most 200 (source, query) pairs. Thumbnails: 512 KB per
-  picture, 4 fetches at the same time, 24 hours and 200 MB on disk (see "Thumbnails").
-* One search per account runs at a time; a second one answers `429`. At most two download
+  picture, 8 fetches at the same time, YouTube at 10 per second, 24 hours and 200 MB on disk (see
+  "Thumbnails").
+* One search per account runs at a time; its +25 slices belong to that search and are allowed
+  while it runs. A second search of the same account answers `429`. At most two download
   resolves run at a time for one account; a third answers `429`.
 * A direct download is at most **`SEARCH_DIRECT_MAX_GB` = 90 GB** by default (1 to 2000 GB, set
   in `.env`), has 4 hours and needs at least 1 GiB free on the media volume. Only `video/*`,
