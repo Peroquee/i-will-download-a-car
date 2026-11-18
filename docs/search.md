@@ -301,11 +301,16 @@ TMDb request, and without the token no ref is kept, no `thumb` is set and the so
 compact rows.
 
 * **Lookup.** A valid IMDb id goes to
-  `GET https://api.themoviedb.org/3/find/{id}?external_source=imdb_id`. Without one, a film is
-  looked up with an exact normalised title **and** year (`/3/search/movie` with `year`), a series
-  only with an exact title and year (`/3/search/tv` with `first_air_date_year`). A title without a
-  year is never guessed; a series without an IMDb id has no poster. No fuzzy matching: a wrong
-  poster is worse than none.
+  `GET https://api.themoviedb.org/3/find/{id}?external_source=imdb_id`; if TMDb does not know
+  that id yet, the title search below is tried as a fallback. A film is looked up with an exact
+  normalised title and its parsed year (`/3/search/movie` with `year`), falling back to an
+  unfiltered title search when the year filter finds nothing (the score still rejects a film
+  more than one year away). A series is looked up by title (`/3/search/tv`); the parsed year
+  is a ranking hint, not a filter, because a release name often carries an episode's air year.
+  The score accepts an exact title, or a title with only an extra suffix/country marker
+  ("The Office" / "The Office US"), and otherwise leaves the hit without a poster. TMDb's
+  popularity order is never trusted on its own: "Scrubs" picks the 2026 show when the release
+  name says 2026, not the more popular 2001 one.
 * **Image.** Only TMDb's `poster_path` is used, after a leading `/`, a safe filename shape and no
   `..`/`//`/query/fragment have been checked. The URL is built here:
   `https://image.tmdb.org/t/p/w342<path>`; a URL returned by the API is never fetched. The image

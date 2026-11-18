@@ -8,9 +8,11 @@ ten hits are pre-warmed). The search itself makes no TMDb request.
 What is fetched, and how:
 
 * `GET https://api.themoviedb.org/3/find/{imdb_id}?external_source=imdb_id` for an exact
-  IMDb lookup, or `GET .../search/movie` / `.../search/tv` with a strict normalised title and
-  year fallback. The token is sent only as `Authorization: Bearer ...` to exactly
-  `api.themoviedb.org`; it is never put into a URL.
+  IMDb lookup, falling back to `GET .../search/movie` or `.../search/tv` when TMDb does not
+  know the id yet. The title search is deliberately narrow: an exact normalised title, a title
+  with only an extra suffix/country marker, and the parsed year as a ranking hint. It never
+  uses a fuzzy free-text match. The token is sent only as `Authorization: Bearer ...` to
+  exactly `api.themoviedb.org`; it is never put into a URL.
 * Only TMDb's own `poster_path` is used, and only after its shape is checked. The image URL is
   built here as `https://image.tmdb.org/t/p/w342/<path>`, never taken from the answer.
 * The TMDb API has its own token bucket (about five requests a second), a bounded positive
@@ -147,36 +149,37 @@ class TmdbResolver:
                 {"external_source": "imdb_id"},
                 deadline,
             )
-            if payload is None:
-                return ""
-            return self._image_url(self._find_poster(payload, ref.kind))
+            if payload is not None:
+                path = self._find_poster(payload, ref.kind)
+                if path:
+                    return self._image_url(path)
+            # TMDb does not yet know every IMDb id (a new show, for example): fall through to
+            # the title search instead of giving up.
 
-        # Title fallback is intentionally narrow: a title without a year is never guessed.
-        if not ref.title or ref.year is None:
+        if not ref.title:
             return ""
         if ref.kind == "movie":
-            payload = self._api(
-                "/search/movie",
-                {
-                    "query": ref.title,
-                    "year": str(ref.year),
-                    "include_adult": "false",
-                },
-                deadline,
-            )
-        else:
-            payload = self._api(
-                "/search/tv",
-                {
-                    "query": ref.title,
-                    "first_air_date_year": str(ref.year),
-                    "include_adult": "false",
-                },
-                deadline,
-            )
-        if payload is None:
-            return ""
-        return self._image_url(self._search_poster(payload, ref))
+            params = {"query": ref.title, "include_adult": "false"}
+            if ref.year is not None:
+                params["year"] = str(ref.year)
+            payload = self._api("/search/movie", params, deadline)
+            path = self._best_poster(payload, ref)
+            if not path and ref.year is not None:
+                # A release year can be a festival year or one off; retry without the filter
+                # and let the title/year score decide.
+                params.pop("year")
+                payload = self._api("/search/movie", params, deadline)
+                path = self._best_poster(payload, ref)
+            return self._image_url(path)
+
+        # A series' year in a release name is often the episode's air year, not the show's
+        # first-air year. Search by title and use the year only as a ranking hint.
+        payload = self._api(
+            "/search/tv",
+            {"query": ref.title, "include_adult": "false"},
+            deadline,
+        )
+        return self._image_url(self._best_poster(payload, ref))
 
     def _api(self, path: str, params: dict[str, str], deadline: float) -> Any | None:
         if not self._bucket.acquire(deadline):
@@ -251,32 +254,71 @@ class TmdbResolver:
                 return path
         return ""
 
-    def _search_poster(self, payload: object, ref: ThumbnailRef) -> str:
-        for item in self._items(payload, "results"):
-            if self._title_matches(item, ref) and self._year_matches(item, ref):
-                path = self._poster_path(item)
-                if path:
-                    return path
-        return ""
+    def _best_poster(self, payload: object, ref: ThumbnailRef) -> str:
+        """The poster of the nearest safe title match, or "".
 
-    @staticmethod
-    def _title_matches(item: dict[str, Any], ref: ThumbnailRef) -> bool:
+        TMDb's order is popularity, not correctness: "Scrubs" returns the 2001 show before the
+        2026 one. The score prefers an exact title, then a title that only has an extra suffix
+        or country marker ("The Office" / "The Office US"), then the year hint, then popularity.
+        A candidate with no title relation at all is never used.
+        """
         wanted = _normalise(ref.title)
         if not wanted:
-            return False
+            return ""
+        best_path = ""
+        best_score: tuple[int, int, float] | None = None
+        for item in self._items(payload, "results"):
+            path = self._poster_path(item)
+            if not path:
+                continue
+            title_score = self._title_score(item, ref, wanted)
+            if not title_score:
+                continue
+            year_score = self._year_score(item, ref)
+            # A film with a known year must agree within one year. A series' year is only a
+            # hint: a release name often carries the episode's year, not the first-air year.
+            if ref.kind == "movie" and ref.year is not None and year_score == 0:
+                continue
+            popularity = item.get("popularity")
+            if isinstance(popularity, bool) or not isinstance(popularity, (int, float)):
+                popularity = 0.0
+            score = (title_score, year_score, float(popularity))
+            if best_score is None or score > best_score:
+                best_path = path
+                best_score = score
+        return best_path
+
+    @staticmethod
+    def _title_score(item: dict[str, Any], ref: ThumbnailRef, wanted: str) -> int:
         names = (
             (item.get("title"), item.get("original_title"))
             if ref.kind == "movie"
             else (item.get("name"), item.get("original_name"))
         )
-        return any(isinstance(name, str) and _normalise(name) == wanted for name in names)
+        best = 0
+        for name in names:
+            if not isinstance(name, str):
+                continue
+            candidate = _normalise(name)
+            if not candidate:
+                continue
+            if candidate == wanted:
+                return 3
+            if candidate.startswith(wanted + " ") or wanted.startswith(candidate + " "):
+                best = max(best, 2)
+        return best
 
     @staticmethod
-    def _year_matches(item: dict[str, Any], ref: ThumbnailRef) -> bool:
+    def _year_score(item: dict[str, Any], ref: ThumbnailRef) -> int:
         if ref.year is None:
-            return False
+            return 0
         date = item.get("release_date") if ref.kind == "movie" else item.get("first_air_date")
-        return isinstance(date, str) and date[:4].isdigit() and int(date[:4]) == ref.year
+        if not isinstance(date, str) or not date[:4].isdigit():
+            return 0
+        difference = abs(int(date[:4]) - ref.year)
+        if difference == 0:
+            return 2
+        return 1 if difference <= 1 else 0
 
     @staticmethod
     def _poster_path(item: dict[str, Any]) -> str:

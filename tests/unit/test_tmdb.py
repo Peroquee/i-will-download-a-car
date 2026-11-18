@@ -52,6 +52,21 @@ class FakeFetcher:
         return Fetched(url, "application/json", self.body, len(self.body))
 
 
+class RoutedFetcher:
+    """A fetcher that answers by path, for the IMDb → title fallback."""
+
+    def __init__(self, routes: dict[str, str]):
+        self.routes = {path: (FIXTURES / name).read_bytes() for path, name in routes.items()}
+        self.calls: list[str] = []
+
+    def fetch_bytes(self, url, **options):
+        self.calls.append(url)
+        for path, body in self.routes.items():
+            if path in url:
+                return Fetched(url, "application/json", body, len(body))
+        raise AssertionError(f"unexpected TMDb URL {url}")
+
+
 def resolver(fetcher, clock=None):
     clock = clock or FakeClock()
     return TmdbResolver(TOKEN, fetcher, clock=clock, sleep=clock.sleep)
@@ -100,14 +115,14 @@ def test_the_title_fallback_needs_an_exact_title_and_year():
     assert "year=2008" in called
     assert "include_adult=false" in called
 
-    wrong_year = ThumbnailRef("tmdb", "movie", title="Big Buck Bunny", year=2009)
+    wrong_year = ThumbnailRef("tmdb", "movie", title="Big Buck Bunny", year=1999)
     fetcher = FakeFetcher("search_movie.json")
     clock = FakeClock()
     assert resolver(fetcher, clock).resolve(wrong_year, deadline(clock)) == ""
-    assert len(fetcher.calls) == 1
+    assert len(fetcher.calls) == 2, "the unfiltered retry is made, but its 2008 match is far off"
 
 
-def test_a_series_title_fallback_uses_the_first_air_year():
+def test_a_series_year_is_only_a_ranking_hint():
     fetcher = FakeFetcher("search_tv.json")
     clock = FakeClock()
     ref = ThumbnailRef("tmdb", "series", title="The Example Show", year=2011)
@@ -115,14 +130,33 @@ def test_a_series_title_fallback_uses_the_first_air_year():
     assert url.endswith("/example-show-poster.jpg")
     called = fetcher.calls[0][0]
     assert "/3/search/tv?" in called
-    assert "first_air_date_year=2011" in called
+    assert "first_air_date_year" not in called
 
 
-def test_a_title_without_a_year_never_guesses():
-    with pytest.raises(ValueError, match="title and year"):
-        ThumbnailRef("tmdb", "movie", title="Big Buck Bunny")
+def test_a_title_without_a_year_searches_without_a_year_filter():
     fetcher = FakeFetcher("search_movie.json")
-    assert fetcher.calls == []
+    clock = FakeClock()
+    ref = ThumbnailRef("tmdb", "movie", title="Big Buck Bunny")
+    assert resolver(fetcher, clock).resolve(ref, deadline(clock)) == POSTER
+    assert "year=" not in fetcher.calls[0][0]
+
+
+def test_scrubs_uses_the_year_to_pick_the_2026_show():
+    fetcher = FakeFetcher("search_tv_scrubs.json")
+    clock = FakeClock()
+    ref = ThumbnailRef("tmdb", "series", title="Scrubs", year=2026)
+    url = resolver(fetcher, clock).resolve(ref, deadline(clock))
+    assert url == "https://image.tmdb.org/t/p/w342/scrubs-2026.jpg"
+
+
+def test_an_unknown_imdb_id_falls_back_to_the_title_search():
+    fetcher = RoutedFetcher({"/find/": "find_empty.json", "/search/tv": "search_tv_scrubs.json"})
+    clock = FakeClock()
+    ref = ThumbnailRef("tmdb", "series", imdb_id="tt40197357", title="Scrubs", year=2026)
+    url = resolver(fetcher, clock).resolve(ref, deadline(clock))
+    assert url == "https://image.tmdb.org/t/p/w342/scrubs-2026.jpg"
+    assert "/find/tt40197357" in fetcher.calls[0]
+    assert "/search/tv" in fetcher.calls[1]
 
 
 def test_hostile_or_unsafe_poster_paths_are_skipped():

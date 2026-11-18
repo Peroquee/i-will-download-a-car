@@ -151,7 +151,7 @@ def test_film_hits_carry_a_lazy_tmdb_ref_and_never_a_url():
     assert "image.tmdb.org" not in str(data)
 
 
-def test_a_series_ref_needs_an_imdb_id_because_the_form_has_no_year():
+def test_a_series_ref_falls_back_to_its_clean_title_without_an_imdb_id():
     entry = {
         "id": "9001",
         "name": "The.Example.Show.S01E02.1080p.WEB-DL",
@@ -166,7 +166,18 @@ def test_a_series_ref_needs_an_imdb_id_because_the_form_has_no_year():
     assert hit.thumbnail_ref is not None
     assert (hit.thumbnail_ref.kind, hit.thumbnail_ref.imdb_id) == ("series", "tt0944947")
     entry["imdb"] = ""
-    assert tpb._result(entry).thumbnail_ref is None
+    fallback = tpb._result(entry)
+    assert fallback.thumbnail_ref is not None
+    assert (fallback.thumbnail_ref.kind, fallback.thumbnail_ref.title) == (
+        "series",
+        "The Example Show",
+    )
+    assert fallback.thumbnail_ref.year is None
+
+    entry["name"] = "Scrubs 2026 S02E07 1080p WEB H264-CAKES"
+    dated = tpb._result(entry)
+    assert dated.thumbnail_ref is not None
+    assert (dated.thumbnail_ref.title, dated.thumbnail_ref.year) == ("Scrubs", 2026)
 
 
 def test_categories_and_names_suggest_the_library():
