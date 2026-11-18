@@ -168,33 +168,12 @@
             <button type="button" id="search-select-none" class="ghost" data-i18n="search.select_none"></button>
             <p id="search-selection-count" class="search-selection-count" role="status" aria-live="polite"></p>
           </div>
-          <div id="search-bulk-options" class="search-bulk-options" hidden>
-            <div id="search-bulk-target-row" class="search-hit-controls">
-              <label class="field" for="search-bulk-target" data-i18n="search.target"></label>
-              <select id="search-bulk-target" class="search-target"></select>
-            </div>
-            <div id="search-bulk-fields" class="search-bulk-fields"></div>
-            <div id="search-bulk-number" class="search-bulk-number" hidden>
-              <p class="note" data-i18n="search.number_hint"></p>
-              <div class="search-bulk-fields">
-                <div class="search-bulk-field">
-                  <label class="field" for="search-bulk-number-start" data-i18n="search.number_start"></label>
-                  <input id="search-bulk-number-start" type="text" inputmode="numeric" maxlength="4" value="1" autocomplete="off">
-                </div>
-                <div class="search-bulk-field">
-                  <label class="field" for="search-bulk-number-season" data-i18n="search.number_season"></label>
-                  <input id="search-bulk-number-season" type="text" inputmode="numeric" maxlength="4" value="1" autocomplete="off">
-                </div>
-              </div>
-              <button type="button" id="search-bulk-number-apply" class="ghost" data-i18n="search.number_apply"></button>
-            </div>
-            <button type="button" id="search-bulk-download" class="primary"></button>
-          </div>
           <p id="search-bulk-result" class="result search-bulk-result" role="status"
              aria-live="polite" tabindex="-1"></p>
         </div>
         <div id="search-results" class="search-results" aria-live="polite" aria-busy="false"></div>
       </form>
+      <button type="button" id="search-float-download" class="primary search-float" aria-haspopup="dialog" hidden></button>
     </section>
 
     <section id="subscriptions" class="subs" data-view="subscriptions" data-auth-only aria-labelledby="subs-title" hidden>
@@ -726,7 +705,27 @@
           </div>
         </section>
 
-        <label class="checkbox" for="high-priority" data-dlg="priority">
+        <section id="dl-search" class="panel" data-kind="search" hidden>
+        <div id="dl-search-body" class="search-dialog-body"></div>
+        <p id="dl-search-note" class="result" role="status"></p>
+        <p id="dl-search-progress" class="note" role="status" aria-live="polite" hidden></p>
+        <ul id="dl-search-failed" class="search-dialog-failed" hidden></ul>
+      </section>
+
+      <section id="dl-show" class="panel" data-kind="show" hidden>
+        <div class="row">
+          <label class="field" for="sh-name" data-i18n="pc.folder"></label>
+          <input id="sh-name" name="name" type="text" maxlength="200" aria-describedby="sh-name-error">
+          <p id="sh-name-error" class="error" role="alert"></p>
+        </div>
+        <div class="row">
+          <label class="field" for="sh-backfill" data-i18n="pc.backfill"></label>
+          <input id="sh-backfill" class="narrow" type="text" inputmode="numeric" maxlength="2" value="0" aria-describedby="sh-backfill-error">
+          <p id="sh-backfill-error" class="error" role="alert"></p>
+        </div>
+      </section>
+
+      <label class="checkbox" for="high-priority" data-dlg="priority">
           <input id="high-priority" type="checkbox">
           <span data-i18n="field.high_priority"></span>
         </label>
@@ -1301,7 +1300,6 @@
     "search.subscribe_channel_title": "Kanal abonnieren: {title}",
     "search.subscribed": "Abonniert",
     "search.sub_name": "Name",
-    "search.sub_backfill_bad": "Bitte eine ganze Zahl von 0 bis {max} eingeben.",
     "search.episodes": "Folgen",
     "search.episodes_of": "Folgen von {title}",
     "search.episodes_more": "+20 weitere",
@@ -1311,7 +1309,6 @@
     "search.episode_count": "{n} Folgen",
     "search.updated": "Aktualisiert: {date}",
     "search.source_no_key": "API-Schlüssel fehlt",
-    "search.cancel": "Abbrechen",
     "search.required": "Bitte alle Felder ausfüllen.",
     "search.queued": "in Warteschlange (Job #{id})",
     "search.download_failed": "Der Download hat nicht geklappt.",
@@ -1320,16 +1317,29 @@
     "search.select_none": "Auswahl aufheben",
     "search.select_hit": "Treffer auswählen: {title}",
     "search.selected_count": "{n} ausgewählt",
-    "search.download_selected": "Ausgewählte herunterladen ({n})",
+    "search.dialog_title_one": "Herunterladen",
+    "search.dialog_title_many": "{n} Treffer herunterladen",
+    "search.kind_torrent": "{n} Torrents",
+    "search.kind_torrent_one": "1 Torrent",
+    "search.kind_direct": "{n} Dateien",
+    "search.kind_direct_one": "1 Datei",
+    "search.kind_youtube": "{n} YouTube-Videos",
+    "search.kind_youtube_one": "1 YouTube-Video",
+    "search.dialog_incomplete": "{n} Treffer brauchen noch Angaben:",
+    "search.dialog_numbered": "{n} Folgen nummeriert, bitte prüfen:",
+    "search.dialog_episode_of": "Folge des Podcasts „{show}“.",
+    "search.dialog_go": "Herunterladen ({n})",
+    "search.dialog_done": "Fertig",
+    "search.dialog_progress": "{done} von {total}",
+    "search.float_download": "Herunterladen ({n})",
+    "dl.title_show": "Podcast abonnieren",
     "search.bulk_optional": "Leer = pro Treffer",
-    "search.bulk_no_common": "Die ausgewählten Treffer haben kein gemeinsames Ziel.",
     "search.bulk_working": "Auswahl wird heruntergeladen …",
     "search.bulk_queued": "{n} in Warteschlange",
     "search.bulk_duplicate": "{n} Duplikate",
     "search.bulk_duplicate_one": "{n} Duplikat",
     "search.bulk_failed": "{n} fehlgeschlagen",
     "search.bulk_missing": "Bitte ergänzen: {title}",
-    "search.bulk_apply": "Übernehmen",
     "search.group_counter": "{n} von {total}",
     "search.group_counter_more": "{n} · weitere verfügbar",
     "search.group_select": "Alle dieser Quelle auswählen",
@@ -2032,7 +2042,6 @@
     "search.subscribe_channel_title": "Subscribe to channel: {title}",
     "search.subscribed": "Subscribed",
     "search.sub_name": "Name",
-    "search.sub_backfill_bad": "Please enter a whole number from 0 to {max}.",
     "search.episodes": "Episodes",
     "search.episodes_of": "Episodes of {title}",
     "search.episodes_more": "+20 more",
@@ -2042,7 +2051,6 @@
     "search.episode_count": "{n} episodes",
     "search.updated": "Updated: {date}",
     "search.source_no_key": "API key missing",
-    "search.cancel": "Cancel",
     "search.required": "Please fill in every field.",
     "search.queued": "queued (job #{id})",
     "search.download_failed": "The download did not work.",
@@ -2051,16 +2059,29 @@
     "search.select_none": "Clear selection",
     "search.select_hit": "Select result: {title}",
     "search.selected_count": "{n} selected",
-    "search.download_selected": "Download selected ({n})",
+    "search.dialog_title_one": "Download",
+    "search.dialog_title_many": "Download {n} results",
+    "search.kind_torrent": "{n} torrents",
+    "search.kind_torrent_one": "1 torrent",
+    "search.kind_direct": "{n} files",
+    "search.kind_direct_one": "1 file",
+    "search.kind_youtube": "{n} YouTube videos",
+    "search.kind_youtube_one": "1 YouTube video",
+    "search.dialog_incomplete": "{n} results still need details:",
+    "search.dialog_numbered": "{n} episodes numbered, please check:",
+    "search.dialog_episode_of": "An episode of the podcast \"{show}\".",
+    "search.dialog_go": "Download ({n})",
+    "search.dialog_done": "Done",
+    "search.dialog_progress": "{done} of {total}",
+    "search.float_download": "Download ({n})",
+    "dl.title_show": "Subscribe to a podcast",
     "search.bulk_optional": "Empty = per result",
-    "search.bulk_no_common": "The selected results have no common target.",
     "search.bulk_working": "Downloading the selection …",
     "search.bulk_queued": "{n} queued",
     "search.bulk_duplicate": "{n} duplicates",
     "search.bulk_duplicate_one": "{n} duplicate",
     "search.bulk_failed": "{n} failed",
     "search.bulk_missing": "Please complete: {title}",
-    "search.bulk_apply": "Apply",
     "search.group_counter": "{n} of {total}",
     "search.group_counter_more": "{n} · more available",
     "search.group_select": "Select all of this source",
@@ -2325,6 +2346,7 @@
 <script src="/static/search.js"></script>
 <script src="/static/modal.js"></script>
 <script src="/static/dialog.js"></script>
+<script src="/static/search_dialog.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

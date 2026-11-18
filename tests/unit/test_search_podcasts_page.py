@@ -209,19 +209,20 @@ def test_a_mixed_group_selects_the_downloadable_hits_only():
 
 
 @needs_node
-def test_subscribe_opens_an_editor_with_the_podcast_options_and_sends_the_hit_only():
+def test_subscribe_opens_the_dialog_with_the_podcast_options_and_sends_the_hit_only():
     out = run(
         [
             {"click": "#search-subscribe-1"},
-            {"read": "#search-sub-editor-1"},
-            {"read": "#search-sub-name-1"},
-            {"read": "#search-sub-older-1"},
-            {"read": "#search-subscribe-1"},
-            {"set": "#search-sub-name-1", "value": "My Folder"},
-            {"set": "#search-sub-older-1", "value": "3"},
-            {"click": "#search-sub-editor-1 .search-confirm"},
+            {"read": "#download-dialog"},
+            {"read": "#dl-title"},
+            {"read": "#sh-name"},
+            {"read": "#sh-backfill"},
+            {"read": "#dl-submit"},
+            {"set": "#sh-name", "value": "My Folder"},
+            {"set": "#sh-backfill", "value": "3"},
+            {"submit": "#dl-form"},
+            {"read": "#download-dialog"},
             {"read": ".search-subscribed"},
-            {"read": "#search-sub-editor-1"},
             {"read": ".search-sub-result"},
         ],
         answer(show()),
@@ -233,9 +234,11 @@ def test_subscribe_opens_an_editor_with_the_podcast_options_and_sends_the_hit_on
         },
     )
     reads = out["reads"]
-    assert reads["#search-sub-editor-1"]["hidden"] is True  # at the end: closed
-    assert reads["#search-sub-name-1"]["value"] == "Show 1"  # prefilled with the show's name
-    assert reads["#search-sub-older-1"]["value"] == "0"
+    assert reads["#download-dialog"]["open"] is False  # at the end: closed
+    assert reads["#dl-title"]["text"] == "Subscribe to a podcast"
+    assert reads["#sh-name"]["value"] == "Show 1"  # prefilled with the show's name
+    assert reads["#sh-backfill"]["value"] == "0"
+    assert reads["#dl-submit"]["text"] == "Subscribe"
     assert reads[".search-subscribed"]["text"] == "Subscribed"
     assert reads[".search-sub-result"]["text"] == 'Subscribed to the podcast "My Folder".'
     assert sent_bodies(out, "POST", "/api/search/subscribe") == [
@@ -244,35 +247,34 @@ def test_subscribe_opens_an_editor_with_the_podcast_options_and_sends_the_hit_on
 
 
 @needs_node
-def test_the_subscribe_editor_checks_the_number_before_it_asks_the_server():
+def test_the_subscribe_dialog_checks_the_number_before_it_asks_the_server():
     out = run(
         [
             {"click": "#search-subscribe-1"},
-            {"set": "#search-sub-older-1", "value": "21"},
-            {"click": "#search-sub-editor-1 .search-confirm"},
-            {"read": "#search-sub-editor-1 .error"},
-            {"set": "#search-sub-older-1", "value": "abc"},
-            {"click": "#search-sub-editor-1 .search-confirm"},
-            {"read": "#search-sub-editor-1 .error"},
+            {"set": "#sh-backfill", "value": "21"},
+            {"submit": "#dl-form"},
+            {"read": "#sh-backfill-error"},
+            {"set": "#sh-backfill", "value": "abc"},
+            {"submit": "#dl-form"},
+            {"read": "#sh-backfill-error"},
+            {"read": "#download-dialog"},
         ],
         answer(show()),
     )
-    assert (
-        out["reads"]["#search-sub-editor-1 .error"]["text"]
-        == "Please enter a whole number from 0 to 20."
-    )
+    assert out["reads"]["#sh-backfill-error"]["text"] == "A number from 0 to 20."
+    assert out["reads"]["#download-dialog"]["open"] is True
     assert sent_bodies(out, "POST", "/api/search/subscribe") == []
 
 
 @needs_node
-def test_a_failed_subscribe_shows_the_servers_reason_and_keeps_the_button():
+def test_a_failed_subscribe_shows_the_servers_reason_in_the_dialog_and_keeps_the_button():
     out = run(
         [
             {"click": "#search-subscribe-1"},
-            {"click": "#search-sub-editor-1 .search-confirm"},
-            {"read": "#search-sub-editor-1 .error"},
+            {"submit": "#dl-form"},
+            {"read": "#dl-error"},
+            {"read": "#download-dialog"},
             {"count": ".search-subscribed"},
-            {"read": "#search-subscribe-1"},
         ],
         answer(show()),
         {
@@ -282,12 +284,9 @@ def test_a_failed_subscribe_shows_the_servers_reason_and_keeps_the_button():
             }
         },
     )
-    assert (
-        out["reads"]["#search-sub-editor-1 .error"]["text"]
-        == "At most 40 podcasts can be subscribed."
-    )
+    assert "At most 40 podcasts can be subscribed." in out["reads"]["#dl-error"]["text"]
+    assert out["reads"]["#download-dialog"]["open"] is True
     assert out["counts"][".search-subscribed"] == 0
-    assert out["reads"]["#search-subscribe-1"]["attrs"]["aria-expanded"] == "true"
 
 
 @needs_node
@@ -295,7 +294,7 @@ def test_a_joined_subscription_says_so_like_the_subscription_pages():
     out = run(
         [
             {"click": "#search-subscribe-1"},
-            {"click": "#search-sub-editor-1 .search-confirm"},
+            {"submit": "#dl-form"},
             {"read": ".search-sub-result"},
         ],
         answer(show()),
@@ -311,19 +310,19 @@ def test_a_joined_subscription_says_so_like_the_subscription_pages():
 
 
 @needs_node
-def test_escape_closes_the_subscribe_editor_and_returns_to_the_button():
+def test_escape_closes_the_subscribe_dialog_and_returns_to_the_button():
     out = run(
         [
             {"click": "#search-subscribe-1"},
-            {"fire": "#search-sub-name-1", "type": "keydown", "key": "Escape"},
-            {"read": "#search-sub-editor-1"},
+            {"cancel": "#download-dialog"},
+            {"read": "#download-dialog"},
             {"read": "#search-subscribe-1"},
         ],
         answer(show()),
     )
-    assert out["reads"]["#search-sub-editor-1"]["hidden"] is True
-    assert out["reads"]["#search-subscribe-1"]["attrs"]["aria-expanded"] == "false"
+    assert out["reads"]["#download-dialog"]["open"] is False
     assert out["reads"]["#search-subscribe-1"]["active"] == "search-subscribe-1"
+    assert sent_bodies(out, "POST", "/api/search/subscribe") == []
 
 
 # --- the episodes ------------------------------------------------------------------------------------------
@@ -420,11 +419,16 @@ def test_an_episode_is_a_picture_row_with_the_download_icon_like_a_hit():
 
 
 @needs_node
-def test_the_episode_icon_downloads_through_the_podcast_flow_and_says_so():
+def test_the_episode_icon_opens_the_dialog_and_downloads_through_the_podcast_flow():
     out = run(
         [
             {"click": "#search-episodes-toggle-1"},
             {"click": "#search-episode-download-1-1"},
+            {"read": "#download-dialog"},
+            {"read": "#dl-source"},
+            {"read": "#dl-search"},
+            {"submit": "#dl-form"},
+            {"read": "#download-dialog"},
             {"read": ".search-episode .search-hit-result"},
         ],
         answer(show()),
@@ -436,6 +440,9 @@ def test_the_episode_icon_downloads_through_the_podcast_flow_and_says_so():
             },
         },
     )
+    assert out["reads"]["#dl-source"]["text"] == "Episode 1", "the dialog names the episode"
+    assert "Show 1" in out["reads"]["#dl-search"]["text"], "and its show"
+    assert out["reads"]["#download-dialog"]["open"] is False
     assert (
         out["reads"][".search-episode .search-hit-result"]["text"]
         == "Episode queued as job #41 (status: queued)."
@@ -446,11 +453,12 @@ def test_the_episode_icon_downloads_through_the_podcast_flow_and_says_so():
 
 
 @needs_node
-def test_a_duplicate_and_an_error_of_an_episode_download_are_said_in_its_row():
+def test_a_duplicate_of_an_episode_download_is_said_in_its_row_and_an_error_in_the_dialog():
     duplicate = run(
         [
             {"click": "#search-episodes-toggle-1"},
             {"click": "#search-episode-download-1-1"},
+            {"submit": "#dl-form"},
             {"read": ".search-episode .search-hit-result"},
         ],
         answer(show()),
@@ -467,7 +475,9 @@ def test_a_duplicate_and_an_error_of_an_episode_download_are_said_in_its_row():
         [
             {"click": "#search-episodes-toggle-1"},
             {"click": "#search-episode-download-1-1"},
-            {"read": ".search-episode .search-hit-result"},
+            {"submit": "#dl-form"},
+            {"read": "#dl-error"},
+            {"read": "#download-dialog"},
         ],
         answer(show()),
         {
@@ -478,9 +488,8 @@ def test_a_duplicate_and_an_error_of_an_episode_download_are_said_in_its_row():
             },
         },
     )
-    result = failed["reads"][".search-episode .search-hit-result"]
-    assert result["text"] == "This episode is not in the feed (any more)."
-    assert "bad" in result["cls"]
+    assert failed["reads"]["#dl-error"]["text"] == "This episode is not in the feed (any more)."
+    assert failed["reads"]["#download-dialog"]["open"] is True, "the dialog stays open on an error"
 
 
 @needs_node
@@ -551,18 +560,19 @@ def test_a_video_hit_offers_to_subscribe_to_its_channel_next_to_its_download(thu
 
 
 @needs_node
-def test_the_channel_editor_has_the_options_of_the_subscription_page_and_sends_them():
+def test_the_channel_dialog_has_the_options_of_the_input_pages_channel_variant_and_sends_them():
     out = run(
         [
             {"click": "#search-subscribe-1"},
-            {"read": "#search-sub-name-1"},
-            {"read": "#search-sub-type-1"},
-            {"read": "#search-sub-audio-1"},
-            {"set": "#search-sub-type-1", "value": "podcast"},
-            {"fire": "#search-sub-type-1", "type": "change"},
-            {"check": "#search-sub-audio-1", "value": True},
-            {"set": "#search-sub-older-1", "value": "2"},
-            {"click": "#search-sub-editor-1 .search-confirm"},
+            {"read": "#dl-title"},
+            {"read": "#ch-name"},
+            {"read": "#ch-target"},
+            {"count": "#ch-whole"},
+            {"set": "#ch-target", "value": "podcast"},
+            {"fire": "#ch-target", "type": "change"},
+            {"check": "#ch-audio", "value": True},
+            {"set": "#ch-backfill", "value": "2"},
+            {"submit": "#dl-form"},
             {"read": ".search-sub-result"},
         ],
         answer(video()),
@@ -573,7 +583,9 @@ def test_the_channel_editor_has_the_options_of_the_subscription_page_and_sends_t
             }
         },
     )
-    assert out["reads"]["#search-sub-name-1"]["value"] == "Fake Channel"
+    assert out["reads"]["#dl-title"]["text"] == "Subscribe to a channel"
+    assert out["reads"]["#ch-name"]["value"] == "Fake Channel"
+    assert out["counts"]["#ch-whole"] == 1, "the whole channel can be loaded from the search too"
     assert sent_bodies(out, "POST", "/api/search/subscribe") == [
         {
             "source": "pods",
@@ -592,16 +604,13 @@ def test_the_channel_backfill_limit_is_15():
     out = run(
         [
             {"click": "#search-subscribe-1"},
-            {"set": "#search-sub-older-1", "value": "16"},
-            {"click": "#search-sub-editor-1 .search-confirm"},
-            {"read": "#search-sub-editor-1 .error"},
+            {"set": "#ch-backfill", "value": "16"},
+            {"submit": "#dl-form"},
+            {"read": "#ch-backfill-error"},
         ],
         answer(video()),
     )
-    assert (
-        out["reads"]["#search-sub-editor-1 .error"]["text"]
-        == "Please enter a whole number from 0 to 15."
-    )
+    assert out["reads"]["#ch-backfill-error"]["text"] == "A number from 0 to 15."
     assert sent_bodies(out, "POST", "/api/search/subscribe") == []
 
 

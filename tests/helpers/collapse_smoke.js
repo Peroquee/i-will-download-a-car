@@ -54,6 +54,7 @@ function run(reduced) {
   result.openHeight = body.style.height;
   result.openTimers = root.timers.filter((timer) => !timer.cancelled).length;
   result.openDuration = root.timers.length ? root.timers[root.timers.length - 1].ms : null;
+  result.openAnimating = body.attrs["data-animating"] || null;
 
   // A second call with the same state must not start another animation.
   collapse.set(control, body, true);
@@ -61,14 +62,24 @@ function run(reduced) {
 
   root.timers.splice(0).forEach((timer) => { if (!timer.cancelled) timer.fn(); });
   result.afterOpenHeight = body.style.height;
+  result.afterOpenAnimating = body.attrs["data-animating"] || null;
 
   collapse.set(control, body, false);
   result.closeHiddenBefore = body.hidden;
   result.closeExpanded = control.attrs["aria-expanded"];
   result.closeTimers = root.timers.filter((timer) => !timer.cancelled).length;
+  result.closeAnimating = body.attrs["data-animating"] || null;
   root.timers.splice(0).forEach((timer) => { if (!timer.cancelled) timer.fn(); });
   result.closeHiddenAfter = body.hidden;
   result.closeInert = body.attrs.inert === "";
+  result.afterCloseAnimating = body.attrs["data-animating"] || null;
+  // a close that interrupts an opening one: the mark is the new animation's, never left behind
+  const again = panel(true);
+  collapse.set(control, again, true);
+  collapse.set(control, again, false);
+  result.interruptedAnimating = again.attrs["data-animating"] || null;
+  root.timers.splice(0).forEach((timer) => { if (!timer.cancelled) timer.fn(); });
+  result.interruptedAfter = again.attrs["data-animating"] || null;
   return result;
 }
 

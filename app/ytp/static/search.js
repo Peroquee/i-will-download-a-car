@@ -48,12 +48,8 @@
     var busy = false;
     var serial = 0;            // unique ids for the fields of the results of one search
     var selected = {};         // selection key -> true
-    var bulkTarget = "";       // the shared target of the selection
-    var bulkValues = {};       // target -> {field: value} entered once for the selection
-    var bulkOverrides = {};    // selection key -> {field: value} the user fixed per hit
-    var bulkNumbers = {};      // selection key -> {season, episode, auto}: numbered by the page (#101)
-    var bulkRunning = false;
-    var bulkPrompting = false;
+    var bulkRunning = false;   // a download of the dialog is running (nothing else loads meanwhile)
+    var sd = null;             // the download dialog's search part (search_dialog.js)
     var hitRuntime = {};       // selection key -> the DOM nodes of one hit
 
     function el(tag, className, text) {
@@ -65,6 +61,20 @@
 
     function nonEmpty(value) {
       return String(value == null ? "" : value).trim() !== "";
+    }
+
+    /* The result line under a hit's row, written by the download dialog for each hit it sends. */
+    function onHitResult(hit, text, kind) {
+      var runtime = hitRuntime[hitKey(hit)];
+      if (!runtime) return;
+      runtime.resultNode.textContent = text;
+      runtime.resultNode.className = "result search-hit-result" + (kind ? " " + kind : "");
+    }
+
+    function openDownload(hits, opener) {
+      if (!sd || bulkRunning) return;
+      hits.forEach(function (hit) { onHitResult(hit, "", ""); });
+      sd.open(hits, opener);
     }
 
     function statusNode() { return $("search-status"); }
@@ -204,6 +214,18 @@
        downloaded as one file (#136). */
     function isShow(hit) { return hit.kind === "podcast"; }
 
+    sd = window.SearchDialog && ctx.dialog ? window.SearchDialog.create({
+      t: t, $: $, dialog: ctx.dialog, post: ctx.post, refreshJobs: ctx.refreshJobs,
+      errorText: errorText, onHitResult: onHitResult,
+      onBatchStart: function () { bulkRunning = true; updateGroupControls(); updateBulk(); },
+      onBatchDone: function (counts, total) {
+        bulkRunning = false;
+        updateGroupControls();
+        updateBulk();
+        if (total > 1) setBulkSummary(counts);
+      },
+    }) : null;
+
     function resultHits() {
       var hits = [];
       (groups || []).forEach(function (group) {
@@ -222,143 +244,29 @@
 
     function resetSelection() {
       selected = {};
-      bulkTarget = "";
-      bulkValues = {};
-      bulkOverrides = {};
-      bulkNumbers = {};
       hitRuntime = {};
       /* A running batch keeps its summary: a new search must not wipe it. */
       if (!bulkRunning) clearBulkResult();
     }
 
-    /* The label of each shared field comes from the same table the per-hit editor uses. */
-    function sharedFieldEntries(hits, target) {
-      var labels = {};
-      hits.forEach(function (hit) {
-        L.searchFields(hit, target).forEach(function (field) { labels[field[0]] = field[1]; });
-      });
-      return L.searchSharedFields(hits, target).map(function (key) {
-        return [key, labels[key] || key];
-      });
-    }
-
-    function captureBulkValues() {
-      if (!bulkTarget) return;
-      var values = bulkValues[bulkTarget] || (bulkValues[bulkTarget] = {});
-      var inputs = $("search-bulk-fields").querySelectorAll("input[data-field]");
-      for (var i = 0; i < inputs.length; i += 1) {
-        values[inputs[i].dataset.field] = inputs[i].value;
-      }
-    }
-
-    function renderBulkTarget(targets) {
-      var select = $("search-bulk-target");
-      select.textContent = "";
-      targets.forEach(function (target) {
-        var option = el("option", null, t(targetOptionKey(target)));
-        option.value = target;
-        select.appendChild(option);
-      });
-      select.value = bulkTarget;
-    }
-
-    function renderBulkFields() {
-      var box = $("search-bulk-fields");
-      box.textContent = "";
-      var values = bulkValues[bulkTarget] || (bulkValues[bulkTarget] = {});
-      var entries = sharedFieldEntries(selectedHits(), bulkTarget);
-      entries.forEach(function (entry) {
-        var key = entry[0];
-        var id = "search-bulk-field-" + key;
-        var field = el("div", "search-bulk-field");
-        var label = el("label", "field", t(entry[1]));
-        label.setAttribute("for", id);
-        var input = el("input");
-        input.id = id;
-        input.type = "text";
-        input.setAttribute("maxlength", "200");
-        input.setAttribute("autocomplete", "off");
-        input.dataset.field = key;
-        input.placeholder = t("search.bulk_optional");
-        input.value = values[key] || "";
-        input.addEventListener("input", function () {
-          values[key] = input.value;
-          bulkOverrides = {};
-          refreshNumberEditors();
-          if (!bulkRunning) clearBulkResult();
-        });
-        input.addEventListener("keydown", function (event) {
-          if (event.key === "Enter") {
-            event.preventDefault();
-            startBulk();
-          }
-        });
-        field.appendChild(label);
-        field.appendChild(input);
-        box.appendChild(field);
-      });
-      box.hidden = entries.length === 0;
-    }
-
+    /* The slim selection row (select all / none, the count, the summary of the last download) and
+       the floating "Download (n)" button: present only while something is selected. The options of
+       a selection live in the dialog that the button opens (#140). */
     function updateBulk() {
       var hits = resultHits();
       var count = selectedCount();
-      /* The result line sits outside the options so a running batch's summary survives a new
-         search (the reviewer's owner decision, #100). */
-      $("search-bulk").hidden = !hits.length && !bulkRunning && !bulkPrompting
-        && !lastBulkStatus;
+      $("search-bulk").hidden = !hits.length && !bulkRunning && !lastBulkStatus;
       $("search-selection-count").textContent = t("search.selected_count", { n: count });
       (groups || []).forEach(showPicked);
-      if (!hits.length || count === 0) {
-        $("search-bulk-options").hidden = true;
-        return;
-      }
-      var targets = L.searchCommonTargets(selectedHits());
-      if (!targets.length) {
-        $("search-bulk-options").hidden = false;
-        $("search-bulk-target-row").hidden = true;
-        $("search-bulk-fields").hidden = true;
-        $("search-bulk-download").hidden = true;
-        setBulkStatus("search.bulk_no_common", null, "bad");
-        return;
-      }
-      captureBulkValues();
-      $("search-bulk-options").hidden = false;
-      $("search-bulk-target-row").hidden = false;
-      $("search-bulk-fields").hidden = false;
-      $("search-bulk-download").hidden = false;
-      if (targets.indexOf(bulkTarget) < 0) {
-        bulkTarget = targets[0];
-        bulkOverrides = {};
-        forgetNumbers();
-      }
-      renderBulkTarget(targets);
-      renderBulkFields();
-      renderNumbering();
-      var button = $("search-bulk-download");
-      button.textContent = t("search.download_selected", { n: count });
-      button.disabled = bulkRunning || bulkPrompting;
-    }
-
-    function setBulkControlsDisabled(disabled) {
-      ["search-select-all", "search-select-none", "search-bulk-target",
-       "search-bulk-download", "search-bulk-number-start", "search-bulk-number-season",
-       "search-bulk-number-apply"].forEach(function (id) { $(id).disabled = disabled; });
-      var boxes = $("search-results").querySelectorAll(".search-select");
-      for (var i = 0; i < boxes.length; i += 1) boxes[i].disabled = disabled;
-      var perHit = $("search-results").querySelectorAll(
-        ".search-download, .search-target, .search-group-select"
-      );
-      for (var k = 0; k < perHit.length; k += 1) perHit[k].disabled = disabled;
-      var inputs = $("search-bulk-fields").querySelectorAll("input");
-      for (var j = 0; j < inputs.length; j += 1) inputs[j].disabled = disabled;
-      updateGroupControls();
+      var float = $("search-float-download");
+      float.hidden = count === 0;
+      float.textContent = t("search.float_download", { n: count });
+      float.disabled = bulkRunning;
+      $("search").classList.toggle("has-selection", count > 0);
     }
 
     function onSelectionChange() {
-      bulkOverrides = {};
-      forgetNumbers();
-      /* The running batch's status/summary belongs to it, not to the new selection. */
+      /* The summary of the last download belongs to it, not to the new selection. */
       if (!bulkRunning) clearBulkResult();
       updateBulk();
     }
@@ -381,179 +289,10 @@
       return source && Array.isArray(source.allowed_hosts) ? source.allowed_hosts : [];
     }
 
-    function metadataValues(hit, target) {
-      var values = {};
-      var suggested = hit.suggested_metadata && typeof hit.suggested_metadata === "object"
-        ? hit.suggested_metadata : {};
-      L.searchFields(hit, target).forEach(function (field) {
-        var key = field[0];
-        var value = suggested[key];
-        if (value == null && key === "title") value = hit.title;
-        if (value == null && key === "channel") value = suggested.channel;
-        values[key] = value == null ? "" : String(value);
-      });
-      return values;
-    }
-
-    function valuesFromInputs(inputs) {
-      var values = {};
-      inputs.forEach(function (field) { values[field.key] = field.input.value; });
-      return values;
-    }
-
-    /* Which text says a required field is empty. A direct series hit whose only gap is the
-       episode gets the one that says why it must be there (#101). */
-    function episodeMissing(hit, target, missing) {
-      return hit.kind === "direct" && target === "series" && missing.indexOf("episode") >= 0;
-    }
-
-    function missingKey(hit, target, missing) {
-      return missing.length === 1 && episodeMissing(hit, target, missing)
-        ? "search.episode_number" : "search.required";
-    }
-
     function errorText(reply, fallbackKey) {
       var detail = reply && reply.data ? reply.data.detail : null;
       if (typeof detail === "string" && detail) return detail;
       return t(fallbackKey);
-    }
-
-    /* The prefilled fields of one target. `options` adds initial values, a confirm label and
-       a cancel callback for the selection's per-hit prompt (#100), `onInput(inputs)` for a
-       live copy of what is typed, `focus: false` to leave the focus where it is, and, for a
-       hit's own Download (#104), `targets` + `target` + `onTarget(value)`: the target list is the
-       first thing in the editor, so it is only on the page after "Download" was clicked
-       (`focusTarget` puts the focus back on it after the fields were rebuilt for a new target). */
-    function buildEditor(editor, hit, target, hitId, trigger, onConfirm, options) {
-      options = options || {};
-      editor.textContent = "";
-      editor.setAttribute("data-mode", options.targets ? "hit" : "bulk");
-      var values = options.values || metadataValues(hit, target);
-      var inputs = [];
-      var targetSelect = null;
-      if (options.targets) {
-        var targetRow = el("div", "search-editor-target");
-        var targetId = "search-target-" + hitId;
-        var targetLabel = el("label", "field", t("search.target"));
-        targetLabel.setAttribute("for", targetId);
-        targetSelect = el("select", "search-target");
-        targetSelect.id = targetId;
-        options.targets.forEach(function (value) {
-          var option = el("option", null, t(targetOptionKey(value)));
-          option.value = value;
-          targetSelect.appendChild(option);
-        });
-        targetSelect.value = target;
-        targetSelect.addEventListener("change", function () { options.onTarget(targetSelect.value); });
-        targetSelect.addEventListener("keydown", function (event) {
-          if (event.key === "Escape") {
-            event.preventDefault();
-            cancelEditor();
-          }
-        });
-        targetRow.appendChild(targetLabel);
-        targetRow.appendChild(targetSelect);
-        editor.appendChild(targetRow);
-      }
-      L.searchFields(hit, target).forEach(function (field) {
-        var key = field[0];
-        var id = "search-field-" + hitId + "-" + key;
-        var label = el("label", "field", t(field[1]));
-        label.setAttribute("for", id);
-        var input = el("input");
-        input.id = id;
-        input.type = "text";
-        input.setAttribute("maxlength", "200");
-        input.setAttribute("autocomplete", "off");
-        input.value = values[key] || "";
-        if (typeof options.onInput === "function") {
-          input.addEventListener("input", function () { options.onInput(inputs); });
-        }
-        /* Enter in the editor means "download this", not "run the search form again". */
-        input.addEventListener("keydown", function (event) {
-          if (event.key === "Enter") {
-            event.preventDefault();
-            onConfirm(inputs, confirm);
-          } else if (event.key === "Escape") {
-            event.preventDefault();
-            cancelEditor();
-          }
-        });
-        editor.appendChild(label);
-        editor.appendChild(input);
-        inputs.push({ key: key, input: input });
-      });
-      var actions = el("div", "actions search-editor-actions");
-      var cancel = el("button", "ghost search-cancel", t("search.cancel"));
-      cancel.type = "button";
-      cancel.addEventListener("click", cancelEditor);
-      var confirm = el("button", "primary search-confirm", t(options.confirmKey || "search.download"));
-      confirm.type = "button";
-      confirm.addEventListener("click", function () { onConfirm(inputs, confirm); });
-
-      function cancelEditor() {
-        Collapse.set(trigger, editor, false);
-        if (typeof options.onCancel === "function") options.onCancel();
-        if (trigger && typeof trigger.focus === "function") trigger.focus();
-      }
-
-      actions.appendChild(cancel);
-      actions.appendChild(confirm);
-      editor.appendChild(actions);
-      Collapse.set(trigger, editor, true);
-      if (options.focusTarget && targetSelect && typeof targetSelect.focus === "function") {
-        targetSelect.focus();
-      } else if (options.focus !== false && inputs.length
-        && typeof inputs[0].input.focus === "function") {
-        inputs[0].input.focus();
-      }
-    }
-
-    function downloadHit(hit, target, editor, resultNode, inputs, button, onQueued) {
-      var values = valuesFromInputs(inputs);
-      var missing = L.searchRequired(hit, target).filter(function (key) {
-        return !nonEmpty(values[key]);
-      });
-      if (missing.length) {
-        resultNode.textContent = t(missingKey(hit, target, missing));
-        resultNode.className = "result search-hit-result bad";
-        var first = inputs.filter(function (field) { return field.key === missing[0]; })[0];
-        if (first && typeof first.input.focus === "function") first.input.focus();
-        return;
-      }
-      var problem = L.searchProblem(hit, target, values);
-      if (problem) {
-        resultNode.textContent = t(problem);
-        resultNode.className = "result search-hit-result bad";
-        return;
-      }
-      button.disabled = true;
-      resultNode.textContent = t("search.searching");
-      resultNode.className = "result search-hit-result";
-      var payload = L.searchPayload(hit, target, values);
-      ctx.post("/api/search/download", payload).then(function (reply) {
-        button.disabled = false;
-        if (reply.status === 200 || reply.status === 201) {
-          var id = reply.data && reply.data.id != null ? reply.data.id : "?";
-          if (reply.data && reply.data.duplicate === true) {
-            var stored = reply.data.target ? t(targetOptionKey(reply.data.target)) : "?";
-            var state = reply.data.status ? t("status." + reply.data.status) : "?";
-            resultNode.textContent = t("search.duplicate", { id: id, target: stored, status: state });
-          } else {
-            resultNode.textContent = t("search.queued", { id: id });
-          }
-          resultNode.className = "result search-hit-result ok";
-          if (typeof ctx.refreshJobs === "function") ctx.refreshJobs();
-          if (typeof onQueued === "function") onQueued();
-          return;
-        }
-        resultNode.textContent = errorText(reply, "search.download_failed");
-        resultNode.className = "result search-hit-result bad";
-      }).catch(function () {
-        button.disabled = false;
-        resultNode.textContent = t("search.download_failed") + " " + t("result.network");
-        resultNode.className = "result search-hit-result bad";
-      });
     }
 
     /* The picture of a hit with a thumbnail: the app's own route (the browser never sees an address
@@ -606,35 +345,20 @@
 
     /* ------------------------------------------------ podcasts and subscriptions (#136) */
 
-    var MAX_BACKFILL = { podcast: 20, channel: 15 };
-
-    /* A text field with its label, inside an editor. */
-    function editorField(editor, id, labelKey, input) {
-      var label = el("label", "field", t(labelKey));
-      label.setAttribute("for", id);
-      input.id = id;
-      editor.appendChild(label);
-      editor.appendChild(input);
-      return input;
-    }
-
-    /* "Subscribe" (a podcast) / "Subscribe to channel" (a YouTube video) with its small editor
-       under the row, and "Subscribed" when the account already follows it. The page only names the
-       hit: the server knows the feed or the channel, and the subscription is made by the same
-       code as the subscription pages (#136). `host` is where the action sits in the text column. */
+    /* "Subscribe" (a podcast) / "Subscribe to channel" (a YouTube video), and "Subscribed" when the
+       account already follows it. The button opens the same dialog as the input page's channel and
+       feed variants (#140); the page only names the hit: the server knows the feed or the channel,
+       and the subscription is made by the same code as the subscription pages (#136). `host` is
+       where the action sits in the text column. */
     function attachSubscribe(hit, hitId, item, host) {
       var kind = hit.subscribe;
       var holder = el("span", "search-subscribe");
       host.appendChild(holder);
-      var editor = el("div", "search-hit-editor search-subscribe-editor");
-      editor.id = "search-sub-editor-" + hitId;
-      editor.hidden = true;
       var resultClass = "result search-hit-result search-sub-result";
       var result = el("p", resultClass);
       result.setAttribute("role", "status");
       result.setAttribute("aria-live", "polite");
       result.setAttribute("tabindex", "-1");
-      item.appendChild(editor);
       item.appendChild(result);
       var button = null;
 
@@ -656,129 +380,20 @@
         button.type = "button";
         button.id = "search-subscribe-" + hitId;
         button.setAttribute("aria-label", t(key + "_title", { title: who() }));
-        button.setAttribute("aria-expanded", "false");
-        button.setAttribute("aria-controls", editor.id);
+        button.setAttribute("aria-haspopup", "dialog");
         button.addEventListener("click", function () {
-          if (button.getAttribute("aria-expanded") === "true") closeEditor(); else openEditor();
+          if (typeof ctx.openSubscribe !== "function") return;
+          ctx.openSubscribe(hit, kind, button, function (text, ok) {
+            result.textContent = text;
+            result.className = resultClass + (ok ? " ok" : " bad");
+            if (ok) {
+              hit.subscribed = true;
+              render();
+            }
+            if (typeof result.focus === "function") result.focus();
+          });
         });
         holder.appendChild(button);
-      }
-
-      function closeEditor() {
-        Collapse.set(button, editor, false);
-      }
-
-      function openEditor() {
-        editor.textContent = "";
-        var isChannel = kind === "channel";
-        var name = editorField(editor, "search-sub-name-" + hitId,
-          isChannel ? "search.sub_name" : "pc.folder", el("input"));
-        name.type = "text";
-        name.setAttribute("maxlength", "200");
-        name.setAttribute("autocomplete", "off");
-        name.value = who();
-        var older = editorField(editor, "search-sub-older-" + hitId,
-          isChannel ? "subs.backfill" : "pc.backfill", el("input", "narrow"));
-        older.type = "text";
-        older.setAttribute("inputmode", "numeric");
-        older.setAttribute("maxlength", "2");
-        older.setAttribute("autocomplete", "off");
-        older.value = "0";
-        var type = null;
-        var audio = null;
-        var audioRow = null;
-        if (isChannel) {
-          type = editorField(editor, "search-sub-type-" + hitId, "yt.target", el("select"));
-          ["video", "podcast"].forEach(function (value) {
-            var option = el("option", null, t(value === "video" ? "yt.target_video" : "yt.target_podcast"));
-            option.value = value;
-            type.appendChild(option);
-          });
-          audioRow = el("label", "checkbox");
-          audio = el("input");
-          audio.type = "checkbox";
-          audio.id = "search-sub-audio-" + hitId;
-          audioRow.appendChild(audio);
-          audioRow.appendChild(el("span", null, t("yt.audio")));
-          audioRow.hidden = true;
-          editor.appendChild(audioRow);
-          type.addEventListener("change", function () {
-            audioRow.hidden = type.value !== "podcast";
-            if (audioRow.hidden) audio.checked = false;
-          });
-        }
-        var error = el("p", "error");
-        error.setAttribute("role", "alert");
-        editor.appendChild(error);
-        var actions = el("div", "actions search-editor-actions");
-        var cancel = el("button", "ghost search-cancel", t("search.cancel"));
-        cancel.type = "button";
-        var confirm = el("button", "primary search-confirm", t(isChannel ? "search.subscribe_channel" : "search.subscribe"));
-        confirm.type = "button";
-        actions.appendChild(cancel);
-        actions.appendChild(confirm);
-        editor.appendChild(actions);
-
-        function cancelEditor() {
-          closeEditor();
-          if (button && typeof button.focus === "function") button.focus();
-        }
-
-        function submit() {
-          var text = String(older.value).trim();
-          var max = MAX_BACKFILL[kind];
-          if (text !== "" && (!/^\d{1,2}$/.test(text) || Number(text) > max)) {
-            error.textContent = t("search.sub_backfill_bad", { max: max });
-            if (typeof older.focus === "function") older.focus();
-            return;
-          }
-          error.textContent = "";
-          var payload = { source: hit.source, item_id: hit.item_id, backfill: text === "" ? 0 : Number(text) };
-          var folder = String(name.value).trim();
-          if (folder) payload.name = folder;
-          if (isChannel) {
-            payload.target = type.value;
-            if (type.value === "podcast" && audio.checked) payload.audio_only = true;
-          }
-          confirm.disabled = true;
-          ctx.post("/api/search/subscribe", payload).then(function (reply) {
-            confirm.disabled = false;
-            if (reply.status === 200 || reply.status === 201) {
-              var data = reply.data || {};
-              var shown = data.title || data.channel_name || who();
-              var prefix = isChannel ? "sub" : "pc";
-              var key = !data.duplicate ? (isChannel ? "sub.created" : "pc.subscribed")
-                : (data.other_followers > 0 ? prefix + ".joined" : (isChannel ? "sub.duplicate" : "pc.already"));
-              result.textContent = t(key, { name: shown, n: data.other_followers });
-              result.className = resultClass + " ok";
-              hit.subscribed = true;
-              closeEditor();
-              render();
-              if (typeof result.focus === "function") result.focus();
-              return;
-            }
-            error.textContent = errorText(reply, "sub.failed");
-          }).catch(function () {
-            confirm.disabled = false;
-            error.textContent = t("sub.failed") + " " + t("result.network");
-          });
-        }
-
-        cancel.addEventListener("click", cancelEditor);
-        confirm.addEventListener("click", submit);
-        [name, older].forEach(function (input) {
-          input.addEventListener("keydown", function (event) {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              submit();
-            } else if (event.key === "Escape") {
-              event.preventDefault();
-              cancelEditor();
-            }
-          });
-        });
-        Collapse.set(button, editor, true);
-        if (typeof name.focus === "function") name.focus();
       }
 
       render();
@@ -900,27 +515,12 @@
       result.setAttribute("aria-live", "polite");
       item.appendChild(result);
       button.addEventListener("click", function () {
-        button.disabled = true;
-        result.textContent = t("search.searching");
+        result.textContent = "";
         result.className = "result search-hit-result";
-        ctx.post("/api/search/episode-download", {
-          source: episode.source, item_id: episode.item_id,
-        }).then(function (reply) {
-          button.disabled = false;
-          if (reply.status === 200 || reply.status === 201) {
-            var data = reply.data || {};
-            var vars = { id: data.id != null ? data.id : "?", status: data.status ? t("status." + data.status) : "?" };
-            result.textContent = t(data.duplicate === true ? "pc.queued_again" : "pc.queued", vars);
-            result.className = "result search-hit-result ok";
-            if (typeof ctx.refreshJobs === "function") ctx.refreshJobs();
-            return;
-          }
-          result.textContent = errorText(reply, "search.download_failed");
-          result.className = "result search-hit-result bad";
-        }).catch(function () {
-          button.disabled = false;
-          result.textContent = t("search.download_failed") + " " + t("result.network");
-          result.className = "result search-hit-result bad";
+        if (!sd) return;
+        sd.openEpisode(show, episode, button, function (text, kind) {
+          result.textContent = text;
+          result.className = "result search-hit-result" + (kind ? " " + kind : "");
         });
       });
       return item;
@@ -1051,8 +651,6 @@
       }
       row.appendChild(main);
 
-      var targets = L.searchTargets(hit.kind);
-      var chosen = targets.indexOf(hit.suggested_target) >= 0 ? hit.suggested_target : targets[0];
       var button = el(
         "button",
         withThumb ? "search-download search-thumb-download" : "primary search-download",
@@ -1060,7 +658,7 @@
       );
       button.type = "button";
       button.id = "search-download-" + hitId;
-      button.setAttribute("aria-expanded", "false");
+      button.setAttribute("aria-haspopup", "dialog");
       if (withThumb) {
         /* An icon has no text: its name is "Download: <title>", and the same as a tooltip. */
         var label = t("search.download_title", { title: hit.title });
@@ -1092,72 +690,21 @@
         }
       }
 
-      var editor = el("div", "search-hit-editor");
-      editor.id = "search-editor-" + hitId;
-      editor.hidden = true;
-      button.setAttribute("aria-controls", editor.id);
       var resultNode = el("p", "result search-hit-result");
       resultNode.setAttribute("role", "status");
       resultNode.setAttribute("aria-live", "polite");
 
-      function closeEditor() {
-        Collapse.set(button, editor, false);
-      }
-
-      /* Is the editor open for this hit's own download (not for a numbered or prompted batch)? */
-      function ownEditorOpen() {
-        return button.getAttribute("aria-expanded") === "true"
-          && editor.getAttribute("data-mode") === "hit";
-      }
-
-      function openEditor(focusTarget) {
-        buildEditor(editor, hit, chosen, hitId, button, function (fields, confirm) {
-          downloadHit(hit, chosen, editor, resultNode, fields, confirm, function () {
-            closeEditor();
-            if (typeof button.focus === "function") button.focus();
-          });
-        }, {
-          targets: targets,
-          onTarget: function (value) {
-            chosen = value;
-            resultNode.textContent = "";
-            resultNode.className = "result search-hit-result";
-            openEditor(true);
-          },
-          focusTarget: focusTarget === true,
-          onCancel: function () { button.setAttribute("aria-expanded", "false"); },
-        });
-        button.setAttribute("aria-expanded", "true");
-      }
-
-      button.addEventListener("click", function () {
-        if (ownEditorOpen()) {
-          closeEditor();
-          return;
-        }
-        openEditor(false);
-      });
-      item.appendChild(editor);
+      /* The download of one hit is the same dialog as the selection's (#140). */
+      button.addEventListener("click", function () { openDownload([hit], button); });
       item.appendChild(resultNode);
       if (channelHost) attachSubscribe(hit, hitId, item, channelHost);
       hitRuntime[key] = {
         item: item,
         hitId: hitId,
         checkbox: checkbox,
-        editor: editor,
         resultNode: resultNode,
       };
       return item;
-    }
-
-    function targetOptionKey(target) {
-      return {
-        movies: "type.movies",
-        series: "type.series",
-        audiobooks: "type.audiobooks",
-        music: "type.music",
-        video: "yt.target_video",
-      }[target] || "type.movies";
     }
 
     /* ------------------------------------------------------------ the results */
@@ -1264,7 +811,7 @@
     /* Which of a group's buttons make sense now: the load buttons need a next page, and nothing
        loads while another load, a search, a prompt or a running batch holds the one request. */
     function updateGroupControls() {
-      var blocked = busy || bulkRunning || bulkPrompting;
+      var blocked = busy || bulkRunning;
       (groups || []).forEach(function (group) {
         var run = groupRuntime[group.name];
         if (!run) return;
@@ -1275,7 +822,7 @@
         run.more.disabled = blocked;
         run.all.disabled = blocked;
         run.cancel.disabled = false;
-        run.select.disabled = bulkRunning || bulkPrompting;
+        run.select.disabled = bulkRunning;
         run.select.hidden = group.hits.length > 0 && group.hits.every(isShow);   // shows: nothing to select
         syncFoot(run);
       });
@@ -1574,11 +1121,6 @@
     }
 
     function renderResults() {
-      if (bulkPrompting) {
-        /* A language switch rebuilds the rows; the open per-hit prompt is gone. */
-        bulkPrompting = false;
-        clearBulkResult();
-      }
       var list = $("search-results");
       list.textContent = "";
       serial = 0;
@@ -1588,360 +1130,9 @@
         list.appendChild(buildGroup(group));
         refreshGroup(group);
       });
-      refreshNumberEditors();
       updateBulk();
     }
 
-    /* ------------------------------------------------------------ the shared download */
-
-    function sharedValuesFor(hit, target) {
-      var shared = bulkValues[target] || {};
-      var applied = {};
-      L.searchFields(hit, target).forEach(function (field) {
-        if (nonEmpty(shared[field[0]])) applied[field[0]] = shared[field[0]];
-      });
-      return applied;
-    }
-
-    function mergedValues(hit, target) {
-      var values = metadataValues(hit, target);
-      var applied = sharedValuesFor(hit, target);
-      Object.keys(applied).forEach(function (key) { values[key] = applied[key]; });
-      return values;
-    }
-
-    /* What the hit's fields hold: the user's per-hit values or the merged ones, with the
-       numbers the page assigned (and the user may since have changed) on top. */
-    function valuesForHit(hit, target) {
-      var key = hitKey(hit);
-      var values = bulkOverrides[key] || mergedValues(hit, target);
-      var number = bulkNumbers[key];
-      if (number && target === "series") {
-        values = copyValues(values);
-        values.season = number.season;
-        values.episode = number.episode;
-      }
-      return values;
-    }
-
-    /* ------------------------------------------------ numbering the missing episodes (#101) */
-
-    function directHits() {
-      return selectedHits().filter(function (hit) { return hit.kind === "direct"; });
-    }
-
-    /* An episode field is open for numbering while a number is empty, or is still exactly the
-       one the page assigned (the user has not typed another). */
-    function needsNumber(hit) {
-      var key = hitKey(hit);
-      var number = bulkNumbers[key];
-      if (number && number.episode === number.auto) return true;
-      return !nonEmpty(valuesForHit(hit, bulkTarget).episode);
-    }
-
-    function renderNumbering() {
-      var show = bulkTarget === "series" && directHits().some(function (hit) {
-        return needsNumber(hit) || bulkNumbers[hitKey(hit)] !== undefined;
-      });
-      $("search-bulk-number").hidden = !show;
-    }
-
-    function hideNumberEditors() {
-      Object.keys(bulkNumbers).forEach(function (key) {
-        var runtime = hitRuntime[key];
-        if (runtime) {
-          Collapse.set(null, runtime.editor, false, { animate: false });
-          runtime.editor.textContent = "";
-        }
-      });
-    }
-
-    /* The selection, the target or a new search changed: the numbers belong to the old one. */
-    function forgetNumbers() {
-      hideNumberEditors();
-      bulkNumbers = {};
-    }
-
-    /* Show the numbers in each numbered hit's own fields; typing there changes the number the
-       batch sends, so nothing is sent that the page has not shown. */
-    function refreshNumberEditors() {
-      var hits = selectedHits();
-      hits.forEach(function (hit) {
-        var key = hitKey(hit);
-        var number = bulkNumbers[key];
-        var runtime = hitRuntime[key];
-        if (!number || !runtime || bulkPrompting) return;
-        function keep(inputs) {
-          var values = valuesFromInputs(inputs);
-          bulkOverrides[key] = values;
-          number.season = values.season;
-          number.episode = values.episode;
-        }
-        buildEditor(runtime.editor, hit, bulkTarget, runtime.hitId, runtime.checkbox,
-          function (inputs) {
-            keep(inputs);
-            var values = valuesFromInputs(inputs);
-            var problem = L.searchProblem(hit, bulkTarget, values);
-            if (problem) {
-              runtime.resultNode.textContent = t(problem);
-              runtime.resultNode.className = "result search-hit-result bad";
-              return;
-            }
-            runtime.resultNode.textContent = "";
-            runtime.resultNode.className = "result search-hit-result";
-            Collapse.set(runtime.checkbox, runtime.editor, false);
-          },
-          {
-            values: valuesForHit(hit, bulkTarget),
-            confirmKey: "search.bulk_apply",
-            focus: false,
-            onInput: keep,
-            onCancel: function () {
-              delete bulkNumbers[key];
-              delete bulkOverrides[key];
-              runtime.resultNode.textContent = "";
-              runtime.resultNode.className = "result search-hit-result";
-              renderNumbering();
-            },
-          });
-      });
-    }
-
-    function applyNumbering() {
-      if (bulkRunning || bulkPrompting) return;
-      var hits = directHits();
-      var entries = hits.map(function (hit) {
-        var values = valuesForHit(hit, bulkTarget);
-        return {
-          key: hitKey(hit),
-          published: hit.published,
-          season: values.season,
-          /* A number this page assigned and nobody changed is renumbered; any other stays. */
-          episode: needsNumber(hit) ? "" : values.episode,
-        };
-      });
-      var result = L.searchNumbering(
-        entries, $("search-bulk-number-start").value, $("search-bulk-number-season").value
-      );
-      if (result.problem) {
-        setBulkStatus(result.problem, null, "bad");
-        return;
-      }
-      var keys = Object.keys(result.numbers);
-      if (!keys.length) return;
-      keys.forEach(function (key) {
-        var assigned = result.numbers[key];
-        bulkNumbers[key] = {
-          season: assigned.season, episode: assigned.episode, auto: assigned.episode
-        };
-      });
-      var episodes = keys.map(function (key) { return Number(result.numbers[key].episode); });
-      refreshNumberEditors();
-      renderNumbering();
-      setBulkStatus("search.number_done", {
-        n: keys.length,
-        first: Math.min.apply(null, episodes),
-        last: Math.max.apply(null, episodes),
-      }, "ok");
-    }
-
-    /* The first selected hit that still needs an answer (or has an impossible value). */
-    function incompleteHit(hits, target) {
-      for (var i = 0; i < hits.length; i += 1) {
-        var hit = hits[i];
-        var values = valuesForHit(hit, target);
-        var missing = L.searchRequired(hit, target).filter(function (key) {
-          return !nonEmpty(values[key]);
-        });
-        var problem = L.searchProblem(hit, target, values);
-        if (missing.length || problem) {
-          return {
-            hit: hit,
-            values: values,
-            problem: missing.length ? missingKey(hit, target, missing) : problem,
-            episode: episodeMissing(hit, target, missing) || problem === "search.episode_number",
-          };
-        }
-      }
-      return null;
-    }
-
-    /* One hit without enough data: open its editor with the shared values merged in, and only
-       start the batch once every hit is complete. */
-    function promptForHit(found, target) {
-      var runtime = hitRuntime[hitKey(found.hit)];
-      if (!runtime) return;
-      bulkPrompting = true;
-      setBulkControlsDisabled(true);
-      $("search-bulk-download").disabled = true;
-      setBulkStatus(
-        found.episode ? "search.bulk_missing_episode" : "search.bulk_missing",
-        { title: found.hit.title },
-        "bad"
-      );
-      runtime.resultNode.textContent = t(found.problem);
-      runtime.resultNode.className = "result search-hit-result bad";
-      buildEditor(
-        runtime.editor,
-        found.hit,
-        target,
-        runtime.hitId,
-        runtime.checkbox,
-        function (fields) {
-          var values = valuesFromInputs(fields);
-          var missing = L.searchRequired(found.hit, target).filter(function (key) {
-            return !nonEmpty(values[key]);
-          });
-          var problem = L.searchProblem(found.hit, target, values);
-          if (missing.length || problem) {
-            runtime.resultNode.textContent = t(
-              missing.length ? missingKey(found.hit, target, missing) : problem
-            );
-            runtime.resultNode.className = "result search-hit-result bad";
-            return;
-          }
-          bulkOverrides[hitKey(found.hit)] = values;
-          if (bulkNumbers[hitKey(found.hit)]) {
-            bulkNumbers[hitKey(found.hit)].season = values.season;
-            bulkNumbers[hitKey(found.hit)].episode = values.episode;
-          }
-          Collapse.set(runtime.checkbox, runtime.editor, false);
-          runtime.resultNode.textContent = "";
-          runtime.resultNode.className = "result search-hit-result";
-          bulkPrompting = false;
-          setBulkControlsDisabled(false);
-          startBulk();
-        },
-        {
-          values: found.values,
-          confirmKey: "search.bulk_apply",
-          onCancel: function () {
-            bulkPrompting = false;
-            runtime.resultNode.textContent = "";
-            runtime.resultNode.className = "result search-hit-result";
-            setBulkControlsDisabled(false);
-            clearBulkResult();
-            updateBulk();
-          },
-        }
-      );
-      if (typeof runtime.editor.scrollIntoView === "function") {
-        runtime.editor.scrollIntoView({ block: "nearest" });
-      }
-    }
-
-    function copyValues(values) {
-      var copy = {};
-      Object.keys(values).forEach(function (key) { copy[key] = values[key]; });
-      return copy;
-    }
-
-    function runBatch(hits, target) {
-      /* The batch is independent of the page: snapshot the hits, their target and their
-         metadata now, so a new search or a re-render cannot change what it sends (#100 review). */
-      var steps = hits.map(function (hit) {
-        return {
-          hit: hit,
-          values: copyValues(valuesForHit(hit, target)),
-          runtime: hitRuntime[hitKey(hit)] || null,
-        };
-      });
-      hideNumberEditors();
-      bulkRunning = true;
-      setBulkControlsDisabled(true);
-      setBulkStatus("search.bulk_working", null, "");
-      var counts = { queued: 0, duplicate: 0, failed: 0, reason: "" };
-      var index = 0;
-
-      /* Only the row that is still on the page shows the result; the counts never depend on it. */
-      function currentRuntime(step) {
-        return step.runtime && hitRuntime[hitKey(step.hit)] === step.runtime ? step.runtime : null;
-      }
-
-      function next() {
-        if (index >= steps.length) {
-          finish();
-          return;
-        }
-        var step = steps[index];
-        index += 1;
-        var payload = L.searchPayload(step.hit, target, step.values);
-        ctx.post("/api/search/download", payload).then(function (reply) {
-          var runtime = currentRuntime(step);
-          if (reply.status === 200 || reply.status === 201) {
-            var id = reply.data && reply.data.id != null ? reply.data.id : "?";
-            if (reply.data && reply.data.duplicate === true) {
-              counts.duplicate += 1;
-              if (runtime) {
-                var stored = reply.data.target ? t(targetOptionKey(reply.data.target)) : "?";
-                var state = reply.data.status ? t("status." + reply.data.status) : "?";
-                runtime.resultNode.textContent = t("search.duplicate", {
-                  id: id, target: stored, status: state
-                });
-                runtime.resultNode.className = "result search-hit-result ok";
-              }
-            } else {
-              counts.queued += 1;
-              if (runtime) {
-                runtime.resultNode.textContent = t("search.queued", { id: id });
-                runtime.resultNode.className = "result search-hit-result ok";
-              }
-            }
-          } else {
-            counts.failed += 1;
-            var reason = errorText(reply, "search.download_failed");
-            if (!counts.reason) counts.reason = reason;
-            if (runtime) {
-              runtime.resultNode.textContent = reason;
-              runtime.resultNode.className = "result search-hit-result bad";
-            }
-          }
-          next();
-        }).catch(function () {
-          var runtime = currentRuntime(step);
-          counts.failed += 1;
-          var reason = t("search.download_failed") + " " + t("result.network");
-          if (!counts.reason) counts.reason = reason;
-          if (runtime) {
-            runtime.resultNode.textContent = reason;
-            runtime.resultNode.className = "result search-hit-result bad";
-          }
-          next();
-        });
-      }
-
-      function finish() {
-        bulkRunning = false;
-        setBulkControlsDisabled(false);
-        updateBulk();
-        setBulkSummary(counts);
-        if ((counts.queued || counts.duplicate) && typeof ctx.refreshJobs === "function") {
-          ctx.refreshJobs();
-        }
-        var node = $("search-bulk-result");
-        if (typeof node.focus === "function") node.focus();
-      }
-
-      next();
-    }
-
-    function startBulk() {
-      if (bulkRunning || bulkPrompting) return;
-      captureBulkValues();
-      var hits = selectedHits();
-      if (!hits.length) return;
-      var targets = L.searchCommonTargets(hits);
-      if (targets.indexOf(bulkTarget) < 0) {
-        updateBulk();
-        return;
-      }
-      var found = incompleteHit(hits, bulkTarget);
-      if (found) {
-        promptForHit(found, bulkTarget);
-        return;
-      }
-      runBatch(hits, bulkTarget);
-    }
 
     /* ------------------------------------------------------------ the search */
 
@@ -2155,27 +1346,18 @@
     });
     $("search-select-all").addEventListener("click", function () { setAllSelected(true); });
     $("search-select-none").addEventListener("click", function () { setAllSelected(false); });
-    $("search-bulk-target").addEventListener("change", function () {
-      captureBulkValues();
-      bulkTarget = $("search-bulk-target").value;
-      bulkOverrides = {};
-      forgetNumbers();
-      if (!bulkRunning) clearBulkResult();
-      updateBulk();
-    });
-    $("search-bulk-download").addEventListener("click", startBulk);
-    $("search-bulk-number-apply").addEventListener("click", applyNumbering);
-    ["search-bulk-number-start", "search-bulk-number-season"].forEach(function (id) {
-      /* Enter here numbers the episodes; it must not run the search form again. */
-      $(id).addEventListener("keydown", function (event) {
-        if (event.key === "Enter") {
-          event.preventDefault();
-          applyNumbering();
-        }
-      });
+    $("search-float-download").addEventListener("click", function () {
+      var hits = selectedHits();
+      if (hits.length) openDownload(hits, $("search-float-download"));
     });
 
-    return { start: start, render: render, refreshSources: loadSources, view: function () { return view; } };
+    return {
+      start: start, render: render, refreshSources: loadSources, view: function () { return view; },
+      /* the one download dialog asks the search page for these (app.js) */
+      dialogSubmit: function () { if (sd) sd.submit(); },
+      dialogClosed: function () { if (sd) sd.closed(); },
+      ownsDialog: function () { return !!sd && sd.isMine(); },
+    };
   }
 
   root.Search = { create: create };

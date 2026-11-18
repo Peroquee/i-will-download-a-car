@@ -24,7 +24,7 @@ Open The Search Options
     Wait Until Element Is Visible    xpath=//div[@id='search-sources']//input[@type='checkbox']
     # The panel opens with a short height/opacity animation (#139): interacting with a checkbox
     # while it is still 0 px high makes a click land nowhere. Let it finish.
-    Sleep    0.3s
+    Wait For The Collapse
 
 Search For Bunny
     Input Text    id:search-query    bunny
@@ -54,10 +54,12 @@ Search Shows Three Mediathek Hits
     Should Be Equal As Integers    ${count}    3
     Element Should Contain    id:search-results    Das Finale
 
-Episode Field Of A Hit Should Be
+Dialog Episode Field Should Be
+    [Documentation]    The episode number of a hit in the dialog's list of numbered or incomplete hits (#101, #140).
     [Arguments]    ${title}    ${number}
-    ${row}=    The Row Of A Hit    ${title}
-    Textfield Value Should Be    ${row}//div[contains(@class,'search-hit-editor')]//input[@type='text'][3]    ${number}
+    Textfield Value Should Be
+    ...    xpath=//div[contains(@class,'search-dialog-hit')][contains(.,'${title}')]//input[contains(@id,'-episode')]
+    ...    ${number}
 
 The Row Of A Hit
     [Arguments]    ${title}
@@ -244,20 +246,35 @@ The Selected Hits Are Downloaded Together
     Click Button    id:search-select-all
     Wait Until Keyword Succeeds    5s    0.5s
     ...    Element Text Should Be    id:search-selection-count    3 selected
-    Element Text Should Be    id:search-bulk-download    Download selected (3)
-    Select From List By Value    id:search-bulk-target    music
-    Wait Until Element Is Visible    id:search-bulk-field-album
-    Input Text    id:search-bulk-field-album    Shared Album
-    Click Button    id:search-bulk-download
+    # #140: the floating button names the count and opens the one dialog: a section per kind of download
+    # (two torrents, one YouTube video), each with its own target and its shared fields.
+    Element Text Should Be    id:search-float-download    Download (3)
+    Open The Download Dialog With    id:search-float-download
+    Element Should Contain    id:dl-title    Download 3 results
+    Element Count Should Be    css:#dl-search .search-dialog-section    2
+    Element Should Contain    id:dl-search    2 torrents
+    Element Should Contain    id:dl-search    1 YouTube video
+    Select From List By Value    id:sd0-target    music
+    Wait Until Element Is Visible    id:sd0-s-album
+    Input Text    id:sd0-s-album    Shared Album
+    # The YouTube video is alone in its section: its own fields (an album for the music target), no shared ones.
+    Select From List By Value    id:sd1-target    music
+    Wait Until Element Is Visible    id:sd1-f-album
+    Input Text    id:sd1-f-album    Shared Album
+    Confirm The Search Dialog
     Wait Until Keyword Succeeds    20s    0.5s
     ...    Element Should Contain    id:search-bulk-result    2 queued
     Element Should Contain    id:search-bulk-result    1 failed
+    # A failed hit keeps the dialog open with the summary and the failed hit, so nothing is lost.
+    Element Should Be Visible    id:dl-search-failed
+    Element Should Contain    id:dl-search-note    1 failed
+    Close The Search Dialog
     ${jobs}=    Get Element Count
     ...    xpath=//*[@id='search-results']//p[contains(@class,'search-hit-result')][contains(.,'job #')]
     Should Be Equal As Integers    ${jobs}    2
 
-# Series needs a season and an episode per hit. Those are not recognised in the fake hit, so the
-# page asks for them in that hit's own editor before it sends anything.
+# Series needs a season per torrent hit. Those are not recognised in the fake hits, so the dialog lists
+# each hit with only the input it misses before anything is sent (#140; it replaces the row-by-row prompt).
 The UI Asks For Missing Details Per Hit
     Search For Bunny
     ${hostile}=    The Row Of A Hit    <img src=x onerror=alert(1)>
@@ -266,23 +283,26 @@ The UI Asks For Missing Details Per Hit
     Click Element    ${magnet}//input[contains(@class,'search-select')]
     Wait Until Keyword Succeeds    5s    0.5s
     ...    Element Should Contain    id:search-selection-count    2 selected
-    Select From List By Value    id:search-bulk-target    series
-    Wait Until Element Is Visible    id:search-bulk-field-title
-    Input Text    id:search-bulk-field-title    Shared Show
-    Click Button    id:search-bulk-download
-    Wait Until Element Is Visible    ${hostile}//div[contains(@class,'search-hit-editor')]
-    Sleep    0.3s
-    Wait Until Keyword Succeeds    2s    0.1s
-    ...    Element Should Contain    ${hostile}//button[contains(@class,'search-confirm')]    Apply
-    Click Button    ${hostile}//button[contains(@class,'search-cancel')]
-    Wait Until Keyword Succeeds    5s    0.5s    Element Should Be Enabled    id:search-bulk-download
+    Open The Download Dialog With    id:search-float-download
+    Select From List By Value    id:sd0-target    series
+    Wait Until Element Is Visible    id:sd0-s-title
+    Input Text    id:sd0-s-title    Shared Show
+    # Both hits miss their season: listed one by one, with that input and nothing else, as plain text.
+    Element Count Should Be    css:#dl-search .search-dialog-hit    2
+    Element Count Should Be    css:#dl-search .search-dialog-hit input    2
+    Element Should Contain    css:#dl-search .search-dialog-hit    <img src=x onerror=alert(1)>
+    Page Should Not Contain Element    css:#dl-search img
+    Confirm The Search Dialog
+    Wait Until Keyword Succeeds    5s    0.5s    Element Should Contain    id:dl-error    Please complete:
+    Element Should Be Visible    id:download-dialog
     ${jobs}=    Get Element Count
     ...    xpath=//*[@id='search-results']//p[contains(@class,'search-hit-result')][contains(.,'job #')]
     Should Be Equal As Integers    ${jobs}    0
+    Close The Search Dialog
 
 # A season from the Mediathek: three episodes without numbers, listed newest first. Sending them
 # as they are is refused with a message that names the hit; the numbering fills each hit's own
-# fields (oldest episode first) and the jobs carry S01E01-S01E03 (#101).
+# fields in the dialog (oldest episode first) and the jobs carry S01E01-S01E03 (#101, #140).
 Mediathek Episodes Without Numbers Are Numbered Before They Are Sent
     [Tags]    c43
     Input Text    id:search-query    mediathek
@@ -293,40 +313,33 @@ Mediathek Episodes Without Numbers Are Numbered Before They Are Sent
     Wait Until Keyword Succeeds    20s    0.5s    Search Shows Three Mediathek Hits
     Scroll Element Into The Middle    id:search-select-all
     Click Button    id:search-select-all
-    Scroll Element Into The Middle    id:search-bulk-target
-    Select From List By Value    id:search-bulk-target    series
-    Wait Until Element Is Visible    id:search-bulk-number
-    Scroll Element Into The Middle    id:search-bulk-download
-    Click Button    id:search-bulk-download
+    Open The Download Dialog With    id:search-float-download
+    Select From List By Value    id:sd0-target    series
+    Wait Until Element Is Visible    id:sd0-apply
+    Confirm The Search Dialog
     Wait Until Keyword Succeeds    5s    0.5s
-    ...    Element Should Contain    id:search-bulk-result    Every Mediathek episode needs a number
-    Element Should Contain    id:search-bulk-result    Der Anfang
-    Sleep    0.3s
-    Scroll Element Into The Middle    xpath=//button[contains(@class,'search-cancel')]
-    Click Button    xpath=//button[contains(@class,'search-cancel')]
-    Wait Until Keyword Succeeds    5s    0.5s    Element Should Be Enabled    id:search-bulk-download
-    Element Should Be Enabled    id:search-bulk-number-apply
+    ...    Element Should Contain    id:dl-error    Every Mediathek episode needs a number
+    Element Should Contain    id:dl-error    Der Anfang
+    Element Should Be Visible    id:download-dialog
     # Start at 4 (not the default 1), so the typed start number is part of what this case proves.
-    Scroll Element Into The Middle    id:search-bulk-number-start
-    Input Text    id:search-bulk-number-start    4
-    Scroll Element Into The Middle    id:search-bulk-number-apply
-    Click Button    id:search-bulk-number-apply
+    Input Text    id:sd0-start    4
+    Scroll Element Into View    id:sd0-apply
+    Click Button    id:sd0-apply
     Wait Until Keyword Succeeds    5s    0.5s
-    ...    Element Should Contain    id:search-bulk-result    Numbered 3 episodes (4 to 6)
+    ...    Element Should Contain    id:dl-search-note    Numbered 3 episodes (4 to 6)
     FOR    ${title}    IN    Der Anfang    Die Mitte    Das Finale
-        ${row}=    The Row Of A Hit    ${title}
         Wait Until Keyword Succeeds    2s    0.1s
-        ...    Element Should Be Visible    ${row}//div[contains(@class,'search-hit-editor')]
+        ...    Element Should Be Visible    xpath=//div[contains(@class,'search-dialog-hit')][contains(.,'${title}')]
         Wait Until Keyword Succeeds    2s    0.1s
-        ...    Element Text Should Be    ${row}//div[contains(@class,'search-hit-editor')]//label[3]    Episode (number)
+        ...    Element Should Contain    xpath=//div[contains(@class,'search-dialog-hit')][contains(.,'${title}')]    Episode (number)
     END
-    Episode Field Of A Hit Should Be    Der Anfang    4
-    Episode Field Of A Hit Should Be    Die Mitte    5
-    Episode Field Of A Hit Should Be    Das Finale    6
-    Scroll Element Into The Middle    id:search-bulk-download
-    Click Button    id:search-bulk-download
+    Dialog Episode Field Should Be    Der Anfang    4
+    Dialog Episode Field Should Be    Die Mitte    5
+    Dialog Episode Field Should Be    Das Finale    6
+    Confirm The Search Dialog
     Wait Until Keyword Succeeds    20s    0.5s
     ...    Element Should Contain    id:search-bulk-result    3 queued
+    The Dialog Is Gone
     ${jobs}=    Get Element Count
     ...    xpath=//*[@id='search-results']//p[contains(@class,'search-hit-result')][contains(.,'job #')]
     Should Be Equal As Integers    ${jobs}    3
@@ -412,19 +425,19 @@ The Options Panel Works With The Keyboard And Lays The Sources Out In A Row
 
 # A hit is one compact line: the target list and the fields appear only after "Download" (#104).
 The Target List Appears Only After Download Is Clicked
+    [Documentation]    #104, #140: no row carries a target list or a field; Download opens the dialog that has them.
     Search For Bunny
     ${row}=    The Row Of A Hit    Big Buck Bunny
-    Page Should Not Contain Element    ${row}//select[contains(@class,'search-target')]
-    Element Should Not Be Visible    ${row}//div[contains(@class,'search-hit-editor')]
-    Element Attribute Value Should Be    ${row}//button[contains(@class,'search-download')]    aria-expanded    false
-    Click Button    ${row}//button[contains(@class,'search-download')]
-    Wait Until Element Is Visible    ${row}//select[contains(@class,'search-target')]
-    Sleep    0.3s
-    Element Should Be Visible    ${row}//div[contains(@class,'search-hit-editor')]//input[@type='text'][1]
-    Element Attribute Value Should Be    ${row}//button[contains(@class,'search-download')]    aria-expanded    true
-    Click Button    ${row}//button[contains(@class,'search-cancel')]
-    Wait Until Element Is Not Visible    ${row}//select[contains(@class,'search-target')]
-    Element Attribute Value Should Be    ${row}//button[contains(@class,'search-download')]    aria-expanded    false
+    Page Should Not Contain Element    ${row}//select
+    Page Should Not Contain Element    css:#dl-search .search-dialog-section
+    Element Should Not Be Visible    id:download-dialog
+    Element Attribute Value Should Be    ${row}//button[contains(@class,'search-download')]    aria-haspopup    dialog
+    Open The Download Dialog With    ${row}//button[contains(@class,'search-download')]
+    Element Should Be Visible    id:sd0-target
+    Element Should Be Visible    css:#dl-search input[type=text]
+    Close The Search Dialog
+    Page Should Not Contain Element    css:#dl-search .search-dialog-section
+    Page Should Not Contain Element    ${row}//select
 
 # "Load more" is the last row of each source's own card, not one button for the whole page (#104).
 Load More Sits Inside Its Own Source Group And The Counter Follows
@@ -450,26 +463,24 @@ A Torrent Hit Can Be Downloaded
     [Tags]    c43
     Search For Bunny
     ${row}=    The Row Of A Hit    Big Buck Bunny
-    Click Button    ${row}//button[contains(@class,'search-download')]
-    Wait Until Element Is Visible    ${row}//div[contains(@class,'search-hit-editor')]
-    Sleep    0.3s
-    Textfield Value Should Be    ${row}//input[@type='text'][1]    Big Buck Bunny
-    Click Button    ${row}//button[contains(@class,'search-confirm')]
+    Open The Download Dialog With    ${row}//button[contains(@class,'search-download')]
+    Element Should Contain    id:dl-source    Big Buck Bunny
+    Textfield Value Should Be    id:sd0-f-title    Big Buck Bunny
+    Confirm The Search Dialog
     Wait Until Keyword Succeeds    20s    0.5s
     # A new job says "queued (job #N)"; a hit that already is a job says "Already present:
     # job #N, ...". Both prove the download reached the queue.
     ...    Element Should Contain    ${row}//p[contains(@class,'search-hit-result')]    job #
+    The Dialog Is Gone
     The Result Names A Job Of Type    ${row}    magnet
 
 A YouTube Hit Can Be Downloaded
     [Tags]    c43
     Search For Bunny
     ${row}=    The Row Of A Hit    Blender Open Movie
-    Click Button    ${row}//button[contains(@class,'search-download')]
-    Wait Until Element Is Visible    ${row}//div[contains(@class,'search-hit-editor')]
-    Sleep    0.3s
-    Textfield Value Should Be    ${row}//input[@type='text'][1]    Blender
-    Click Button    ${row}//button[contains(@class,'search-confirm')]
+    Open The Download Dialog With    ${row}//button[contains(@class,'search-download')]
+    Textfield Value Should Be    id:sd0-f-channel    Blender
+    Confirm The Search Dialog
     Wait Until Keyword Succeeds    20s    0.5s
     # A new job says "queued (job #N)"; a hit that already is a job says "Already present:
     # job #N, ...". Both prove the download reached the queue.
@@ -498,10 +509,8 @@ A User Without Admin Rights Can Search And Download
     Wait Until Keyword Succeeds    10s    0.5s    Element Should Contain    id:search-options-summary    sources
     Search For Bunny
     ${row}=    The Row Of A Hit    Big Buck Bunny
-    Click Button    ${row}//button[contains(@class,'search-download')]
-    Wait Until Element Is Visible    ${row}//div[contains(@class,'search-hit-editor')]
-    Sleep    0.3s
-    Click Button    ${row}//button[contains(@class,'search-confirm')]
+    Open The Download Dialog With    ${row}//button[contains(@class,'search-download')]
+    Confirm The Search Dialog
     Wait Until Keyword Succeeds    20s    0.5s
     ...    Element Should Contain    ${row}//p[contains(@class,'search-hit-result')]    job #
     The Result Names A Job Of Type    ${row}    magnet
@@ -522,18 +531,17 @@ A Hit Row Is One Line At Most As Tall As Its Download Button
         ...    msg=Row ${index} is ${row_box}[height] px high, its Download button ${button_box}[height] px.
         Should Be True    ${title_box}[height] < 24    msg=The title of row ${index} wraps (${title_box}[height] px).
         Element Should Be Visible    ${row}//button[contains(@class,'search-download')]
-        Page Should Not Contain Element    ${row}//select[contains(@class,'search-target')]
-        Element Should Not Be Visible    ${row}//*[contains(@class,'search-hit-editor')]
+        Page Should Not Contain Element    ${row}//select
+        Page Should Not Contain Element    ${row}//input[@type='text']
     END
+    # A click on Download opens the dialog with the target list and the fields (#140); the row itself stays one line.
     ${row}=    The Row Of A Hit    Big Buck Bunny
-    Click Button    ${row}//button[contains(@class,'search-download')]
-    Wait Until Element Is Visible    ${row}//select[contains(@class,'search-target')]
-    Sleep    0.3s
-    Element Should Be Visible    ${row}//*[contains(@class,'search-hit-editor')]//input
-    Element Attribute Value Should Be    ${row}//button[contains(@class,'search-download')]    aria-expanded    true
-    Click Button    ${row}//button[contains(@class,'search-cancel')]
-    Wait Until Element Is Not Visible    ${row}//select[contains(@class,'search-target')]
-    Element Attribute Value Should Be    ${row}//button[contains(@class,'search-download')]    aria-expanded    false
+    Open The Download Dialog With    ${row}//button[contains(@class,'search-download')]
+    Element Should Be Visible    id:sd0-target
+    Element Should Be Visible    css:#dl-search input
+    Element Attribute Value Should Be    ${row}//button[contains(@class,'search-download')]    aria-haspopup    dialog
+    Close The Search Dialog
+    Wait Until Keyword Succeeds    2s    0.1s    Element Should Be Focused    ${row}//button[contains(@class,'search-download')]
     ${closed}=    Bounding Box    ${row}
     ${button}=    Bounding Box    ${row}//button[contains(@class,'search-download')]
     Should Be True    ${closed}[height] <= ${button}[height] + 2    msg=The closed row is ${closed}[height] px high.
@@ -573,12 +581,13 @@ On A Phone A Hit Row Keeps 44px Targets And Does Not Scroll Sideways
     END
     Page Should Not Scroll Sideways    The search results    390    strict=${TRUE}
     ${row}=    The Row Of A Hit    Big Buck Bunny
-    Click Button    ${row}//button[contains(@class,'search-download')]
-    Wait Until Element Is Visible    ${row}//select[contains(@class,'search-target')]
-    Sleep    0.3s
-    ${target}=    Bounding Box    ${row}//select[contains(@class,'search-target')]
+    Open The Download Dialog With    ${row}//button[contains(@class,'search-download')]
+    ${target}=    Bounding Box    id:sd0-target
     Should Be True    ${target}[height] >= 44    msg=The target list is ${target}[height] px high.
-    Page Should Not Scroll Sideways    The open row    390
+    ${dialog}=    Bounding Box    id:download-dialog
+    Should Be True    ${dialog}[x] >= 0 and ${dialog}[x] + ${dialog}[width] <= 390    msg=The dialog runs past the screen: ${dialog}
+    Page Should Not Scroll Sideways    The open dialog    390
+    Close The Search Dialog
 
 
 # #130: a source's section collapses to its header (the name is the toggle) and opens again; the
@@ -647,14 +656,20 @@ A Selection In A Collapsed Section Is Kept And Downloaded
     Wait Until Keyword Succeeds    5s    0.5s
     ...    Element Text Should Be    id:search-group-archive-picked    3 selected
     Element Text Should Be    id:search-selection-count    3 selected
-    Element Text Should Be    id:search-bulk-download    Download selected (3)
-    Select From List By Value    id:search-bulk-target    music
-    Wait Until Element Is Visible    id:search-bulk-field-album
-    Input Text    id:search-bulk-field-album    Shared Album
-    Click Button    id:search-bulk-download
+    Element Text Should Be    id:search-float-download    Download (3)
+    Open The Download Dialog With    id:search-float-download
+    Select From List By Value    id:sd0-target    music
+    Wait Until Element Is Visible    id:sd0-s-album
+    Input Text    id:sd0-s-album    Shared Album
+    # The YouTube video is alone in its section: its own fields (an album for the music target), no shared ones.
+    Select From List By Value    id:sd1-target    music
+    Wait Until Element Is Visible    id:sd1-f-album
+    Input Text    id:sd1-f-album    Shared Album
+    Confirm The Search Dialog
     # All three went out (one fails on purpose; an earlier case may have queued one of them already).
     Wait Until Keyword Succeeds    20s    0.5s
     ...    Element Should Contain    id:search-bulk-result    1 failed
+    Close The Search Dialog
     ${result}=    Get Text    id:search-bulk-result
     Should Match Regexp    ${result}    ^[12] queued, (1 duplicate, )?1 failed
     # Opened again, the rows show what happened and are still ticked.
@@ -839,12 +854,11 @@ The Download Icon Shows On Hover And Starts The Download
     Mouse Over    ${row}//div[contains(@class,'search-thumb')]
     Wait Until Keyword Succeeds    3s    0.2s    The Icon Is Shown    ${row}
     ${icon}=    The Icon Of A Row    ${row}
-    Click Button    ${icon}
-    Wait Until Element Is Visible    ${row}//div[contains(@class,'search-hit-editor')]
-    Sleep    0.3s
-    Element Attribute Value Should Be    ${icon}    aria-expanded    true
-    Textfield Value Should Be    ${row}//div[contains(@class,'search-hit-editor')]//input[@type='text'][1]    Big Buck Bunny
-    Click Button    ${row}//button[contains(@class,'search-confirm')]
+    Open The Download Dialog With    ${icon}
+    Element Attribute Value Should Be    ${icon}    aria-haspopup    dialog
+    Element Should Contain    id:dl-source    Big Buck Bunny
+    Textfield Value Should Be    id:sd0-f-title    Big Buck Bunny
+    Confirm The Search Dialog
     Wait Until Keyword Succeeds    20s    0.5s
     ...    Element Should Contain    ${row}//p[contains(@class,'search-hit-result')]    job #
 
@@ -862,9 +876,12 @@ The Download Icon Can Be Reached And Used With The Keyboard
     ...    var s = getComputedStyle(document.activeElement); return [s.outlineStyle, s.boxShadow].join('|');
     Should Not Be Equal    ${ring}    none|none    msg=The focused icon shows no focus ring.
     Press Keys    NONE    ENTER
-    Wait Until Element Is Visible    ${first}//div[contains(@class,'search-hit-editor')]
-    Sleep    0.3s
-    Element Attribute Value Should Be    ${first}//button[contains(@class,'search-thumb-download')]    aria-expanded    true
+    Wait Until Element Is Visible    css:dialog#download-dialog[open] #dl-search    timeout=10s
+    Element Attribute Value Should Be    ${first}//button[contains(@class,'search-thumb-download')]    aria-haspopup    dialog
+    # Escape closes the dialog and the focus goes back to the icon that opened it (#140).
+    Press Keys    NONE    ESCAPE
+    The Dialog Is Gone
+    Wait Until Keyword Succeeds    2s    0.1s    Element Should Be Focused    ${first}//button[contains(@class,'search-thumb-download')]
     # Every other row's icon is a real button in the tab order, with a name.
     ${names}=    Execute Javascript
     ...    return Array.from(document.querySelectorAll('#search-group-pics-hits .search-thumb-download')).map(function (b) { return b.tagName + ':' + b.getAttribute('aria-label') + ':' + b.tabIndex; });
@@ -888,16 +905,17 @@ A Picture That Does Not Load Leaves A Placeholder Of The Same Size With The Icon
     Element Should Be Visible    ${bad}//button[contains(@class,'search-thumb-download')]
     Element Text Should Be    ${bad}//span[contains(@class,'search-thumb-duration')]    1:01
     # The row still downloads.
-    Click Button    ${bad}//button[contains(@class,'search-thumb-download')]
-    Wait Until Element Is Visible    ${bad}//div[contains(@class,'search-hit-editor')]
-    Sleep    0.3s
+    Open The Download Dialog With    ${bad}//button[contains(@class,'search-thumb-download')]
+    Close The Search Dialog
 
 The Selected Pictures Are Downloaded Together
     [Tags]    c43
     Search For Pictures
     Click Button    id:search-group-pics-select
     Wait Until Keyword Succeeds    5s    0.5s    Element Text Should Be    id:search-selection-count    4 selected
-    Click Button    id:search-bulk-download
+    Element Text Should Be    id:search-float-download    Download (4)
+    Open The Download Dialog With    id:search-float-download
+    Confirm The Search Dialog
     Wait Until Keyword Succeeds    20s    0.5s
     ...    Element Should Contain    id:search-bulk-result    queued
     ${text}=    Get Text    id:search-bulk-result
@@ -939,10 +957,9 @@ On A Phone The Picture Row Is Smaller And The Icon Is Always There
     ${long_title}=    Bounding Box    ${long}//*[contains(@class,'search-hit-title')]
     Should Be True    ${long_title}[height] <= 2 * 15 * 1.3 + 2    msg=The title is ${long_title}[height] px high.
     Page Should Not Scroll Sideways    The results with pictures    360    strict=${TRUE}
-    Click Button    ${row}//button[contains(@class,'search-thumb-download')]
-    Wait Until Element Is Visible    ${row}//select[contains(@class,'search-target')]
-    Sleep    0.3s
-    Page Should Not Scroll Sideways    The open picture row    360
+    Open The Download Dialog With    ${row}//button[contains(@class,'search-thumb-download')]
+    Page Should Not Scroll Sideways    The open dialog    360    strict=${TRUE}
+    Close The Search Dialog
 
 
 # #136: podcasts in the search. The fake "Podcast Index" answers the query "podcasts" with two shows; its first two
@@ -988,12 +1005,13 @@ A Podcast Can Be Subscribed From The Results And Shows Up On The Podcast Page
     [Teardown]    Unsubscribe And Check The Console    podcast    Search Podcast Folder
     Search For Podcasts
     ${row}=    The Show Row    The Fake Hour
-    Click Button    ${row}//button[contains(@class,'search-subscribe-button')]
-    Wait Until Element Is Visible    ${row}//div[contains(@class,'search-subscribe-editor')]
-    Sleep    0.3s
-    Textfield Value Should Be    ${row}//div[contains(@class,'search-subscribe-editor')]//input[@type='text'][1]    The Fake Hour
-    Input Text    ${row}//div[contains(@class,'search-subscribe-editor')]//input[@type='text'][1]    Search Podcast Folder
-    Click Button    ${row}//div[contains(@class,'search-subscribe-editor')]//button[contains(@class,'search-confirm')]
+    # #140: Subscribe opens the dialog of the input page's feed variant (name, older episodes), not an inline editor.
+    Open The Download Dialog With    ${row}//button[contains(@class,'search-subscribe-button')]    dl-show
+    Element Should Contain    id:dl-title    Subscribe to a podcast
+    Textfield Value Should Be    id:sh-name    The Fake Hour
+    Input Text    id:sh-name    Search Podcast Folder
+    Submit The Dialog
+    The Dialog Is Gone
     Wait Until Keyword Succeeds    20s    0.5s
     ...    Element Should Contain    ${row}//p[contains(@class,'search-sub-result')]    Search Podcast Folder
     Element Text Should Be    ${row}//span[contains(@class,'search-subscribed')]    Subscribed
@@ -1016,12 +1034,15 @@ A YouTube Hit Can Be Followed As A Channel
     [Teardown]    Unsubscribe And Check The Console    channel    Search Hit Channel
     Search For Podcasts
     ${video}=    The Row Of A Hit    Blender Open Movie
-    Click Button    ${video}//button[contains(@class,'search-subscribe-button')]
-    Wait Until Element Is Visible    ${video}//div[contains(@class,'search-subscribe-editor')]
-    Sleep    0.3s
-    Element Should Be Visible    ${video}//select[contains(@id,'search-sub-type-')]
-    Input Text    ${video}//div[contains(@class,'search-subscribe-editor')]//input[@type='text'][1]    Search Hit Channel
-    Click Button    ${video}//div[contains(@class,'search-subscribe-editor')]//button[contains(@class,'search-confirm')]
+    # The channel's dialog is the input page's channel variant: name, target, resolution, older videos, whole channel.
+    Open The Download Dialog With    ${video}//button[contains(@class,'search-subscribe-button')]    dl-channel
+    Element Should Contain    id:dl-title    Subscribe to a channel
+    Element Should Be Visible    id:ch-target
+    Element Should Be Visible    id:ch-backfill
+    Element Should Be Visible    id:ch-whole
+    Input Text    id:ch-name    Search Hit Channel
+    Submit The Dialog
+    The Dialog Is Gone
     Wait Until Keyword Succeeds    20s    0.5s
     ...    Element Should Contain    ${video}//p[contains(@class,'search-sub-result')]    Search Hit Channel
     Element Text Should Be    ${video}//span[contains(@class,'search-subscribed')]    Subscribed
@@ -1049,23 +1070,33 @@ The Episodes Of A Podcast Open Five First Then Twenty More And One Downloads
     Element Attribute Value Should Be    ${first}//button[contains(@class,'search-thumb-download')]    aria-label    Download: Episode 1 of 7001
     Mouse Over    ${first}//div[contains(@class,'search-thumb')]
     Wait Until Keyword Succeeds    3s    0.2s    The Icon Is Shown    ${first}
-    Click Button    ${first}//button[contains(@class,'search-thumb-download')]
+    Open The Download Dialog With    ${first}//button[contains(@class,'search-thumb-download')]
+    # The dialog names the episode and its show and has nothing to fill in (#140).
+    Element Should Contain    id:dl-source    Episode 1 of 7001
+    Element Should Contain    id:dl-search    The Fake Hour
+    Confirm The Search Dialog
+    The Dialog Is Gone
     Wait Until Keyword Succeeds    20s    0.5s
     ...    Element Should Contain    ${first}//p[contains(@class,'search-hit-result')]    queued as job #
     # The same episode again is the same job, like on the input page: "already in the system", or, when the stand-in
     # download has failed meanwhile, the same failed job queued again; either way job number and row stay the same.
     ${text}=    Get Text    ${first}//p[contains(@class,'search-hit-result')]
     ${job}=    Evaluate    __import__('re').search(r'job #(\\d+)', $text).group(1)
-    Click Button    ${first}//button[contains(@class,'search-thumb-download')]
-    Sleep    1.5s
-    Element Should Contain    ${first}//p[contains(@class,'search-hit-result')]    job #${job}
+    Open The Download Dialog With    ${first}//button[contains(@class,'search-thumb-download')]
+    Confirm The Search Dialog
+    The Dialog Is Gone
+    Wait Until Keyword Succeeds    5s    0.5s
+    ...    Element Should Contain    ${first}//p[contains(@class,'search-hit-result')]    job #${job}
     Element Should Not Contain    ${first}//p[contains(@class,'search-hit-result')]    failed
     # An episode that only the directory knows says so instead of failing silently.
     ${third}=    Set Variable    xpath=(//*[@id='search-group-podcastindex-hits']/li[contains(.,'The Fake Hour')]//li[contains(@class,'search-episode')])[3]
     Mouse Over    ${third}//div[contains(@class,'search-thumb')]
-    Click Button    ${third}//button[contains(@class,'search-thumb-download')]
-    Wait Until Keyword Succeeds    20s    0.5s
-    ...    Element Should Contain    ${third}//p[contains(@class,'search-hit-result')]    not in the feed
+    Open The Download Dialog With    ${third}//button[contains(@class,'search-thumb-download')]
+    Confirm The Search Dialog
+    # The refusal stays inside the dialog next to the button, where the person is looking (#140).
+    Wait Until Keyword Succeeds    20s    0.5s    Element Should Contain    id:dl-error    not in the feed
+    Element Should Be Visible    id:download-dialog
+    Close The Search Dialog
     # Then twenty more per click, until the list ends.
     Click Button    ${row}//button[contains(@class,'search-episodes-more')]
     Wait Until Keyword Succeeds    10s    0.5s    Element Count Should Be    ${row}//li[contains(@class,'search-episode')]    25
@@ -1089,15 +1120,14 @@ The Podcast Actions Work With The Keyboard
     ${toggle}=    Set Variable    ${row}//button[contains(@class,'search-episodes-toggle')]
     Set Focus To Element    ${subscribe}
     Press Keys    NONE    ENTER
-    Wait Until Element Is Visible    ${row}//div[contains(@class,'search-subscribe-editor')]
-    Sleep    0.3s
-    Element Attribute Value Should Be    ${subscribe}    aria-expanded    true
+    Wait Until Element Is Visible    css:dialog#download-dialog[open] #dl-show    timeout=10s
+    Element Attribute Value Should Be    ${subscribe}    aria-haspopup    dialog
     ${field}=    Execute Javascript    return document.activeElement.type + ':' + document.activeElement.value;
     Should Be Equal    ${field}    text:The Fake Hour
-    # Escape closes the editor and puts the focus back on the button.
+    # Escape closes the dialog and puts the focus back on the button.
     Press Keys    NONE    ESCAPE
-    Wait Until Element Is Not Visible    ${row}//div[contains(@class,'search-subscribe-editor')]
-    Element Should Be Focused    ${subscribe}
+    The Dialog Is Gone
+    Wait Until Keyword Succeeds    2s    0.1s    Element Should Be Focused    ${subscribe}
     # The next stop is the episodes toggle; Enter opens the list.
     Press Keys    NONE    TAB
     Element Should Be Focused    ${toggle}
@@ -1129,14 +1159,9 @@ On A Phone The Show Row Fits And The Podcast Actions Are Touch Targets
     END
     Page Should Not Scroll Sideways    The podcast results    360    strict=${TRUE}
     Scroll Element Into The Middle    ${row}//button[contains(@class,'search-subscribe-button')]
-    Click Button    ${row}//button[contains(@class,'search-subscribe-button')]
-    Wait Until Element Is Visible    ${row}//div[contains(@class,'search-subscribe-editor')]
-    Sleep    0.3s
-    Page Should Not Scroll Sideways    The subscribe editor    360    strict=${TRUE}
-    Scroll Element Into The Middle    ${row}//button[contains(@class,'search-subscribe-button')]
-    Click Button    ${row}//button[contains(@class,'search-subscribe-button')]
-    Wait Until Element Is Not Visible    ${row}//div[contains(@class,'search-subscribe-editor')]
-    Sleep    0.3s
+    Open The Download Dialog With    ${row}//button[contains(@class,'search-subscribe-button')]    dl-show
+    Page Should Not Scroll Sideways    The subscribe dialog    360    strict=${TRUE}
+    Close The Search Dialog
     Scroll Element Into The Middle    ${row}//button[contains(@class,'search-episodes-toggle')]
     Click Button    ${row}//button[contains(@class,'search-episodes-toggle')]
     Wait Until Keyword Succeeds    5s    0.2s    Element Attribute Value Should Be

@@ -48,6 +48,21 @@ def test_the_helper_animates_open_and_close_and_sets_the_accessible_state():
 
 
 @needs_node
+def test_the_panel_says_it_is_animating_only_while_the_animation_runs():
+    """A browser test waits for the mark to go instead of sleeping 0.3 s (#140 follow-up)."""
+    out = run()["animated"]
+    assert out["openAnimating"] == "true"
+    assert out["afterOpenAnimating"] is None, "removed when the 180 ms are over"
+    assert out["closeAnimating"] == "true"
+    assert out["afterCloseAnimating"] is None
+    assert out["interruptedAnimating"] == "true", "the interrupting close is the new animation"
+    assert out["interruptedAfter"] is None, "nothing is left behind"
+    reduced = run()["reduced"]
+    assert reduced["openAnimating"] is None, "no animation, no mark (reduced motion)"
+    assert reduced["closeAnimating"] is None
+
+
+@needs_node
 def test_reduced_motion_switches_at_once_without_an_animation():
     out = run()["reduced"]
     assert out["openHidden"] is False

@@ -118,9 +118,11 @@ the name or the arrow toggles. Rules:
 - No frame and no card: the section is separated by a line above it (`border-top`), as before.
 
 **Every disclosure animates the same way (#139).** "Search options", a source section, the
-episodes of a podcast, a hit's editor, the subscribe editor and the navigation's sub-menu all use
+episodes of a podcast and the navigation's sub-menu all use
 one helper (`app/ytp/static/collapse.js`): the panel's height and opacity change over 180 ms
-ease-out, and its chevron rotates over the same time. A single implementation, not one copy per
+ease-out, and its chevron rotates over the same time. While it runs the panel carries
+`data-animating="true"`; a browser test waits for it to go (`Wait For The Collapse`) instead of
+sleeping. A single implementation, not one copy per
 section. `prefers-reduced-motion: reduce` turns the animation off completely (the CSS transitions
 and the helper's timer); the panel then opens and closes at once. After closing it is `hidden` and
 `inert`, so a screen reader and the keyboard cannot reach it; focus that was inside goes back to
@@ -169,6 +171,31 @@ of the screen, not a sheet.
 - **The notice line** under the title of the download dialog is reserved for questions about the
   download itself (#138's "Already downloaded. Download again?" lands there).
 
+### The search in the dialog (#140)
+
+Every download of the search is this dialog (`#dl-search`, built by `search_dialog.js`; 680 px wide
+on a computer, the guard allows 560-720):
+
+- **The floating button.** While at least one hit is selected, "Download (n)" (`primary`, the
+  ordinary size: 32 px on a computer, 44 px on touch) sits fixed at the bottom right, 16 px from the
+  edges; with nothing selected it is gone. The page gets room below its list while it shows
+  (`.search.has-selection`), so it never covers the last hit or "Load more". The selection counts
+  over every loaded slice; "Select all of this source" takes what is loaded.
+- **One hit** (the icon, a plain row's Download button): the hit's title under the header, the target
+  list of its kind, the fields of that target filled from the source's suggestion. **An episode** of a
+  podcast: its name and show, nothing to fill in.
+- **A selection** has a section per kind of download (torrents, files, YouTube videos), each with a
+  heading ("2 torrents"), its own target list, and the optional fields **once per section** (empty =
+  each hit's own suggestion). A direct series has the numbering (start number, season, "Number them")
+  and a list of the numbered episodes to check and change. A hit that cannot go yet is listed with just
+  the inputs it misses; sending stops at the first one and names it.
+- **Sending** is one request per hit, from the snapshot taken when the dialog opened, with the progress
+  ("2 of 5") in the dialog and a result line under every hit's row. All queued: the dialog closes and
+  the page's summary line stays. Any failure: the dialog stays open with the summary and the failed
+  hits (each with its reason), and its buttons become "Done" and "Close".
+- **Subscribe** (a show or a channel) is the same dialog with the input page's podcast or channel
+  variant; the row keeps the plain "Subscribed" text.
+
 **The download dialog's content** (the input page, and the search from step B): the input page is only
 the link field and a **Continue** button; Continue (or Enter) works out what was pasted (magnet,
 YouTube video, YouTube channel, podcast feed; anything else is a message under the field, never an
@@ -204,16 +231,19 @@ without pictures (MediathekView, Pirate Bay) keeps the compact one-line row and 
   (`.search-thumb-duration`, 12 px on `--scrim`, square corners); it is not repeated in the meta line.
 - **The text column**: the checkbox and the title (at most two lines), the small line (channel or
   creator, size, date, the link to the source), a description of at most two lines in muted 13 px,
-  only where the source sent one. The checkbox, the target list, the "already queued" result and the
-  errors are as in every row; the open editor and the result sit under the whole row.
+  only where the source sent one. The checkbox, the "already queued" result and the errors are as in
+  every row; the result sits under the whole row. The target list and the fields are not in the row:
+  they are in the download dialog (#140, below).
 - **The download icon** replaces the Download button for these hits: a real `<button>`
   (`.search-thumb-download`) **in the middle of the picture**, horizontally and vertically, with the
   arrow drawn in the page, `aria-label` "Download: <title>" (and as a tooltip) and the normal focus
-  ring (#139). It is the same button as before (it opens the same editor, `aria-expanded`), so
-  nothing else changes. On a computer it is transparent until the pointer is over the picture or the
-  keyboard focus is on the icon (it stays in the tab order, only invisible), and it stays visible
-  while its editor is open; on a phone, and wherever there is no hover (`pointer: coarse`), it is
-  always visible. The duration badge stays in the bottom right corner, away from the centred icon.
+  ring (#139). It opens the download dialog for that hit (`aria-haspopup="dialog"`, #140). On a
+  computer it is transparent until the pointer is over the picture or the keyboard focus is on the
+  icon (it stays in the tab order, only invisible); on a phone, and wherever there is no hover
+  (`pointer: coarse`), it is always visible. The duration badge stays in the bottom right corner,
+  away from the centred icon: on a phone it is a little smaller (11 px) so the 54 px circle and the
+  badge never touch, and the guard measures it (`thumbs` in `design_rules.json`: the badge is in the
+  corner and its nearest point is outside the icon's circle).
   A picture fades in over 180 ms when it has loaded (#142); the box keeps its size, so nothing
   shifts. `prefers-reduced-motion: reduce` turns the fade off (the picture is simply there).
 - **A new button variant, with its reason.** The icon is round, sits on a picture and has no text, so
@@ -228,9 +258,9 @@ A podcast hit is a show, so it gets the picture row of #135 **without** a checkb
 download icon: the artwork (the neutral box when it has none), the title, a meta line (author,
 number of episodes, last update, the link to the source), a description, and a line of actions:
 
-- **Subscribe** (`ghost small`) opens the subscribe editor under the row, built like the download
-  editor (`label.field`, the existing inputs, `primary` confirm and `ghost` cancel): the folder
-  name and "also take older episodes" (0 to 20). When the account already follows the show the button
+- **Subscribe** (`ghost small`) opens the download dialog's podcast variant (#140: the folder name and
+  "also take older episodes", 0 to 20; the same window as the input page's feed variant). When the
+  account already follows the show the button
   is replaced by the plain text "Subscribed" (`.search-subscribed`, a tick and a semibold 12 px text,
   as high as the button it replaces). The result line under the row says what happened, with the
   texts of the subscription pages.
@@ -238,18 +268,20 @@ number of episodes, last update, the link to the source), a description, and a l
   episodes under the show, indented and separated by spacing (no line, #139); **+20 more** (`ghost small`) adds 20 per
   click until the list ends. An episode is a picture row like a hit's: its own picture or the show's,
   the duration badge, the **download icon** (the `search-thumb-download` variant, no new one) and a
-  result line; no checkbox, no editor (one click queues it, the row says "queued as job #N" or that
-  it is already in the system).
-- A YouTube video hit also gets **Subscribe to channel** (`ghost small`) in its text column, with the
-  editor of the channel options (name, older videos, type video or podcast, audio only).
+  result line; no checkbox. The icon opens the dialog, which names the episode and its show and has
+  nothing to fill in; Download queues it, the row says "queued as job #N" or that it is already in the
+  system, and an error stays in the dialog.
+- A YouTube video hit also gets **Subscribe to channel** (`ghost small`) in its text column; it opens the
+  dialog of the input page's channel variant (name, type video or podcast, audio only, resolution when
+  the account may choose, older videos, "Load whole channel"), sent to `/api/search/subscribe`.
 - A show is not a file: a source of shows has no "Select all", and the bulk selection never holds one.
 - A source without its API key stays in the list, greyed out, with "API key missing" in the place of
   "Switched off by an admin" (also in the admin's list); it is a hint, never an error colour.
 
 No new button variant, frame or size: every action is an existing `ghost small` row action and the
 episode icon is the #135 variant. The guard checks a show with its actions, the open subscribe
-editor, the open episode list (on a computer also with the pointer on an episode) and the video's
-channel editor, on a computer and on a phone.
+dialog, the open episode list (on a computer also with the pointer on an episode) and the video's
+channel dialog, on a computer and on a phone.
 
 ## The search page's lines, count and channel (#139)
 
@@ -363,8 +395,8 @@ On a computer (default window) and on a phone (360 px), for every page and tab, 
 and the open states (the cancel question, the two-step remove, the subscription Settings window and
 the how-to window), and for the search results with pictures (mixed with a source without, the
 second one with the pointer on a picture so the icon shows) and the podcast results (#136: a show,
-its subscribe editor, its open episodes and the channel editor of a video), and the download dialog
-of every kind (#140, above):
+its subscribe dialog, its open episodes and the channel dialog of a video), the download dialog
+of every kind and the search's own (a hit, a selection of mixed kinds, a show, a channel; #140, above):
 
 - **frame**: a visible element that is not on the `framed` list has a border on three or more sides,
   or rounded corners together with a border or a background;
@@ -377,6 +409,8 @@ of every kind (#140, above):
   no opaque background of its own (#139);
 - **separator**: a hit (`#search-results .search-hit`, `.search-episode`) still draws a border of
   its own (#139);
+- **thumb**: a picture's duration badge is not in the bottom right corner of the picture or covers
+  its download icon (#140);
 - **oneline**: the buttons of a download row (`#dash-active-list`, `#dash-recent-list`) or of the
   header of a search source (`.search-group-head`) are not in one line. (The rows of the subscriptions and the users may wrap on a narrow phone; they have
   four buttons.)

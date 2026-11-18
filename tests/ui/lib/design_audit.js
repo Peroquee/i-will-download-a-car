@@ -16,6 +16,7 @@
  *            opaque background of its own (#139);
  *   separator a hit (`allowed.noSeparators`) still draws a separator line of its own (#139);
  *   wrap     the buttons of a `.row-actions` line are not in one line;
+ *   thumb    a picture's duration badge is not in its bottom right corner or covers its download icon;
  *   dialog   an open dialog (`allowed.dialogs`) is not centred, not 10 vh from the top, not rounded,
  *            has no close button in its header, a footer whose buttons are not on the right, or
  *            sits on the bottom edge (#140).
@@ -302,6 +303,33 @@
         if (!buttons.length || footRight - last > rules.footPadding) {
           found.push("dialog: the buttons of " + name + " are not on the right of its footer");
         }
+      }
+    });
+  }
+  /* thumbnails (#140 follow-up): the duration badge sits in the bottom right corner of the picture and
+     never covers the round download icon in its middle (the nearest point of the badge is outside the
+     circle), on a phone where the icon is bigger as well as on a computer. */
+  var thumbs = allowed.thumbs;
+  if (thumbs) {
+    Array.prototype.forEach.call(document.querySelectorAll(thumbs.selector), function (thumb) {
+      var badge = thumb.querySelector(thumbs.badge);
+      var icon = thumb.querySelector(thumbs.icon);
+      if (!badge || !icon || !visible(thumb) || !visible(badge) || !visible(icon)) return;
+      var box = thumb.getBoundingClientRect();
+      var b = badge.getBoundingClientRect();
+      var i = icon.getBoundingClientRect();
+      var name = describe(thumb);
+      if (Math.abs(box.right - b.right) > thumbs.cornerTolerance || Math.abs(box.bottom - b.bottom) > thumbs.cornerTolerance) {
+        found.push("thumb: the duration badge of " + name + " is not in the bottom right corner of the picture");
+      }
+      var cx = i.left + i.width / 2;
+      var cy = i.top + i.height / 2;
+      var radius = Math.min(i.width, i.height) / 2;
+      var nearX = Math.max(b.left, Math.min(cx, b.right));
+      var nearY = Math.max(b.top, Math.min(cy, b.bottom));
+      var gap = Math.sqrt((nearX - cx) * (nearX - cx) + (nearY - cy) * (nearY - cy)) - radius;
+      if (gap < 0) {
+        found.push("thumb: the duration badge of " + name + " covers the download icon (" + Math.round(-gap * 10) / 10 + " px)");
       }
     });
   }

@@ -241,7 +241,17 @@ def test_a_running_batch_survives_a_new_search_and_counts_the_server_answers():
             {"release": "POST /api/search", "answer": first},
             {"click": "#search-select-all"},
             {"read": "#search-selection-count"},
-            {"click": "#search-bulk-download"},
+            {"read": "#search-float-download"},
+            {"click": "#search-float-download"},
+            # one section per kind (torrent, direct, YouTube), each with its own target (#140)
+            {"count": ".search-dialog-section"},
+            {"set": "#sd0-target", "value": "music"},
+            {"fire": "#sd0-target", "type": "change"},
+            {"set": "#sd1-target", "value": "music"},
+            {"fire": "#sd1-target", "type": "change"},
+            {"set": "#sd2-target", "value": "music"},
+            {"fire": "#sd2-target", "type": "change"},
+            {"submit": "#dl-form"},
             # The batch's first request is still held: a new search replaces the list now.
             {"set": "#search-query", "value": "other"},
             {"submit": "#search-form"},
@@ -255,8 +265,10 @@ def test_a_running_batch_survives_a_new_search_and_counts_the_server_answers():
     )
     assert out["errors"] == [], out["errors"]
     assert out["reads"]["#search-selection-count"]["text"] == "3 selected"
+    assert out["reads"]["#search-float-download"]["text"] == "Download (3)"
+    assert out["counts"][".search-dialog-section"] == 3
     bodies = sent_bodies(out, "POST", "/api/search/download")
-    assert [body["item_id"] for body in bodies] == ["direct1", "magnet1", "video1"]
+    assert [body["item_id"] for body in bodies] == ["magnet1", "direct1", "video1"]
     assert all(body["target"] == "music" for body in bodies)
     assert bodies[2]["metadata"]["channel"] == "Channel"
     assert out["reads"]["#search-bulk-result"]["text"] == (
@@ -302,12 +314,14 @@ QUEUED = {
     "__status": 201,
     "body": {"id": 1, "type": "direct", "kind": "direct", "target": "series", "status": "queued"},
 }
+# The selection opens the one download dialog; its only section is the direct files, target series.
 SEARCH_STEPS = [
     {"set": "#search-query", "value": "sendung"},
     {"submit": "#search-form"},
     {"click": "#search-select-all"},
-    {"set": "#search-bulk-target", "value": "series"},
-    {"fire": "#search-bulk-target", "type": "change"},
+    {"click": "#search-float-download"},
+    {"set": "#sd0-target", "value": "series"},
+    {"fire": "#sd0-target", "type": "change"},
 ]
 
 
@@ -329,11 +343,11 @@ def test_the_numbered_episodes_are_sent_with_the_numbers_in_the_fields_including
     out = search_page(
         UNNUMBERED,
         [
-            {"click": "#search-bulk-number-apply"},
+            {"click": "#sd0-apply"},
             # The user changes the number of the middle episode before sending.
-            {"set": "#search-field-2-episode", "value": "9"},
-            {"fire": "#search-field-2-episode", "type": "input"},
-            {"click": "#search-bulk-download"},
+            {"set": "#sd0-h1-episode", "value": "9"},
+            {"fire": "#sd0-h1-episode", "type": "input"},
+            {"submit": "#dl-form"},
             {"read": "#search-bulk-result"},
         ],
     )
@@ -359,16 +373,16 @@ def test_numbers_read_from_the_title_stay_and_only_the_gaps_are_numbered():
     out = search_page(
         hits,
         [
-            {"click": "#search-bulk-number-apply"},
-            {"read": "#search-field-1-episode"},
-            {"click": "#search-bulk-download"},
+            {"click": "#sd0-apply"},
+            {"read": "#sd0-h0-episode"},
+            {"submit": "#dl-form"},
         ],
     )
     assert out["errors"] == [], out["errors"]
     sent = {b["item_id"]: b["metadata"] for b in sent_bodies(out, "POST", "/api/search/download")}
     assert sent["e2"]["episode"] == 2, "the recognised number is never overwritten"
     assert (sent["e3"]["episode"], sent["e1"]["episode"]) == (1, 3), "2 is taken: 1, then 3"
-    assert out["reads"]["#search-field-1-episode"]["value"] == "1", "shown in the hit's own field"
+    assert out["reads"]["#sd0-h0-episode"]["value"] == "1", "shown in the hit's own field"
 
 
 @needs_node
@@ -376,10 +390,10 @@ def test_a_choice_of_start_number_and_season_applies_to_the_numbered_hits_only()
     out = search_page(
         UNNUMBERED,
         [
-            {"set": "#search-bulk-number-start", "value": "10"},
-            {"set": "#search-bulk-number-season", "value": "2"},
-            {"click": "#search-bulk-number-apply"},
-            {"click": "#search-bulk-download"},
+            {"set": "#sd0-start", "value": "10"},
+            {"set": "#sd0-season", "value": "2"},
+            {"click": "#sd0-apply"},
+            {"submit": "#dl-form"},
         ],
     )
     sent = {b["item_id"]: b["metadata"] for b in sent_bodies(out, "POST", "/api/search/download")}
@@ -393,17 +407,18 @@ def test_a_bad_start_number_says_so_and_sends_nothing():
     out = search_page(
         UNNUMBERED,
         [
-            {"set": "#search-bulk-number-start", "value": "abc"},
-            {"click": "#search-bulk-number-apply"},
-            {"read": "#search-bulk-result"},
-            {"read": "#search-bulk-download"},
-            {"read": "#search-bulk-number"},
+            {"set": "#sd0-start", "value": "abc"},
+            {"click": "#sd0-apply"},
+            {"read": "#dl-error"},
+            {"read": "#dl-submit"},
+            {"count": ".search-dialog-hit"},
         ],
     )
     assert out["errors"] == [], out["errors"]
-    assert "from 1 to 9999" in out["reads"]["#search-bulk-result"]["text"]
-    assert out["reads"]["#search-bulk-download"]["disabled"] is False
-    assert out["reads"]["#search-bulk-number"]["hidden"] is False, "nothing was numbered"
+    assert "from 1 to 9999" in out["reads"]["#dl-error"]["text"]
+    assert out["reads"]["#dl-submit"]["disabled"] is False
+    # the three unnumbered episodes are still listed as incomplete, nothing was numbered
+    assert out["counts"][".search-dialog-hit"] == 3
     assert sent_bodies(out, "POST", "/api/search/download") == []
 
 
@@ -413,8 +428,11 @@ def test_the_numbering_is_offered_only_for_a_direct_series_with_a_missing_episod
         episode_hit("e1", "Folge 1", 100, season=1, episode=1),
         episode_hit("e2", "Folge 2", 200, season=1, episode=2),
     ]
-    out = search_page(numbered, [{"read": "#search-bulk-number"}])
-    assert out["reads"]["#search-bulk-number"]["hidden"] is True
+    out = search_page(numbered, [{"count": "#sd0-apply"}, {"count": ".search-dialog-hit"}])
+    assert out["counts"]["#sd0-apply"] == 1, "a direct series: the numbering is there"
+    assert out["counts"][".search-dialog-hit"] == 0, (
+        "every episode has its number: nothing is missing"
+    )
     # Another target: no numbering either.
     movies = page(
         "/search",
@@ -430,10 +448,13 @@ def test_the_numbering_is_offered_only_for_a_direct_series_with_a_missing_episod
             {"set": "#search-query", "value": "sendung"},
             {"submit": "#search-form"},
             {"click": "#search-select-all"},
-            {"read": "#search-bulk-number"},
+            {"click": "#search-float-download"},
+            {"set": "#sd0-target", "value": "movies"},
+            {"fire": "#sd0-target", "type": "change"},
+            {"count": "#sd0-apply"},
         ],
     )
-    assert movies["reads"]["#search-bulk-number"]["hidden"] is True
+    assert movies["counts"]["#sd0-apply"] == 0
 
 
 @needs_node
@@ -441,27 +462,25 @@ def test_an_emptied_number_blocks_the_send_and_names_the_hit():
     out = search_page(
         UNNUMBERED,
         [
-            {"click": "#search-bulk-number-apply"},
-            {"set": "#search-field-1-episode", "value": ""},
-            {"fire": "#search-field-1-episode", "type": "input"},
-            {"click": "#search-bulk-download"},
-            {"read": "#search-bulk-result"},
+            {"click": "#sd0-apply"},
+            {"set": "#sd0-h0-episode", "value": ""},
+            {"fire": "#sd0-h0-episode", "type": "input"},
+            {"submit": "#dl-form"},
+            {"read": "#dl-error"},
         ],
     )
     assert out["errors"] == [], out["errors"]
     assert sent_bodies(out, "POST", "/api/search/download") == [], (
         "an emptied number blocks the send"
     )
-    assert "Der Anfang" in out["reads"]["#search-bulk-result"]["text"]
+    assert "Der Anfang" in out["reads"]["#dl-error"]["text"]
 
 
 @needs_node
 def test_the_search_page_shows_the_episode_label_for_direct_series_in_both_languages():
-    en = search_page(
-        UNNUMBERED, [{"click": "#search-bulk-number-apply"}, {"read": "#search-results"}]
-    )
-    assert "Episode (number)" in en["reads"]["#search-results"]["text"]
-    assert "whole season" not in en["reads"]["#search-results"]["text"]
+    en = search_page(UNNUMBERED, [{"click": "#sd0-apply"}, {"read": "#dl-search"}])
+    assert "Episode (number)" in en["reads"]["#dl-search"]["text"]
+    assert "whole season" not in en["reads"]["#dl-search"]["text"]
     de = page(
         "/search",
         language="de-DE",
@@ -476,14 +495,15 @@ def test_the_search_page_shows_the_episode_label_for_direct_series_in_both_langu
         steps=[
             *SEARCH_STEPS[:2],
             {"click": "#search-select-all"},
-            {"set": "#search-bulk-target", "value": "series"},
-            {"fire": "#search-bulk-target", "type": "change"},
-            {"click": "#search-bulk-number-apply"},
-            {"read": "#search-results"},
+            {"click": "#search-float-download"},
+            {"set": "#sd0-target", "value": "series"},
+            {"fire": "#sd0-target", "type": "change"},
+            {"click": "#sd0-apply"},
+            {"read": "#dl-search"},
         ],
     )
-    assert "Folge (Nummer)" in de["reads"]["#search-results"]["text"]
-    assert "ganzer Staffel" not in de["reads"]["#search-results"]["text"]
+    assert "Folge (Nummer)" in de["reads"]["#dl-search"]["text"]
+    assert "ganzer Staffel" not in de["reads"]["#dl-search"]["text"]
 
 
 # --- grouped by source, more hits, no licence (#102) -------------------------------------------
@@ -726,7 +746,7 @@ def test_a_group_with_dated_hits_is_oldest_first_and_the_download_follows_the_sh
         "capped": {"mv": False, "plain": False},
     }
     out = grouped_page(
-        [{"click": "#search-select-all"}, {"click": "#search-bulk-download"}],
+        [{"click": "#search-select-all"}, {"click": "#search-float-download"}, {"submit": "#dl-form"}],
         first,
         "mv", "plain",
         **{"POST /api/search/download": QUEUED},

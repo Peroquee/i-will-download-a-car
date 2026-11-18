@@ -810,6 +810,117 @@
     return shared.filter(function (key) { return (common || []).indexOf(key) >= 0; });
   }
 
+  /* ------------------------------------------------ the search through the dialog (#140 B) */
+
+  var SEARCH_KIND_ORDER = ["torrent", "direct", "youtube"];
+
+  /* The suggested metadata of a hit for a target, as the dialog's fields hold it: every field of
+     the target, the source's suggestion where there is one (a title falls back to the hit's own). */
+  function searchMetadataValues(hit, target) {
+    var values = {};
+    var suggested = hit && hit.suggested_metadata && typeof hit.suggested_metadata === "object"
+      ? hit.suggested_metadata : {};
+    searchFields(hit, target).forEach(function (field) {
+      var key = field[0];
+      var value = suggested[key];
+      if (value == null && key === "title") value = hit.title;
+      if (value == null && key === "channel") value = suggested.channel;
+      values[key] = value == null ? "" : String(value);
+    });
+    return values;
+  }
+
+  /* The selection (or one hit) as the dialog's sections: one per kind of download (torrent,
+     direct file, YouTube video), in that order, each with the targets all its hits can take and
+     the target it starts with (the one most of its hits suggest, else the first). A podcast
+     episode is never part of a selection. Returns [{kind, hits, targets, target}]. */
+  function searchDialogGroups(hits) {
+    var byKind = {};
+    (hits || []).forEach(function (hit) {
+      (byKind[hit.kind] = byKind[hit.kind] || []).push(hit);
+    });
+    return SEARCH_KIND_ORDER.filter(function (kind) { return byKind[kind]; }).map(function (kind) {
+      var list = byKind[kind];
+      var targets = searchCommonTargets(list);
+      var votes = {};
+      list.forEach(function (hit) {
+        if (targets.indexOf(hit.suggested_target) >= 0) {
+          votes[hit.suggested_target] = (votes[hit.suggested_target] || 0) + 1;
+        }
+      });
+      var chosen = targets[0];
+      var best = 0;
+      targets.forEach(function (target) {
+        if ((votes[target] || 0) > best) { best = votes[target]; chosen = target; }
+      });
+      return { kind: kind, hits: list, targets: targets, target: chosen };
+    });
+  }
+
+  /* What one hit's fields hold when it is sent: its own typed values (`override`) if the person
+     fixed it by hand, else the suggestion with the section's shared values on top (a non-empty
+     shared value wins; an empty one leaves the hit's own), and for a direct series the number
+     the page assigned (`number` {season, episode}) on top of that. */
+  function searchHitValues(hit, target, shared, override, number) {
+    var values;
+    if (override) {
+      values = {};
+      Object.keys(override).forEach(function (key) { values[key] = override[key]; });
+    } else {
+      values = searchMetadataValues(hit, target);
+      searchFields(hit, target).forEach(function (field) {
+        var value = shared && shared[field[0]];
+        if (String(value == null ? "" : value).trim() !== "") values[field[0]] = value;
+      });
+    }
+    if (number && target === "series") {
+      values = JSON.parse(JSON.stringify(values));
+      values.season = number.season;
+      values.episode = number.episode;
+    }
+    return values;
+  }
+
+  /* Why a hit cannot go yet, or null: {keys: the empty required fields, problem: an i18n key,
+     episode: true when the only gap is the episode number of a direct series}. */
+  function searchIncomplete(hit, target, values) {
+    var missing = searchRequired(hit, target).filter(function (key) {
+      return searchValue(values, key) === "";
+    });
+    var problem = searchProblem(hit, target, values);
+    if (!missing.length && !problem) return null;
+    var episode = hit.kind === "direct" && target === "series" && missing.indexOf("episode") >= 0;
+    return {
+      keys: missing,
+      problem: missing.length
+        ? (missing.length === 1 && episode ? "search.episode_number" : "search.required")
+        : problem,
+      episode: episode || problem === "search.episode_number",
+    };
+  }
+
+  /* The requests of a confirmed dialog, in order, one per hit: [{hit, target, payload}]. The
+     payload is `searchPayload` and nothing else (the same body the inline editor and the bulk bar
+     sent), so the server's routes and checks are untouched. `sections` is
+     [{target, hits, shared, overrides, numbers}] (overrides/numbers by selection key). */
+  function searchDialogRequests(sections) {
+    var requests = [];
+    (sections || []).forEach(function (section) {
+      section.hits.forEach(function (hit) {
+        var key = searchSelectionKey(hit);
+        var values = searchHitValues(
+          hit, section.target, section.shared, (section.overrides || {})[key],
+          (section.numbers || {})[key]
+        );
+        requests.push({
+          hit: hit, target: section.target, values: values,
+          payload: searchPayload(hit, section.target, values),
+        });
+      });
+    });
+    return requests;
+  }
+
   /* "2 queued, 1 duplicate(s), 1 failed (reason)": only the counts that happened, then the
      first failure's reason. `format` is the page's translation function. */
   function searchSummary(counts, format) {
@@ -1063,6 +1174,12 @@
     searchCommonTargets: searchCommonTargets,
     searchSharedFields: searchSharedFields,
     searchSummary: searchSummary,
+    SEARCH_KIND_ORDER: SEARCH_KIND_ORDER,
+    searchMetadataValues: searchMetadataValues,
+    searchDialogGroups: searchDialogGroups,
+    searchHitValues: searchHitValues,
+    searchIncomplete: searchIncomplete,
+    searchDialogRequests: searchDialogRequests,
     MIN_YEAR: MIN_YEAR,
     MAX_NUMBER: MAX_NUMBER,
     MAX_SEASONS: MAX_SEASONS,

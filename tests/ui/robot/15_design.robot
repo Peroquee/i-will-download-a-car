@@ -187,10 +187,20 @@ Open Every Question And Window
     Click Button    id:search-group-archive-toggle
     Wait Until Element Is Visible    css:#search-group-archive-body
     ${hit}=    Set Variable    xpath=(//li[contains(@class,'search-hit')])[1]
-    Click Button    ${hit}//button[contains(@class,'search-download')]
-    Wait Until Element Is Visible    ${hit}//select[contains(@class,'search-target')]
+    Open The Download Dialog With    ${hit}//button[contains(@class,'search-download')]
     Settle The Page
-    Audit The Screen    ${kind}    search-hit-editor
+    Audit The Screen    ${kind}    search-hit-dialog
+    Close The Search Dialog
+    # A selection: the floating button, and the dialog with a section per kind of download (#140).
+    Click Button    id:search-select-all
+    Wait Until Element Is Visible    id:search-float-download
+    Settle The Page
+    Audit The Screen    ${kind}    search-selection-float
+    Open The Download Dialog With    id:search-float-download
+    Settle The Page
+    Audit The Screen    ${kind}    search-selection-dialog
+    Close The Search Dialog
+    Click Button    id:search-select-none
     # Results with pictures next to a source without (#135): the thumbnail row, the duration badge and the
     # download icon on the picture. On a computer the icon is there on hover and on focus, so the pointer
     # is put on a picture for the second picture.
@@ -224,14 +234,10 @@ Open Every Question And Window
     Settle The Page
     Audit The Screen    ${kind}    search-results-podcasts
     ${show}=    Set Variable    xpath=//*[@id='search-group-podcastindex-hits']/li[1]
-    Click Button    ${show}//button[contains(@class,'search-subscribe-button')]
-    Wait Until Element Is Visible    ${show}//div[contains(@class,'search-subscribe-editor')]
+    Open The Download Dialog With    ${show}//button[contains(@class,'search-subscribe-button')]    dl-show
     Settle The Page
-    Audit The Screen    ${kind}    search-podcast-subscribe-editor
-    Scroll Element Into The Middle    ${show}//button[contains(@class,'search-subscribe-button')]
-    Click Button    ${show}//button[contains(@class,'search-subscribe-button')]
-    Wait Until Element Is Not Visible    ${show}//div[contains(@class,'search-subscribe-editor')]
-    Sleep    0.3s
+    Audit The Screen    ${kind}    search-podcast-subscribe-dialog
+    Close The Search Dialog
     Scroll Element Into The Middle    ${show}//button[contains(@class,'search-episodes-toggle')]
     Click Button    ${show}//button[contains(@class,'search-episodes-toggle')]
     Wait Until Keyword Succeeds    10s    0.5s    Element Count Should Be    ${show}//li[contains(@class,'search-episode')]    5
@@ -245,10 +251,10 @@ Open Every Question And Window
     END
     Execute Javascript    document.getElementById('search-group-archive').scrollIntoView({block: 'start'})
     ${video}=    Set Variable    xpath=//*[@id='search-group-archive-hits']/li[contains(.,'Blender Open Movie')]
-    Click Button    ${video}//button[contains(@class,'search-subscribe-button')]
-    Wait Until Element Is Visible    ${video}//div[contains(@class,'search-subscribe-editor')]
+    Open The Download Dialog With    ${video}//button[contains(@class,'search-subscribe-button')]    dl-channel
     Settle The Page
-    Audit The Screen    ${kind}    search-channel-subscribe-editor
+    Audit The Screen    ${kind}    search-channel-subscribe-dialog
+    Close The Search Dialog
     # The how-to guide.
     Go To    ${BASE_URL}/
     Reload Page

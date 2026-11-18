@@ -113,6 +113,11 @@ Open The Dialog
     Wait Until Element Is Visible    id:download-dialog    timeout=15s
     Wait Until Element Is Visible    id:dl-${kind}    timeout=15s
 
+Wait For The Collapse
+    [Documentation]    A panel that opens or closes carries data-animating while its 180 ms run (collapse.js, #139):
+    ...    wait for it to go instead of sleeping a fixed time.
+    Wait Until Page Does Not Contain Element    css:[data-animating]    timeout=3s
+
 Submit The Dialog
     Scroll Element Into View    id:dl-submit
     Click Button    id:dl-submit
@@ -120,6 +125,26 @@ Submit The Dialog
 Close The Dialog
     Click Button    id:dl-cancel
     Wait Until Element Is Not Visible    id:download-dialog
+
+Open The Download Dialog With
+    [Documentation]    Click what opens the one download dialog (#140): a row's Download, a picture's icon, the floating
+    ...    "Download (n)", a Subscribe button. Waits for the panel of the kind (the search's own by default).
+    [Arguments]    ${opener}    ${panel}=dl-search
+    Scroll Element Into The Middle    ${opener}
+    Click Button    ${opener}
+    Wait Until Element Is Visible    css:dialog#download-dialog[open] #${panel}    timeout=10s
+
+Confirm The Search Dialog
+    Scroll Element Into View    id:dl-submit
+    Click Button    id:dl-submit
+
+The Dialog Is Gone
+    [Documentation]    The dialog leaves with a short exit animation (#140).
+    Wait Until Element Is Not Visible    id:download-dialog    timeout=5s
+
+Close The Search Dialog
+    Click Button    id:dl-cancel
+    The Dialog Is Gone
 
 Choose The Media Type
     [Arguments]    ${type}
