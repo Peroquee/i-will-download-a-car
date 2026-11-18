@@ -670,7 +670,11 @@ A New Search Opens Every Section Again
     Click Button    id:search-group-archive-toggle
     Click Button    id:search-group-slow-toggle
     Wait Until Element Is Not Visible    id:search-group-archive-hits
+    # The page may be scrolled: the query field must not sit under the sticky source header.
+    Scroll Element Into The Middle    id:search-query
     Press Key    id:search-query    \\13
+    Wait Until Keyword Succeeds    5s    0.2s
+    ...    Element Attribute Value Should Be    id:search-results    aria-busy    true
     Wait Until Keyword Succeeds    20s    0.5s    Element Should Be Visible    id:search-group-archive-hits
     Element Attribute Value Should Be    id:search-group-archive-toggle    aria-expanded    true
     Element Attribute Value Should Be    id:search-group-slow-toggle    aria-expanded    true
