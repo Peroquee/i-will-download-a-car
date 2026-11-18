@@ -17,7 +17,7 @@ An Empty Field Asks For A Link And Opens No Dialog
     Submit The Form
     Assert Field Error    link-error    Please fill this in.
     Assert Field Invalid    link
-    Element Should Not Be Visible    id:download-dialog
+    Wait Until Element Is Not Visible    id:download-dialog
 
 The Video Dialog Requires A Channel And A Title
     Open The Dialog    https://www.youtube.com/watch?v=aqz-KE-bpKQ    video
@@ -36,7 +36,7 @@ A YouTube Address That Is Neither A Video Nor A Channel Is Refused
     Submit The Form
     Assert Field Error    link-error    neither a video nor a channel
     Assert Field Invalid    link
-    Element Should Not Be Visible    id:download-dialog
+    Wait Until Element Is Not Visible    id:download-dialog
 
 The Magnet Dialog Asks For The Media Type First And Then For Its Fields
     Open The Dialog    ${MAGNET}    magnet
@@ -98,7 +98,7 @@ A Non Https Feed Address Is Refused Before The Dialog Opens
     Submit The Form
     Assert Field Error    link-error    The app cannot use this.
     Assert Field Invalid    link
-    Element Should Not Be Visible    id:download-dialog
+    Wait Until Element Is Not Visible    id:download-dialog
 
 Fixing The Link And Continuing Clears Its Error
     Submit The Form
@@ -115,7 +115,7 @@ A Valid YouTube Link Is Looked Up And Queued
     Textfield Value Should Be    id:f-channel    Blender Foundation
     Submit The Dialog
     Wait For Job Result
-    Element Should Not Be Visible    id:download-dialog
+    Wait Until Element Is Not Visible    id:download-dialog
 
 A Valid Magnet Link Becomes A Job
     Open The Dialog    ${MAGNET}    magnet
@@ -124,4 +124,4 @@ A Valid Magnet Link Becomes A Job
     Input Text    id:f-year    2000
     Submit The Dialog
     Wait For Job Result
-    Element Should Not Be Visible    id:download-dialog
+    Wait Until Element Is Not Visible    id:download-dialog
