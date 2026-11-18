@@ -820,11 +820,6 @@ body:not([data-auth="in"]) .page-head { display: none; }
   gap: 4px; flex: 1 1 0; min-width: 0; }
 .search-hit-head { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
 .search-hit-head .search-hit-select { margin-top: 1px; }
-@media (max-width: 640px), (pointer: coarse) {
-  /* The checkbox is a 44 px target here: the title is centred on it, not left at its top edge. */
-  .search-hit-head { align-items: center; }
-  .search-hit-head .search-hit-select { margin-top: 0; }
-}
 .search-hit-with-thumb .search-hit-title { white-space: normal; display: -webkit-box;
   -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
   overflow-wrap: anywhere; flex: 1 1 auto; line-height: 1.3; }
@@ -874,6 +869,9 @@ body:not([data-auth="in"]) .page-head { display: none; }
   .search-download-hit::before { content: none; }
   .search-hit-editor { padding-left: 0; }
   .search-hit-result { margin-left: 0; }
+  /* A result with a thumbnail (#135): the 44 px checkbox and the title share a centre line. */
+  .search-hit-head { align-items: center; }
+  .search-hit-head .search-hit-select { margin-top: 0; }
 }
 
 /* Phones: the parts stack, the navigation scrolls and everything stays touchable. */
