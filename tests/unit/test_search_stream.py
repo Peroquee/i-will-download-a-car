@@ -20,12 +20,13 @@ def service(tmp_path, database, *adapters, **kwargs):
     config = tmp_path / "config"
     config.mkdir(exist_ok=True)
     settings = Settings.from_env({**ENV, "DATA_ROOT": str(tmp_path), "CONFIG_DIR": str(config)})
+    timeout = kwargs.pop("source_timeout", 5.0)
     return SearchService(
         fake_registry(*adapters),
         settings,
         lambda: database,
         context(),
-        source_timeout=5.0,
+        source_timeout=timeout,
         **kwargs,
     )
 

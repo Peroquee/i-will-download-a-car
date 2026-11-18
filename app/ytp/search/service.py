@@ -413,7 +413,7 @@ class SearchStream:
 
     def __init__(
         self,
-        service: "SearchService",
+        service: SearchService,
         text: str,
         account_id: int,
         names: list[str],
