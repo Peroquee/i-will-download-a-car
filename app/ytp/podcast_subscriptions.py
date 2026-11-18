@@ -38,6 +38,7 @@ class PodcastSubscription:
     poll_mode: str | None = None  # "smart" | "fixed" (#80); None = the server default
     poll_errors: int = 0  # failed checks in a row (#80): the retry waits longer each time
     history_checked_at: str | None = None  # unused for podcasts (every poll has the times)
+    logo_fetched_at: str | None = None  # when the stored logo was fetched (#133)
 
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> PodcastSubscription:
@@ -55,6 +56,7 @@ class PodcastSubscription:
             poll_mode=row["poll_mode"],
             poll_errors=row["poll_errors"],
             history_checked_at=row["history_checked_at"],
+            logo_fetched_at=row["logo_fetched_at"],
         )
 
     def as_dict(self) -> dict[str, object]:
@@ -155,4 +157,15 @@ def record_poll(
             "UPDATE podcast_subscriptions SET last_checked = ?, last_error = ?, "
             "poll_errors = CASE WHEN ? IS NULL THEN 0 ELSE poll_errors + 1 END WHERE id = ?",
             (stamp, message, message, subscription_id),
+        )
+
+
+def mark_logo_fetched(db: Database, subscription_id: int, when: datetime) -> None:
+    """Note the last logo attempt for the podcast (#133): a stored picture is refreshed after
+    30 days, a missing or failed one is tried again after a few hours."""
+    text = now_text(when)
+    with db.transaction() as conn:
+        conn.execute(
+            "UPDATE podcast_subscriptions SET logo_fetched_at = ? WHERE id = ?",
+            (text, subscription_id),
         )

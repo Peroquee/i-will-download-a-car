@@ -173,6 +173,11 @@ class Settings:
         return self.config_dir / "app.db"
 
     @property
+    def logo_dir(self) -> Path:
+        """The stored subscription logos (#133), beside the database in the /config bind mount."""
+        return self.config_dir / "logos"
+
+    @property
     def downloads_dir(self) -> Path:
         return self.data_root / "downloads"
 

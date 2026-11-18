@@ -46,7 +46,7 @@ class FakeFetcher:
         self.gate: threading.Event | None = None
         self.deadlines: list[float] = []  # the deadline each download was given (#77)
 
-    def fetch_bytes(self, url, *, kind, max_bytes):
+    def fetch_bytes(self, url, *, kind, max_bytes, **options):
         self.calls.append((kind, url))
         table = self.feeds if kind == "feed" else self.images
         answer = table.get(url)
@@ -454,7 +454,7 @@ class FakeWorker:
         self.woken += 1
 
 
-def make_poller(world, worker=None):
+def make_poller(world, worker=None, logos=None):
     poller = PodcastPoller(
         world.db,
         world.feeds,
@@ -463,6 +463,7 @@ def make_poller(world, worker=None):
         now=lambda: NOW,
         sleep=lambda s: None,
         rng=random.Random(1),
+        logos=logos,
     )
     return poller
 
@@ -476,6 +477,23 @@ def subscribe(world, **values):
             "UPDATE podcast_subscriptions SET created_at = ? WHERE id = ?", (SUBSCRIBED, sub.id)
         )
     return podcast_subscriptions.get(world.db, sub.id)
+
+
+def test_a_podcast_poll_asks_for_the_feed_image_as_its_logo(world):
+    sub = subscribe(world)
+    world.fetcher.feeds[FEED] = rss(
+        episode_item("n", "N", -1),
+        image='<itunes:image href="https://cdn.example/cover.jpg"/>',
+    )
+    seen = []
+
+    class RecordingLogos:
+        def refresh_podcast(self, sub_, image_url):
+            seen.append((sub_.id, image_url))
+            return True
+
+    make_poller(world, logos=RecordingLogos()).poll(sub)
+    assert seen == [(sub.id, "https://cdn.example/cover.jpg")]
 
 
 def test_new_episodes_are_queued_with_the_subscription_s_folder(world):

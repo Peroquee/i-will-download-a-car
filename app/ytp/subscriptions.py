@@ -43,6 +43,7 @@ class Subscription:
     poll_mode: str | None = None  # "smart" | "fixed" (#80); None = the server default
     poll_errors: int = 0  # failed checks in a row (#80): the retry waits longer each time
     history_checked_at: str | None = None  # when the publication history was last filled (#80)
+    logo_fetched_at: str | None = None  # when the stored logo was fetched (#133)
 
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> Subscription:
@@ -63,6 +64,7 @@ class Subscription:
             poll_mode=row["poll_mode"],
             poll_errors=row["poll_errors"],
             history_checked_at=row["history_checked_at"],
+            logo_fetched_at=row["logo_fetched_at"],
         )
 
     def as_dict(self) -> dict[str, object]:
@@ -192,5 +194,16 @@ def mark_history_checked(db: Database, subscription_id: int, when: datetime) -> 
     with db.transaction() as conn:
         conn.execute(
             "UPDATE subscriptions SET history_checked_at = ? WHERE id = ?",
+            (text, subscription_id),
+        )
+
+
+def mark_logo_fetched(db: Database, subscription_id: int, when: datetime) -> None:
+    """Note the last logo attempt for the channel (#133): a stored picture is refreshed after
+    30 days, a missing or failed one is tried again after a few hours."""
+    text = now_text(when)
+    with db.transaction() as conn:
+        conn.execute(
+            "UPDATE subscriptions SET logo_fetched_at = ? WHERE id = ?",
             (text, subscription_id),
         )

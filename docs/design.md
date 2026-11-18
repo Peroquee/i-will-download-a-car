@@ -117,6 +117,17 @@ highlight keeps its light text and semibold weight on `--button` (10.0:1). The g
 visible navigation surface is **lighter than the page** (`surface`); the phone's open menu makes the
 same check in `14_layout.robot`, which also keeps its picture.
 
+## Subscription logos (#133)
+
+A YouTube or podcast subscription is a two-column row: the stored logo sits in its own column on
+the left, 112 × 112 px on a computer and 72 × 72 px on a phone, `border-radius: 50%`,
+`object-fit: cover`, vertically centred and about the row height minus its padding. The name, the
+meta line, "Followed by" and the actions stack in the right column, as before. Without a stored
+picture the same circle in the same position shows the first letter of the name on `--button`, so
+rows with and without a logo line up. The logo is no control: no action, no focus ring, no button
+size of its own. It is one of the elements that may have rounded corners and a background (see
+below), not a frame around a section.
+
 ## Lines, not frames
 
 | Element | Separator |
@@ -127,7 +138,8 @@ same check in `14_layout.robot`, which also keeps its picture.
 | a failed row | a 3 px red bar on the left (`.job-failed`), no outline |
 
 These may have a frame or rounded corners, and nothing else: form controls (`button`, `input`,
-`select`, `textarea`, `.segmented`), the logo and account chip, the status dots and the VPN dot, the
+`select`, `textarea`, `.segmented`), the logo and account chip, the subscription logo
+(`.sub-logo`, the picture and its fallback circle), the status dots and the VPN dot, the
 navigation highlight (`.nav-item`, `.nav-sub-item`), the storage bar with its swatches, the priority
 badge, windows (`dialog`) and the code chip inside the how-to window. The list is `framed` in
 `design_rules.json`; adding to it is a design decision.

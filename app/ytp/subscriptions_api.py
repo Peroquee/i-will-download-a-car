@@ -46,10 +46,12 @@ PATCH /api/subscriptions/{id}
 GET /api/subscriptions
     {"subscriptions": [{id, channel_id, channel_name, channel_url, enabled, backfill, created_at,
                         last_checked, last_error, target, audio_only, max_height,
-                        poll_minutes, poll_at,
+                        poll_minutes, poll_at, logo,
                         skipped: {count, by_reason: {live, premiere, short},
                                   recent: [{video_id, reason, title, published, skipped_at}]}},
                        ...]}
+    `logo` (#133) says whether a stored logo exists; the picture itself is served by
+    `GET /api/subscriptions/{id}/logo` (the browser never loads it from YouTube).
     `poll_mode` is the channel's own mode (null = the server default) and `smart` (#80) what the
     smart mode knows: {mode (the effective one), regular, confidence 0..1, events, slots:
     [{weekday 0=Mon..6=Sun, minute of the day}] in the server's time zone, next_window: {start,
@@ -57,6 +59,11 @@ GET /api/subscriptions
     or irregular: the interval is used then. See docs/youtube.md.
     `skipped` (#39): videos the poller left out on purpose (live streams, premieres, Shorts); the
     five newest are listed. Not jobs, not failures.
+
+GET /api/subscriptions/{id}/logo
+    The stored channel avatar (PNG, JPEG or WebP), with the same access as the list; 404 when
+    the account may not see the subscription or it has no logo. `X-Content-Type-Options: nosniff`
+    and a private cache header.
 
 DELETE /api/subscriptions/{id}
     204; 404 if unknown. Videos that were already downloaded stay where they are.
@@ -80,9 +87,10 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, 
 from pydantic_core import PydanticCustomError
 
 from . import accounts, poll_schedule, resolution, seen_videos, skipped_videos, subscriptions
-from .apiutil import PROBE_STATUS, followed_view, may_use, problem, smart_views
+from .apiutil import PROBE_STATUS, followed_view, logo_response, may_use, problem, smart_views
 from .channels import ChannelResolver, InvalidChannel, parse_channel_ref
 from .feeds import FeedError
+from .logos import SUBSCRIBE_DEADLINE_SECONDS
 from .metadata import Name, sanitize_name
 from .subscription_poller import PollBusy
 from .youtube import ProbeError
@@ -164,6 +172,17 @@ async def subscribe(body: SubscribeRequest, request: Request) -> JSONResponse:
         # the next poll walks the list again, so the videos already queued become theirs too
         await asyncio.to_thread(seen_videos.clear, db, subscription.id)
     others = len(await asyncio.to_thread(accounts.followers, db, "channel", subscription.id)) - 1
+    # The logo of a new subscription (#133): fetched once, in the background thread, from the
+    # channel info that was just read. A failure leaves the subscription without a logo.
+    logos = request.app.state.logos
+    if created and logos is not None:
+        await asyncio.to_thread(
+            logos.store,
+            "channel",
+            subscription.id,
+            channel.avatar_url,
+            deadline_seconds=SUBSCRIBE_DEADLINE_SECONDS,
+        )
     logger.info("subscription", extra={"subscription_id": subscription.id, "new": created})
     return JSONResponse(
         {
@@ -228,9 +247,11 @@ async def list_subscriptions(request: Request) -> JSONResponse:
     entries = await followed_view(db, "channel", rows, request.state.account)
     by_id = {row.id: row for row in rows}
     smart = await asyncio.to_thread(smart_views, request.app.state.defaults, db, "channel", by_id)
+    logos = request.app.state.logos
     for entry in entries:
         entry["skipped"] = await asyncio.to_thread(skipped_videos.summary, db, entry["id"])
         entry["smart"] = smart.get(entry["id"])
+        entry["logo"] = bool(logos is not None and logos.has("channel", entry["id"]))
     return JSONResponse({"subscriptions": entries})
 
 
@@ -241,13 +262,18 @@ async def unsubscribe(subscription_id: int, request: Request, everyone: int = 0)
     if db is None:
         return problem(503, "The database is not available; see /health.")
     account = request.state.account
+    logos = request.app.state.logos
     if everyone and account.is_admin:
         if not await asyncio.to_thread(subscriptions.delete, db, subscription_id):
             return problem(404, "no such subscription")
+        if logos is not None:
+            logos.clear("channel", subscription_id)
         return Response(status_code=204)
     outcome = await asyncio.to_thread(accounts.unfollow, db, "channel", subscription_id, account.id)
     if outcome == "none":
         return problem(404, "no such subscription")  # not following it looks like not existing
+    if outcome == "ended" and logos is not None:
+        logos.clear("channel", subscription_id)  # nobody follows it any more
     return Response(status_code=204)
 
 
@@ -281,6 +307,11 @@ async def poll_now(subscription_id: int, request: Request) -> JSONResponse:
     return JSONResponse({**(fresh or sub).as_dict(), "queued": queued})
 
 
+async def subscription_logo(subscription_id: int, request: Request) -> Response:
+    """GET /api/subscriptions/{id}/logo: the stored channel avatar (#133), served by this app."""
+    return await logo_response(request, "channel", subscription_id)
+
+
 def register(app: FastAPI) -> None:
     app.add_api_route("/api/subscriptions", subscribe, methods=["POST"])
     app.add_api_route("/api/subscriptions", list_subscriptions, methods=["GET"])
@@ -289,3 +320,6 @@ def register(app: FastAPI) -> None:
     )
     app.add_api_route("/api/subscriptions/{subscription_id}", unsubscribe, methods=["DELETE"])
     app.add_api_route("/api/subscriptions/{subscription_id}/poll", poll_now, methods=["POST"])
+    app.add_api_route(
+        "/api/subscriptions/{subscription_id}/logo", subscription_logo, methods=["GET"]
+    )

@@ -33,7 +33,9 @@ POST /api/podcasts         {"feed": "...", "name": "<folder, optional>", "backfi
     episodes the first poll also takes; 0 = only episodes published after subscribing.
 GET    /api/podcasts            {"podcasts": [{id, kind: "podcast", feed_url, title, enabled,
                                  backfill, created_at, last_checked, last_error,
-                                 poll_minutes, poll_at, poll_mode, smart}, ...]}
+                                 poll_minutes, poll_at, poll_mode, logo, smart}, ...]}
+GET    /api/podcasts/{id}/logo   the stored feed image (#133), the same access as the list;
+                                 404 without access or without a logo.
 PATCH  /api/podcasts/{id}       {"poll_minutes": 240|0|null, "poll_at": "06:00"|""|null,
                                  "poll_mode": "smart"|"fixed"|null}  (#79, #80: the mode and the
                                  `smart` object are those of channels, see /api/subscriptions)
@@ -66,7 +68,8 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 from pydantic_core import PydanticCustomError
 
 from . import accounts, jobs, podcast_backlog, podcast_subscriptions, poll_schedule, resolution
-from .apiutil import followed_view, may_use, problem, smart_views, visible_to
+from .apiutil import followed_view, logo_response, may_use, problem, smart_views, visible_to
+from .logos import SUBSCRIBE_DEADLINE_SECONDS
 from .metadata import Name, sanitize_name
 from .podcast_jobs import JOB_TYPE, PodcastWorker, episode_metadata
 from .podcasts import Podcast, PodcastError, PodcastFeedClient, normalise_feed_url
@@ -358,6 +361,17 @@ async def subscribe(body: SubscribeRequest, request: Request) -> JSONResponse:
     account = request.state.account
     await asyncio.to_thread(accounts.follow, db, "podcast", subscription.id, account.id)
     others = len(await asyncio.to_thread(accounts.followers, db, "podcast", subscription.id)) - 1
+    # The feed's image, fetched once for a new subscription (#133); a failure leaves it without
+    # a logo, which never fails the subscription.
+    logos = request.app.state.logos
+    if created and logos is not None:
+        await asyncio.to_thread(
+            logos.store,
+            "podcast",
+            subscription.id,
+            podcast.image_url,
+            deadline_seconds=SUBSCRIBE_DEADLINE_SECONDS,
+        )
     logger.info("podcast subscription", extra={"podcast_id": subscription.id, "new": created})
     return JSONResponse(
         {
@@ -379,8 +393,10 @@ async def list_podcasts(request: Request) -> JSONResponse:
     smart = await asyncio.to_thread(
         smart_views, request.app.state.defaults, db, "podcast", {row.id: row for row in rows}
     )
+    logos = request.app.state.logos
     for entry in entries:
         entry["smart"] = smart.get(entry["id"])
+        entry["logo"] = bool(logos is not None and logos.has("podcast", entry["id"]))
     return JSONResponse({"podcasts": entries})
 
 
@@ -431,13 +447,18 @@ async def unsubscribe(subscription_id: int, request: Request, everyone: int = 0)
     if db is None:
         return problem(503, "The database is not available; see /health.")
     account = request.state.account
+    logos = request.app.state.logos
     if everyone and account.is_admin:
         if not await asyncio.to_thread(podcast_subscriptions.delete, db, subscription_id):
             return problem(404, "no such podcast subscription")
+        if logos is not None:
+            logos.clear("podcast", subscription_id)
         return Response(status_code=204)
     outcome = await asyncio.to_thread(accounts.unfollow, db, "podcast", subscription_id, account.id)
     if outcome == "none":
         return problem(404, "no such podcast subscription")
+    if outcome == "ended" and logos is not None:
+        logos.clear("podcast", subscription_id)  # nobody follows it any more
     return Response(status_code=204)
 
 
@@ -465,6 +486,11 @@ async def poll_now(subscription_id: int, request: Request) -> JSONResponse:
     return JSONResponse({**(fresh or sub).as_dict(), "queued": queued})
 
 
+async def podcast_logo(subscription_id: int, request: Request) -> Response:
+    """GET /api/podcasts/{id}/logo: the stored feed image (#133), served by this app."""
+    return await logo_response(request, "podcast", subscription_id)
+
+
 def register(app: FastAPI) -> None:
     app.add_api_route("/api/podcasts/probe", probe, methods=["POST"])
     app.add_api_route("/api/podcasts/episode", queue_episode, methods=["POST"])
@@ -476,3 +502,4 @@ def register(app: FastAPI) -> None:
     app.add_api_route("/api/podcasts/{subscription_id}", update_podcast, methods=["PATCH"])
     app.add_api_route("/api/podcasts/{subscription_id}", unsubscribe, methods=["DELETE"])
     app.add_api_route("/api/podcasts/{subscription_id}/poll", poll_now, methods=["POST"])
+    app.add_api_route("/api/podcasts/{subscription_id}/logo", podcast_logo, methods=["GET"])
