@@ -19,6 +19,7 @@ from .adapters import internet_archive as _internet_archive
 from .adapters import librivox as _librivox
 from .adapters import mediathekview as _mediathekview
 from .adapters import piratebay as _piratebay
+from .adapters import podcastindex as _podcastindex
 from .adapters import wikimedia_commons as _wikimedia_commons
 from .adapters import youtube as _youtube
 from .base import SourceAdapter, SourceSpec
@@ -36,6 +37,10 @@ class AdapterContext:
 class RegisteredSource:
     spec: SourceSpec
     factory: Callable[[AdapterContext], SourceAdapter]
+    # Why the source cannot be used right now, or None (#136): `unavailable(settings)` returns a
+    # short machine reason such as "api_key_missing". An unavailable source is listed, greyed out
+    # with that reason, never asked and cannot be switched on; it is never an error.
+    unavailable: Callable[[Any], str | None] | None = None
 
 
 # In registration order, which is also the order on the page. #92 Internet Archive, #93
@@ -48,6 +53,12 @@ REGISTRY: tuple[RegisteredSource, ...] = (
     RegisteredSource(spec=_librivox.SPEC, factory=_librivox.build),
     RegisteredSource(
         spec=_wikimedia_commons.SPEC, factory=_wikimedia_commons.WikimediaCommonsAdapter
+    ),
+    # #136 Podcast Index: shows and their episodes; unavailable until the owner sets the API key.
+    RegisteredSource(
+        spec=_podcastindex.SPEC,
+        factory=_podcastindex.build,
+        unavailable=_podcastindex.unavailable,
     ),
     # Testing only, off by default. ONLY legal content may be downloaded through it.
     RegisteredSource(spec=_piratebay.SPEC, factory=_piratebay.build),

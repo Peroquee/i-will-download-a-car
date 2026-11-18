@@ -1,0 +1,46 @@
+{
+  "status": "true",
+  "feeds": [
+    {
+      "id": 920101,
+      "title": "<img src=x onerror=alert(1)>",
+      "url": "javascript:alert(1)",
+      "image": "data:image/png;base64,AAAA",
+      "artwork": "file:///etc/passwd",
+      "description": "<script>alert(1)</script>Safe text",
+      "author": "\u0000bad\u0007",
+      "episodeCount": "many"
+    },
+    {
+      "id": "920102; DROP TABLE",
+      "title": "Bad id",
+      "url": "https://feeds.example.org/x.xml"
+    },
+    {
+      "id": true,
+      "title": "Bool id"
+    },
+    {
+      "id": 920103,
+      "title": "Private feed",
+      "url": "http://192.168.178.1/feed.xml",
+      "image": "http://127.0.0.1/a.png"
+    },
+    {
+      "id": 920104,
+      "title": "Login in the address",
+      "url": "https://user:pw@feeds.example.org/f.xml"
+    },
+    {
+      "id": 920105,
+      "title": "Fine",
+      "url": "https://feeds.example.org/fine.xml",
+      "episodeCount": -4,
+      "newestItemPubdate": "soon"
+    },
+    "not an object",
+    null,
+    42
+  ],
+  "count": 9
+}

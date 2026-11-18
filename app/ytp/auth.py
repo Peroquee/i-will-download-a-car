@@ -106,6 +106,9 @@ POLICY: dict[tuple[str, str], str] = {
     ("GET", "/api/search/sources"): USER,
     ("POST", "/api/search"): USER,
     ("GET", "/api/search/thumb"): USER,
+    ("POST", "/api/search/subscribe"): USER,
+    ("POST", "/api/search/episodes"): USER,
+    ("POST", "/api/search/episode-download"): USER,
     ("POST", "/api/search/download"): USER,
     # admins only
     ("PATCH", "/api/settings/defaults"): ADMIN,

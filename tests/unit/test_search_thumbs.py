@@ -500,6 +500,7 @@ def test_the_real_registry_declares_thumbnail_hosts_where_the_issue_says():
         "youtube": ("i.ytimg.com",),
         "librivox": ("archive.org",),
         "wikimedia_commons": ("upload.wikimedia.org",),
+        "podcastindex": (),  # artwork lives on each show's own host: `thumbnail_any_host` (#136)
         "piratebay": (),
     }
     for entry in search.REGISTRY:

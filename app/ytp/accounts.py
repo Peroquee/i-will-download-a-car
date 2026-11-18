@@ -455,6 +455,22 @@ def follows(db: Database, kind: str, subscription_id: int, account_id: int) -> b
     )
 
 
+def followed_refs(db: Database, account_id: int) -> tuple[set[str], set[str]]:
+    """What the account follows, as (podcast feed addresses, YouTube channel ids): the search page
+    marks a hit "subscribed" with it (#136)."""
+    feeds = db.query(
+        "SELECT p.feed_url AS ref FROM podcast_subscriptions p "
+        "JOIN podcast_followers f ON f.subscription_id = p.id WHERE f.account_id = ?",
+        (account_id,),
+    )
+    channels = db.query(
+        "SELECT s.channel_id AS ref FROM subscriptions s "
+        "JOIN subscription_followers f ON f.subscription_id = s.id WHERE f.account_id = ?",
+        (account_id,),
+    )
+    return {r["ref"] for r in feeds}, {r["ref"] for r in channels}
+
+
 def followers(db: Database, kind: str, subscription_id: int) -> list[int]:
     table = FOLLOW_TABLES[kind]
     rows = db.query(

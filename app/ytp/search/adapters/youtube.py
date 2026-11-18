@@ -231,6 +231,11 @@ class YoutubeSearch:
                     # Rebuilt from the id too: 320 x 180, 16:9 without bars (#135).
                     thumbnail_url=f"https://i.ytimg.com/vi/{video_id}/mqdefault.jpg",
                     description=_description(entry.get("description")),
+                    # Checked against the channel-id shape by the service (#136): "Subscribe to
+                    # channel" is offered only for a real id.
+                    channel_id=entry["channel_id"]
+                    if isinstance(entry.get("channel_id"), str)
+                    else "",
                     duration_s=duration_s,
                     kind="youtube",
                     suggested_target="video",

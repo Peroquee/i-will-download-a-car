@@ -116,6 +116,7 @@ ExpressVPN has no port forwarding: do not add `VPN_PORT_FORWARDING`.
 |---|---|---|---|
 | `SEARCH_SOURCES` | empty | no | The search sources switched on at start, comma-separated names from the fixed list in `ytp.search.REGISTRY` (see [search.md](search.md#the-sources)). A name the app does not know stops it at start with a clear message; there is no way to add a source here. **Empty = every source that is on by default**; YouTube and `piratebay` (testing only; **only legal content!**) are off by default (#86). The switches on *Settings > Search & sources* / *Experimental* (`PATCH /api/settings/search`) win over this value and survive a restart. |
 | `SEARCH_DIRECT_MAX_GB` | `90` | no | The biggest file a direct download from a search result may be, in GB (1 to 2000). 90 fits a whole Mediathek season. Torrents and YouTube downloads have their own limits. |
+| `PODCASTINDEX_API_KEY`, `PODCASTINDEX_API_SECRET` | empty | no | The Podcast Index API credentials (#136): register at podcastindex.org and set **both**. They are used only to sign requests to `api.podcastindex.org` (never sent to any other host) and are never logged or shown. Empty, or only one of them, or a value with a space: the podcast search is listed as unavailable ("API key missing") and nothing else changes. |
 
 ## Image tags (pinned; [operations.md](operations.md))
 

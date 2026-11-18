@@ -23,9 +23,14 @@ from typing import Any, Protocol, runtime_checkable
 from ..targets import TARGETS
 
 # What a result is and how it is downloaded: a .torrent file (qBittorrent behind the VPN), a
-# plain file over HTTP (the DirectWorker, through the VPN proxy), or a YouTube video (yt-dlp).
-KINDS = ("torrent", "direct", "youtube")
+# plain file over HTTP (the DirectWorker, through the VPN proxy), a YouTube video (yt-dlp), or a
+# podcast (#136): a show that is subscribed or downloaded episode by episode through the podcast
+# flow, never through a `DownloadPlan`.
+KINDS = ("torrent", "direct", "youtube", "podcast")
 
+# The only sources whose spec may set `thumbnail_any_host` (#136). A new name here is a review
+# decision, and tests/unit/test_search_registry.py pins the list.
+ANY_THUMBNAIL_HOST_SOURCES = ("podcastindex",)
 QUERY_MIN, QUERY_MAX = 2, 120
 MAX_DESCRIPTION = 300  # characters of a hit's description (#135)
 _ITEM_ID = re.compile(r"[A-Za-z0-9._~:/@=+-]{1,200}")
@@ -142,6 +147,11 @@ class SourceSpec:
     # Thumbnails have their own token bucket: a page of 50 pictures must not hold up a search.
     thumbnail_hosts: tuple[str, ...] = ()
     thumb_rate_limit_per_second: float = 4.0
+    # A reviewed exception (#136): the artwork of a podcast lives on each show's own host, so no
+    # list can name them. Only the Podcast Index source may have it (checked below and in the
+    # registry test); the fetch is still https only, public addresses only on every hop, at most
+    # three redirects, 512 KB and magic bytes, and carries no credentials.
+    thumbnail_any_host: bool = False
 
     def __post_init__(self) -> None:
         if not re.fullmatch(r"[a-z0-9_]+", self.name):
@@ -155,6 +165,8 @@ class SourceSpec:
             raise ValueError(f"{self.name}: rate_limit_per_second must be positive")
         if not 1 <= self.max_hits <= 500:
             raise ValueError(f"{self.name}: max_hits must be 1 to 500")
+        if self.thumbnail_any_host and self.name not in ANY_THUMBNAIL_HOST_SOURCES:
+            raise ValueError(f"{self.name}: thumbnail_any_host is not for this source")
         if self.thumb_rate_limit_per_second <= 0:
             raise ValueError(f"{self.name}: thumb_rate_limit_per_second must be positive")
         for host in (*self.allowed_hosts, *self.thumbnail_hosts):
@@ -168,9 +180,16 @@ class SourceSpec:
             host == allowed or host.endswith("." + allowed) for allowed in self.allowed_hosts
         )
 
+    @property
+    def has_thumbnails(self) -> bool:
+        return bool(self.thumbnail_hosts) or self.thumbnail_any_host
+
     def allows_thumbnail_host(self, host: str) -> bool:
         """Is this host one of `thumbnail_hosts` or a subdomain of one? (The Archive's image
-        service redirects to a numbered server of archive.org.)"""
+        service redirects to a numbered server of archive.org.) A source with
+        `thumbnail_any_host` allows every host; the fetcher's public-address rule still holds."""
+        if self.thumbnail_any_host:
+            return bool(host)
         host = host.lower().rstrip(".")
         return any(host == hosted or host.endswith("." + hosted) for hosted in self.thumbnail_hosts)
 
@@ -212,6 +231,11 @@ class SearchResult:
     # server looks the address up here again. Must be https on one of the spec's thumbnail_hosts.
     thumbnail_url: str = ""
     description: str = ""  # plain text (`clean_description`), at most MAX_DESCRIPTION characters
+    # What can be subscribed (#136); both server-only like `thumbnail_url`: the page is told
+    # `subscribe` ("podcast" or "channel"), never the feed address or the channel id.
+    feed_url: str = ""  # a podcast hit: the show's RSS feed
+    channel_id: str = ""  # a YouTube hit: the channel of the video
+    episode_count: int | None = None  # a podcast hit: how many episodes the directory knows
 
     def __post_init__(self) -> None:
         if self.kind not in KINDS:
@@ -222,6 +246,15 @@ class SearchResult:
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, int) or value < 0:
                 object.__setattr__(self, name, None)
+
+    @property
+    def subscribe_kind(self) -> str:
+        """ "podcast" for a show with a feed, "channel" for a video with a channel, else ""."""
+        if self.kind == "podcast" and self.feed_url:
+            return "podcast"
+        if self.channel_id:
+            return "channel"
+        return ""
 
     def as_dict(self) -> dict[str, Any]:
         data = {
@@ -243,6 +276,13 @@ class SearchResult:
             data["leechers"] = self.leechers
         if self.thumbnail_url:
             data["thumb"] = True
+        subscribe = self.subscribe_kind
+        if subscribe:
+            data["subscribe"] = subscribe
+        if self.kind == "podcast":
+            data["episodes"] = True  # it can be opened to its episodes
+        if self.episode_count is not None:
+            data["episode_count"] = self.episode_count
         if self.description:
             data["description"] = self.description
         return data
@@ -267,6 +307,52 @@ class SearchList(list):
         super().__init__(items)
         self.more = more
         self.total = total
+
+
+@dataclass(frozen=True)
+class EpisodeResult:
+    """One episode of a podcast hit (#136). Untrusted like every hit. The page gets `as_dict()`:
+    no feed address, no enclosure address and no guid; the download goes through the podcast flow,
+    which reads the feed itself and finds the episode by the app's own key (`guid` and
+    `enclosure_url` only serve to match it)."""
+
+    source: str
+    item_id: str  # "<feed id>:<episode id>"
+    title: str
+    guid: str = ""
+    enclosure_url: str = ""
+    published: int | None = None  # seconds since the epoch
+    duration_s: int | None = None
+    size_bytes: int | None = None
+    description: str = ""
+    thumbnail_url: str = ""  # the episode's own picture, else the show's artwork
+
+    def as_dict(self) -> dict[str, Any]:
+        data: dict[str, Any] = {
+            "source": self.source,
+            "item_id": self.item_id,
+            "title": self.title,
+            "kind": "episode",
+            "size_bytes": self.size_bytes,
+            "duration_s": self.duration_s,
+        }
+        if self.published is not None:
+            data["published"] = self.published
+        if self.description:
+            data["description"] = self.description
+        if self.thumbnail_url:
+            data["thumb"] = True
+        return data
+
+
+class EpisodeList(list):
+    """One page of episodes, and whether the show has more after it."""
+
+    more: bool
+
+    def __init__(self, items=(), more: bool = False):
+        super().__init__(items)
+        self.more = more
 
 
 @dataclass(frozen=True)
@@ -301,3 +387,12 @@ class SourceAdapter(Protocol):
     ) -> list[SearchResult]: ...
 
     def resolve(self, item_id: str, deadline: float) -> DownloadPlan: ...
+
+
+@runtime_checkable
+class EpisodeSource(Protocol):
+    """A source whose hits are shows (kind "podcast", #136): `episodes()` lists the newest
+    episodes of one hit, `offset` and `limit` like `search()`; it runs in a worker thread with a
+    deadline too. The service puts it behind the source's token bucket and a cache."""
+
+    def episodes(self, item_id: str, offset: int, limit: int, deadline: float) -> EpisodeList: ...

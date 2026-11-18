@@ -138,6 +138,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     logger.info("starting", extra={"version": __version__, **settings.summary()})
     if not settings.jellyfin_configured:
         logger.warning("jellyfin is not configured: library refreshes are disabled")
+    if settings.podcastindex_problems:
+        # Names only, never a value: the source is listed as unavailable, the app starts (#136).
+        logger.warning(
+            "the Podcast Index credentials are not usable (set both, without spaces): "
+            "the podcast search is unavailable",
+            extra={"names": list(settings.podcastindex_problems)},
+        )
     # The qBittorrent client does not touch the network until it is used (no login at startup:
     # the VPN may be down, and a failed login counts towards qBittorrent's ban).
     app.state.qbit = QbitClient.from_settings(settings) if settings.qbit_configured else None

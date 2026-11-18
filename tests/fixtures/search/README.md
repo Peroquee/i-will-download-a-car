@@ -20,3 +20,11 @@ the request and the adapter's `more` answer. LibriVox's title search only finds 
 Blender's freely licensed open movie, so no copyrighted title is committed. `resolve_5316077.json`
 is the `t.php` answer for the first hit and `empty.json` is the "No results returned" placeholder;
 `hostile.json` is hand-written.
+
+`podcastindex/` (#136) is **hand-written**, not recorded: the Podcast Index API needs the owner's
+key, which no test (and no developer of this repository) may hold. The files follow the answer
+shapes of the documented API (`search/byterm` → `feeds`, `episodes/byfeedid` → `items`) with invented
+shows on example hosts. `hostile.json` and `hostile_episodes.json` hold the nasty entries (markup in
+a title, `javascript:` and `file:` addresses, a login in an address, wrong types). The owner can
+record real answers with `scripts/dev/record_search_podcastindex.py` once the key is set in the
+environment (`PODCASTINDEX_API_KEY`, `PODCASTINDEX_API_SECRET`); the recorder never writes the key.
