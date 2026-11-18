@@ -267,6 +267,35 @@ class YtpBrowser:
                 kwargs["service"] = Service(executable_path=chromedriver)
             self.sl.create_webdriver("Chrome", alias=alias or None, **kwargs)
 
+    @keyword("Session Cookie Value")
+    def session_cookie_value(self, name: str = "ytp_session") -> str:
+        """The value of the sign-in cookie of the CURRENT browser, or "" when it has none (it is
+        HttpOnly: only the driver can read it)."""
+        cookie = self.sl.driver.get_cookie(name)
+        return str(cookie["value"]) if cookie else ""
+
+    @keyword("Give This Browser The Session")
+    def give_this_browser_the_session(
+        self, base_url: str, value: str, name: str = "ytp_session"
+    ) -> None:
+        """Put a sign-in cookie that another browser of the same test run holds into THIS browser
+        before it loads anything, with the flags the app sets (HttpOnly, SameSite=Strict). A phone
+        that needs to be signed in uses this instead of the sign-in form (the form costs about
+        six seconds on a phone, in every phone case); the sign-in itself is what the cases of
+        01_auth and 11_auth_security check. #143"""
+        devtools(
+            self.sl.driver,
+            "Network.setCookie",
+            {
+                "name": name,
+                "value": value,
+                "url": base_url,
+                "path": "/",
+                "httpOnly": True,
+                "sameSite": "Strict",
+            },
+        )
+
     # ------------------------------------------------------------------ what the browser holds
 
     @keyword("Cookie Details")

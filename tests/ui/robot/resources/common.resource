@@ -306,18 +306,34 @@ Open A Phone
     [Documentation]    A second browser that is a phone (touch, a narrow screen), signed in as the admin. The
     ...    desktop browser of the suite stays open; `Close The Phone` returns to it.
     [Arguments]    ${width}=390    ${height}=844    ${signed_in}=${TRUE}
+    # The desktop browser's session is lent to the phone (#143): signing in through the form on a
+    # phone cost about six seconds in each of the phone cases. The form still works as the fallback,
+    # for a desktop that has no (valid) session.
+    ${status}    ${session}=    Run Keyword And Ignore Error    Session Cookie Value
+    IF    '${status}' != 'PASS'    Set Local Variable    ${session}    ${EMPTY}
     Wait Until Keyword Succeeds    8x    5s    Open Chrome
     ...    chrome_binary=${CHROME_BINARY}    chromedriver=${CHROMEDRIVER}    selenium_url=${SELENIUM_URL}
     ...    width=${width}    height=${height}    mobile=${TRUE}    alias=phone
     Set Selenium Timeout    15s
+    IF    ${signed_in} and '${session}' != ''
+        Give This Browser The Session    ${BASE_URL}/    ${session}
+    END
     Go To    ${BASE_URL}/
-    Wait Until Element Is Visible    id:login-form
-    # (`Sign In As` would look for the navigation, which a phone hides behind its menu button.)
+    ${lent}=    Set Variable    ${FALSE}
     IF    ${signed_in}
+        ${lent}=    Run Keyword And Return Status    Wait Until Element Is Visible    id:form    timeout=8s
+    ELSE
+        Wait Until Element Is Visible    id:login-form
+    END
+    IF    ${signed_in} and not ${lent}
+        Wait Until Element Is Visible    id:login-form
+        # (`Sign In As` would look for the navigation, which a phone hides behind its menu button.)
         Input Text    id:login-user    ${ADMIN_USER}
         Input Password    id:login-password    ${ADMIN_PASSWORD}
         Click Button    id:login-submit
         Wait Until Reloaded Page Shows    id:form
+    END
+    IF    ${signed_in}
         Wait Until Element Is Not Visible    id:js-warning
     END
 
