@@ -46,7 +46,7 @@ PATCH /api/subscriptions/{id}
 GET /api/subscriptions
     {"subscriptions": [{id, channel_id, channel_name, channel_url, enabled, backfill, created_at,
                         last_checked, last_error, target, audio_only, max_height,
-                        poll_minutes, poll_at, logo,
+                        poll_minutes, poll_at, logo, backcatalog,
                         skipped: {count, by_reason: {live, premiere, short},
                                   recent: [{video_id, reason, title, published, skipped_at}]}},
                        ...]}
@@ -59,6 +59,9 @@ GET /api/subscriptions
     or irregular: the interval is used then. See docs/youtube.md.
     `skipped` (#39): videos the poller left out on purpose (live streams, premieres, Shorts); the
     five newest are listed. Not jobs, not failures.
+
+    `backcatalog` (#137): null, or the channel's back-catalogue run ({status, reason,
+    paused_until, total, done, failed, waiting, started_at}); see `ytp.backcatalog_api`.
 
 GET /api/subscriptions/{id}/logo
     The stored channel avatar (PNG, JPEG or WebP), with the same access as the list; 404 when
@@ -86,7 +89,15 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 
-from . import accounts, poll_schedule, resolution, seen_videos, skipped_videos, subscriptions
+from . import (
+    accounts,
+    backcatalog,
+    poll_schedule,
+    resolution,
+    seen_videos,
+    skipped_videos,
+    subscriptions,
+)
 from .apiutil import PROBE_STATUS, followed_view, logo_response, may_use, problem, smart_views
 from .channels import ChannelResolver, InvalidChannel, parse_channel_ref
 from .feeds import FeedError
@@ -258,6 +269,9 @@ async def list_subscriptions(request: Request) -> JSONResponse:
         entry["skipped"] = await asyncio.to_thread(skipped_videos.summary, db, entry["id"])
         entry["smart"] = smart.get(entry["id"])
         entry["logo"] = bool(logos is not None and logos.has("channel", entry["id"]))
+        entry["backcatalog"] = await asyncio.to_thread(
+            backcatalog.view, db, await asyncio.to_thread(backcatalog.get_run, db, entry["id"])
+        )
     return JSONResponse({"subscriptions": entries})
 
 

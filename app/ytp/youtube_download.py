@@ -106,10 +106,13 @@ def download_options(
     progress_hook: Callable[[dict[str, Any]], None] | None = None,
     audio_only: bool = False,
     cookie_file: Path | None = None,
+    rate_limit: int | None = None,
 ) -> dict[str, Any]:
     """The yt-dlp options for a download (fixed in code; pinned by tests).
 
     `cookie_file` (#46) is passed only when it exists: the admin's YouTube login cookies.
+    `rate_limit` (#137) is a speed limit in bytes per second, set for back-catalogue downloads
+    only; without it the download is not limited.
     """
     options = {
         "quiet": True,
@@ -152,6 +155,8 @@ def download_options(
     # Only if the admin stored a cookies file (#46): yt-dlp may rewrite it while it runs.
     if cookie_file is not None and cookie_file.is_file():
         options["cookiefile"] = str(cookie_file)
+    if rate_limit:
+        options["ratelimit"] = int(rate_limit)
     return options
 
 
@@ -347,6 +352,7 @@ class YoutubeDownloader:
         audio_only: bool = False,
         max_height: int | None = None,
         cancel: CancelToken | None = None,
+        rate_limit: int | None = None,
     ) -> Downloaded:
         """Download into `workdir` (created fresh). Raises ProbeError or DownloadFailed.
 
@@ -355,6 +361,8 @@ class YoutubeDownloader:
 
         `cancel` (#128): once the token is cancelled, whatever way the download then ends (the
         progress hook raising, a killed ffmpeg), the call ends with `JobCancelled`.
+
+        `rate_limit` (#137): bytes per second for a back-catalogue download; None = unlimited.
         """
         if workdir.exists():
             shutil.rmtree(workdir)
@@ -382,6 +390,7 @@ class YoutubeDownloader:
                 progress_hook=watchdog,
                 audio_only=audio_only,
                 cookie_file=cookie_copy,
+                rate_limit=rate_limit,
             )
             marker = _CANCEL.set(cancel)
             try:

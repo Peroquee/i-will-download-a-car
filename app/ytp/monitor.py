@@ -216,6 +216,11 @@ class AlertMonitor:
             if job.failure_kind == "members":
                 # Expected for a subscription (and for a hand-submitted video): no alert (#131).
                 continue
+            if job.backcatalog_run_id is not None and job.failure_kind is not None:
+                # A video of a back-catalogue run that is private, gone, blocked, or hit YouTube's
+                # check: expected over hundreds of old videos, and the run shows its own pause
+                # and its failed count on the subscription (#137). Not one alert per video.
+                continue
             label = job_label(job)
             reason = job.error or ""
             alertlog.add(

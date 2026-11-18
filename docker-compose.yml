@@ -159,6 +159,8 @@ services:
       YOUTUBE_PROBE_TIMEOUT: ${YOUTUBE_PROBE_TIMEOUT:-25}
       # How often subscribed channels are checked for new videos, in minutes; 0 = never (#20).
       SUBSCRIPTION_POLL_MINUTES: ${SUBSCRIPTION_POLL_MINUTES:-60}
+      # Speed limit of back-catalogue downloads ("Load whole channel", #137), e.g. 1M or 500K.
+      BACKCATALOG_RATE_LIMIT: ${BACKCATALOG_RATE_LIMIT:-1M}
       # Podcast feeds and episodes (#34) are fetched through the same proxy (the VPN); set EMPTY in
       # .env to fetch directly. (No colon: unset = default.) How often feeds are checked, in minutes.
       PODCAST_PROXY: ${PODCAST_PROXY-http://gluetun:8888}

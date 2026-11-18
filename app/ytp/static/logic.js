@@ -388,6 +388,22 @@
   /* ---------------------------------------------------------------- dashboard (#38) */
 
   /* "1.5 GB", "320 KB"; null/negative = unknown. The decimal mark follows the language. */
+  /* The message key of a back-catalogue run's line on a subscription (#137): running, paused with
+     its reason, done or cancelled. "" without a run. */
+  function backcatalogKey(run) {
+    if (!run) return "";
+    if (run.status === "paused") {
+      var reasons = ["manual", "bot_check", "network", "disk"];
+      return "subs.bc_paused_" + (reasons.indexOf(run.reason) >= 0 ? run.reason : "manual");
+    }
+    return "subs.bc_" + run.status;
+  }
+
+  /* A run that still works (it may be paused, continued or cancelled). */
+  function backcatalogActive(run) {
+    return !!run && (run.status === "running" || run.status === "paused");
+  }
+
   function formatBytes(value, lang) {
     if (typeof value !== "number" || !isFinite(value) || value < 0) return null;
     var units = ["B", "KB", "MB", "GB", "TB"];
@@ -819,6 +835,8 @@
 
   return {
     formatBytes: formatBytes,
+    backcatalogKey: backcatalogKey,
+    backcatalogActive: backcatalogActive,
     formatSpeed: formatSpeed,
     formatEta: formatEta,
     pageView: pageView,

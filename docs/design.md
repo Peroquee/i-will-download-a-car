@@ -178,6 +178,26 @@ highlight keeps its light text and semibold weight on `--button` (10.0:1). The g
 visible navigation surface is **lighter than the page** (`surface`); the phone's open menu makes the
 same check in `14_layout.robot`, which also keeps its picture.
 
+## Loading a channel's whole back catalogue (#137)
+
+A YouTube channel row on the subscriptions page gets one more action in its `.row-actions` line:
+**Load whole channel** (`ghost small`). It never makes the row taller:
+
+- The question is inline, as plain text under the row (`.job-note`, 13 px): "Counting the
+  channel's videos …", then "840 videos are not downloaded yet, about 310 GB (estimate) ...", the
+  one line about waiting new videos and, if something was left out, a line about that. The buttons
+  of the question are the row's own `ghost small` ones, **Start** and **Not now**, in the place of
+  the other actions. An error is a `.job-error` line with **Close**.
+- While a run exists the row has one `.job-meta` line, "Back catalogue: 120 / 840 · running"
+  (", 3 failed"; paused with its reason and the time it continues), and the actions
+  **Pause / Continue** and **Cancel back catalogue** (`ghost small danger`, two clicks: the label
+  changes to "Really cancel?" and a line says what stays). The row's other actions stay.
+- A job of a run says "Back catalogue" in the meta line of the job list. No badge, no colour.
+
+No new variant, frame or size: only existing classes. The guard checks the row with the question
+open, a running and a paused row, on a computer and on a phone, where the actions may wrap like
+those of every subscription row.
+
 ## Subscription logos (#133)
 
 A YouTube or podcast subscription is a two-column row: the stored logo sits in its own column on

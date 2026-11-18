@@ -121,6 +121,23 @@ Open Every Question And Window
     Audit The Screen    ${kind}    subscription-settings-window
     Press Keys    NONE    ESCAPE
     Wait Until Element Is Not Visible    id:sub-settings
+    # Loading a channel's whole back catalogue (#137): the question with its count, the running run, and the paused
+    # run with the two-step cancel question. (Its own channel: the run is left cancelled.)
+    Go To    ${BASE_URL}/#subscriptions
+    Reload Page
+    Ask To Load The Whole Channel    Guard Catalogue Channel
+    Audit The Screen    ${kind}    subscription-catalogue-question
+    ${catalogue}=    The Channel Row    Guard Catalogue Channel
+    Click Button    ${catalogue}//button[normalize-space(.)='Start']
+    Wait Until Keyword Succeeds    20s    0.5s    Element Should Contain    ${catalogue}    · running
+    Audit The Screen    ${kind}    subscription-catalogue-running
+    Click Button    ${catalogue}//button[normalize-space(.)='Pause']
+    Wait Until Keyword Succeeds    20s    0.5s    Element Should Contain    ${catalogue}    · paused
+    Click Button    ${catalogue}//button[normalize-space(.)='Cancel back catalogue']
+    Wait Until Element Is Visible    ${catalogue}//button[normalize-space(.)='Really cancel?']
+    Audit The Screen    ${kind}    subscription-catalogue-paused
+    Click Button    ${catalogue}//button[normalize-space(.)='Really cancel?']
+    Wait Until Keyword Succeeds    20s    0.5s    Element Should Contain    ${catalogue}    · cancelled
     # The search with its options open.
     Go To    ${BASE_URL}/search
     Reload Page

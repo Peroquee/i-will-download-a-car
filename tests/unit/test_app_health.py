@@ -117,6 +117,11 @@ def test_the_app_exposes_only_the_known_routes(tmp_path):
         "/api/subscriptions/{subscription_id}",
         "/api/subscriptions/{subscription_id}/logo",  # the stored channel avatar (#133)
         "/api/subscriptions/{subscription_id}/poll",  # check now (#27)
+        "/api/subscriptions/{subscription_id}/backcatalog",  # the whole back catalogue (#137)
+        "/api/subscriptions/{subscription_id}/backcatalog/preview",
+        "/api/subscriptions/{subscription_id}/backcatalog/pause",
+        "/api/subscriptions/{subscription_id}/backcatalog/continue",
+        "/api/subscriptions/{subscription_id}/backcatalog/cancel",
         "/api/podcasts/probe",  # podcasts (#34)
         "/api/podcasts/episode",
         "/api/podcasts/backlog",

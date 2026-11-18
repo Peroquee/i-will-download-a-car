@@ -6,6 +6,7 @@
     "environment": {
       "APP_ADMIN_PASSWORD_HASH": "changeme",
       "APP_ADMIN_USER": "admin",
+      "BACKCATALOG_RATE_LIMIT": "1M",
       "FETCH_BLOCKED_NETWORKS": "",
       "HOME_PUBLIC_IP": "",
       "INTERNET_CHECK_HOST": "www.youtube.com",
@@ -21,6 +22,8 @@
       "MEDIA_DIR_SERIES": "Serien",
       "MEDIA_DIR_YOUTUBE": "Youtube",
       "PGID": "1000",
+      "PODCASTINDEX_API_KEY": "",
+      "PODCASTINDEX_API_SECRET": "",
       "PODCAST_POLL_MINUTES": "240",
       "PODCAST_PROXY": "http://gluetun:8888",
       "PUID": "1000",
@@ -162,6 +165,8 @@
     "devices": [],
     "environment": {
       "PGID": "1000",
+      "PODCASTINDEX_API_KEY": "",
+      "PODCASTINDEX_API_SECRET": "",
       "PUID": "1000",
       "TZ": "Europe/Berlin",
       "UMASK": "002",
