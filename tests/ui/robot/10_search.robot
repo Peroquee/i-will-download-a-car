@@ -840,7 +840,8 @@ A Poster Hit Uses The Portrait Row
     Group Should Hold Hits    pics    1
     Group Should Hold Hits    archive    3
     ${row}=    The Picture Row Of    Poster Test
-    ${src}=    Get Element Attribute    ${row}//img    src
+    ${src}=    Execute Javascript
+    ...    return document.querySelector('#search-group-pics-hits img').getAttribute('src');
     Should Start With    ${src}    /api/search/thumb?source=pics&item_id=poster
     Page Should Not Contain Element    ${row}//span[contains(@class,'search-thumb-duration')]
     Page Should Not Contain Element    ${row}//button[contains(@class,'primary')]
