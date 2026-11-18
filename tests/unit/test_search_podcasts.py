@@ -98,6 +98,9 @@ def wire(client, *adapters, feed: FeedFetcher | None = None, clock=None):
     feeds = PodcastFeedClient(fetcher)
     app.state.podcast_feeds = feeds
     app.state.podcast_worker.feeds = feeds
+    # No episode is really downloaded here: a worker that picked a job up (and failed on the fake
+    # feed fetcher) would make the job "failed", and a failed one is queued again, not a duplicate.
+    app.state.podcast_worker.run_one = lambda: False
     app.state.podcast_poller.feeds = feeds
     app.state.channels = ChannelStandIn()
     return service, fetcher
