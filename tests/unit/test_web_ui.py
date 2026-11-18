@@ -2921,6 +2921,28 @@ def test_a_thumbnail_is_16_by_9_a_little_smaller_on_a_phone_and_keeps_its_box_wh
     assert "visibility: hidden" in css_rule(".search-thumb-missing img")
 
 
+def test_a_poster_is_2_by_3_a_little_smaller_on_a_phone():
+    poster = css_rule(".search-thumb.search-thumb-poster")
+    assert "aspect-ratio: 2 / 3" in poster
+    assert "width: 140px" in poster
+    phone = re.search(
+        r"@media \(max-width: 520px\) \{\n(?:.*\n)*?  \.search-thumb\.search-thumb-poster \{ width: (\d+)px; \}",
+        CSS,
+    )
+    assert phone, "the poster's own phone width"
+    assert int(phone.group(1)) == 96
+    assert "object-fit: cover" in css_rule(".search-thumb img")
+
+
+def test_the_tmdb_attribution_is_a_local_logo_and_a_note_without_a_foreign_request():
+    section = search_section()
+    assert 'id="search-attribution"' in section
+    assert 'src="/static/tmdb-logo.svg"' in section
+    assert "themoviedb.org" not in section
+    assert "search.attribution_tmdb" in section
+    assert '"search.attribution_tmdb"' in HTML
+
+
 def test_the_download_icon_is_transparent_until_hover_or_focus_and_always_there_on_touch():
     icon = re.search(r"\.search-thumb \.search-thumb-download \{[^}]*\}", CSS).group(0)
     assert "opacity: 0" in icon, "hidden on a computer until the pointer or the focus is there"

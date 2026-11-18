@@ -155,6 +155,19 @@
       return reason === "api_key_missing" ? t("search.source_no_key") : t("search.source_off");
     }
 
+    /* The required TMDb attribution (#145) is visible only while a source that can actually
+       serve TMDb pictures is ticked. No token means no provider in the source view, so the
+       note stays hidden. */
+    function updateAttribution() {
+      var note = $("search-attribution");
+      if (!note) return;
+      var shown = checkedNames().some(function (name) {
+        var source = sourceByName(name);
+        return source !== null && source.thumbnail_provider === "tmdb";
+      }) || document.querySelector(".search-thumb-poster") !== null;
+      note.hidden = !shown;
+    }
+
     function renderSources() {
       var box = $("search-sources");
       var error = $("search-sources-error");
@@ -164,6 +177,7 @@
         error.textContent = t("search.load_sources_failed");
         renderedSources = false;
         renderOptions();
+        updateAttribution();
         return;
       }
       error.textContent = "";
@@ -171,6 +185,7 @@
         error.textContent = t("search.no_sources");
         renderedSources = true;
         renderOptions();
+        updateAttribution();
         return;
       }
       (sources || []).forEach(function (source) {
@@ -185,7 +200,10 @@
         input.disabled = !source.enabled;
         var why = source.available === false ? unavailableText(source.unavailable_reason) : t("search.source_off");
         if (!source.enabled) input.title = why;
-        input.addEventListener("change", renderOptions);
+        input.addEventListener("change", function () {
+          renderOptions();
+          updateAttribution();
+        });
         label.appendChild(input);
         label.appendChild(el("span", "search-source-label", source.label || source.name));
         if (!source.enabled) {
@@ -195,6 +213,7 @@
       });
       renderedSources = true;
       renderOptions();
+      updateAttribution();
     }
 
     function loadSources() {
@@ -299,7 +318,10 @@
        of the source), loaded lazily; a picture that fails leaves the box, with the download icon
        still on it, so the row does not jump (#135). The duration is a badge on the picture. */
     function buildThumb(hit, button) {
-      var box = el("div", "search-thumb");
+      var box = el(
+        "div",
+        "search-thumb" + (hit.thumb_shape === "poster" ? " search-thumb-poster" : "")
+      );
       if (hit.thumb === true) {
         var image = el("img");
         image.setAttribute("alt", "");

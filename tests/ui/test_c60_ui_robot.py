@@ -36,6 +36,7 @@ from tests.helpers.fake_qbittorrent import USER as QBIT_USER
 from tests.helpers.fake_qbittorrent import FakeQbittorrent
 from tests.helpers.fake_search import (
     BROKEN_PICTURE,
+    POSTER_PICTURE,
     FakeAdapter,
     context,
     fake_registry,
@@ -247,8 +248,9 @@ def search_service(app) -> SearchService:
 
 
 class StandInPictures:
-    """The thumbnails' fetcher (#135): a solid-colour 16:9 picture per hit, and an HTML page for
-    the one whose picture is meant to be broken. Nothing touches the network."""
+    """The thumbnails' fetcher (#135): a solid-colour 16:9 picture per hit, a 2:3 one for the
+    poster test (#145), and an HTML page for the one whose picture is meant to be broken.
+    Nothing touches the network."""
 
     COLOURS = ((201, 162, 39), (79, 179, 191), (181, 139, 214), (232, 145, 58))
 
@@ -256,6 +258,8 @@ class StandInPictures:
         name = str(url).rsplit("/", 1)[-1].split(".")[0].split("?")[0]
         if name == BROKEN_PICTURE:
             body = b"<!doctype html><title>not a picture</title>"
+        elif name == POSTER_PICTURE:
+            body = png(120, 180, self.COLOURS[sum(map(ord, name)) % len(self.COLOURS)])
         else:
             body = png(160, 90, self.COLOURS[sum(map(ord, name)) % len(self.COLOURS)])
         return Fetched(str(url), "image/png", body, len(body))

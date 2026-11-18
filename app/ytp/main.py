@@ -51,6 +51,7 @@ from .scheduler import AppScheduler
 from .search import REGISTRY as SEARCH_REGISTRY
 from .search import AdapterContext
 from .search.service import SearchService
+from .search.tmdb import TmdbResolver
 from .server_defaults import ServerDefaults
 from .storage import StorageSampler
 from .subscription_poller import POLL_JOB_ID, POLL_JOB_SECONDS, SubscriptionPoller
@@ -149,6 +150,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             "the podcast search is unavailable",
             extra={"names": list(settings.podcastindex_problems)},
         )
+    if settings.tmdb_read_token_problems:
+        # Names only, never a value: the poster feature is off, the app starts normally (#145).
+        logger.warning(
+            "the TMDb read token is not usable (one value, no spaces): TMDb posters are off",
+            extra={"names": list(settings.tmdb_read_token_problems)},
+        )
     # The qBittorrent client does not touch the network until it is used (no login at startup:
     # the VPN may be down, and a failed login counts towards qBittorrent's ban).
     app.state.qbit = QbitClient.from_settings(settings) if settings.qbit_configured else None
@@ -217,6 +224,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # Remove pictures of subscriptions that a crash ended without their delete route
         # running (#133).
         await asyncio.to_thread(state.logos.prune_orphans)
+    # The optional TMDb poster lookup (#145): constructed only with the owner's read token, so
+    # without it the Pirate Bay source keeps its compact rows and no TMDb call is made.
+    tmdb = TmdbResolver(settings.tmdb_read_token, fetcher) if settings.tmdb_configured else None
     # The search page (#86): the sources are fixed in code (ytp.search.REGISTRY).
     state.search = SearchService(
         SEARCH_REGISTRY,
@@ -230,12 +240,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             for entry in SEARCH_REGISTRY
             if entry.spec.name != "youtube" or channel_fetcher is not None
         ],
+        thumb_providers=("tmdb",) if tmdb is not None else (),
     )
     state.thumbs = ThumbService(
         state.search,
         ThumbCache(settings.thumb_dir),
         default_fetcher=fetcher,
         fetchers={"youtube": channel_fetcher} if channel_fetcher is not None else {},
+        resolvers={"tmdb": tmdb} if tmdb is not None else {},
     )
     # The first ten hits of every source are pre-warmed in the background (#142); the browser's
     # own requests are served first (ThumbService.prewarm).

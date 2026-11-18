@@ -187,6 +187,8 @@ services:
       # search is listed as unavailable ("API key missing"). Never logged.
       PODCASTINDEX_API_KEY: ${PODCASTINDEX_API_KEY:-}
       PODCASTINDEX_API_SECRET: ${PODCASTINDEX_API_SECRET:-}
+      # Optional TMDb posters for The Pirate Bay hits (#145). Empty = no posters, no TMDb call.
+      TMDB_READ_TOKEN: ${TMDB_READ_TOKEN:-}
     # Defence in depth (#113): the app parses untrusted feeds, search answers and .torrent
     # files and runs yt-dlp/ffmpeg, and it can write the whole media library. The image writes
     # nothing outside /data and /config (PYTHONDONTWRITEBYTECODE; yt-dlp cachedir false), and

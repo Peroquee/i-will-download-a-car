@@ -69,6 +69,7 @@ def start(tmp_path, fake_qbit, monkeypatch, **env):
         app.state.settings,
         lambda: app.state.db,
         AdapterContext(settings=app.state.settings, fetcher=fetcher),
+        thumb_providers=("tmdb",) if app.state.settings.tmdb_configured else (),
     )
     return client, fetcher
 
@@ -167,6 +168,29 @@ def test_a_search_through_the_api_answers_the_hits_as_torrents(world):
     assert {hit["kind"] for hit in hits} == {"torrent"}
     assert hits[0]["suggested_metadata"] == SUGGESTED
     assert [urlsplit(url).path for url in fetcher.calls] == ["/q.php"]
+
+
+def test_with_a_tmdb_token_the_search_announces_refs_but_makes_no_tmdb_call(
+    tmp_path, fake_qbit, monkeypatch
+):
+    client, fetcher = start(
+        tmp_path, fake_qbit, monkeypatch, SEARCH_SOURCES="piratebay", TMDB_READ_TOKEN="fake-token"
+    )
+    try:
+        answer = client.post(
+            "/api/search", json={"query": "big buck bunny", "sources": ["piratebay"]}
+        )
+        assert answer.status_code == 200
+        hits = {hit["item_id"]: hit for hit in answer.json()["results"]}
+        assert hits["5317685"]["thumb"] is True
+        assert hits["5317685"]["thumb_shape"] == "poster"
+        assert "image.tmdb.org" not in answer.text
+        assert "tt1254207" not in answer.text
+        source = source_view(client)
+        assert source["thumbnail_provider"] == "tmdb"
+        assert [urlsplit(url).path for url in fetcher.calls] == ["/q.php"]
+    finally:
+        client.__exit__(None, None, None)
 
 
 def test_a_hit_becomes_a_magnet_job_in_qbittorrent(world):

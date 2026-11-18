@@ -125,7 +125,7 @@ The registry holds #92 Internet Archive, #93 MediathekView, #94 YouTube (off by 
 | `librivox` | LibriVox: public-domain audiobooks read by volunteers, through its JSON API | LibriVox releases every recording into the public domain; the hit carries no licence (#121) | torrent, direct |
 | `wikimedia_commons` | Wikimedia Commons: freely licensed video and audio files through the MediaWiki API | Free licences, one per file; the app does not read or carry them (#121) | `direct` |
 | `podcastindex` | Podcast Index (`podcastindex.org`): shows and their episodes through its JSON API, **needs the owner's API key** (#136) | An open directory of public podcast feeds; subscribing and downloading use the show's own feed, not a file from the directory | `podcast` (subscribe, per-episode download) |
-| `piratebay` | The Pirate Bay, through the JSON API its own front end uses (`apibay.org`); **testing only, off by default** | **None stated.** Only content that may legally be downloaded (free software, public domain, Creative Commons) may be fetched — see the warning below | `torrent` (magnet) |
+| `piratebay` | The Pirate Bay, through the JSON API its own front end uses (`apibay.org`); **testing only, off by default**; optional 2:3 TMDb posters with `TMDB_READ_TOKEN` (#145) | **None stated.** Only content that may legally be downloaded (free software, public domain, Creative Commons) may be fetched — see the warning below | `torrent` (magnet) |
 
 LibriVox's API has a documented `id` lookup, so `resolve()` asks for the single record again
 instead of keeping search hits in memory; the Archive BitTorrent built from the record's
@@ -245,7 +245,10 @@ code) as it is.
 
 A hit of a source with pictures (YouTube, Internet Archive, Wikimedia Commons, LibriVox) is shown
 with a 16:9 thumbnail, the duration as a badge on it, a download icon over it and a description
-of at most two lines; the other sources look as before (layout: [design.md](design.md)). How it
+of at most two lines; the other sources look as before (layout: [design.md](design.md)). The
+Pirate Bay's optional TMDb picture is the one 2:3 poster form instead. The
+Pirate Bay adds a 2:3 TMDb poster only when the owner sets `TMDB_READ_TOKEN`
+([below](#tmdb-posters-for-the-pirate-bay-145)); without it the source stays compact. How it
 works, and why it is safe:
 
 * The adapter sets `SearchResult.thumbnail_url` (server only; plus `description`, plain text of at
@@ -253,12 +256,13 @@ works, and why it is safe:
   `thumb: true`. YouTube: `https://i.ytimg.com/vi/<id>/mqdefault.jpg`, rebuilt from the validated
   video id (the extractor's own URLs are never used). Internet Archive and LibriVox (through the
   Archive identifier of the book): `https://archive.org/services/img/<identifier>`. Wikimedia
-  Commons: the API's `thumburl` (`iiurlwidth=240`; a sound file has none). MediathekView and The
-  Pirate Bay have no thumbnails; no page is ever scraped for an image.
+  Commons: the API's `thumburl` (`iiurlwidth=240`; a sound file has none). MediathekView has no
+  thumbnails; no page is ever scraped for an image.
 * Each spec lists its own `thumbnail_hosts` (a host and its subdomains, like `allowed_hosts`:
   `i.ytimg.com`, `archive.org` because its image service redirects to a numbered server,
-  `upload.wikimedia.org`). An address off that list, not https or with a login in it is dropped
-  when the hit is listed, and every redirect hop of the fetch is checked again.
+  `upload.wikimedia.org`, and `image.tmdb.org` for the optional TMDb posters). An address off that
+  list, not https or with a login in it is dropped when the hit is listed, and every redirect hop
+  of the fetch is checked again.
 * The browser loads only `GET /api/search/thumb?source=&item_id=` (signed-in accounts, like the
   search). The server looks the address up in the index of the hits of recent searches
   (`ThumbIndex`, 5000 entries, one hour); a hit it did not list lately, an unknown source, a
@@ -286,6 +290,42 @@ works, and why it is safe:
   container's memory limit): one file per hit, named by a SHA-256 of source and item id, 24 hours,
   at most 200 MB in total, the oldest first out; written atomically, removed when expired,
   checked again when read. A folder that cannot be written only means no cache.
+
+## TMDb posters for The Pirate Bay (#145)
+
+The Pirate Bay's JSON answer carries no picture address, but often a title, a year and an IMDb id.
+When the owner sets a TMDb API Read Access Token (v4) as `TMDB_READ_TOKEN`, the adapter writes a
+server-side `ThumbnailRef` for film and series hits; the picture is looked up lazily, when the
+browser asks `/api/search/thumb` (or the first ten are pre-warmed). The search itself makes no
+TMDb request, and without the token no ref is kept, no `thumb` is set and the source keeps its
+compact rows.
+
+* **Lookup.** A valid IMDb id goes to
+  `GET https://api.themoviedb.org/3/find/{id}?external_source=imdb_id`. Without one, a film is
+  looked up with an exact normalised title **and** year (`/3/search/movie` with `year`), a series
+  only with an exact title and year (`/3/search/tv` with `first_air_date_year`). A title without a
+  year is never guessed; a series without an IMDb id has no poster. No fuzzy matching: a wrong
+  poster is worse than none.
+* **Image.** Only TMDb's `poster_path` is used, after a leading `/`, a safe filename shape and no
+  `..`/`//`/query/fragment have been checked. The URL is built here:
+  `https://image.tmdb.org/t/p/w342<path>`; a URL returned by the API is never fetched. The image
+  goes through `SafeFetcher` like every other thumbnail (https, public addresses, 512 KB, magic
+  bytes, redirects checked), and `image.tmdb.org` is in the source's `thumbnail_hosts`.
+* **Credentials.** The token is sent only as `Authorization: Bearer …` to exactly
+  `api.themoviedb.org` on https, via `extra_headers`/`extra_headers_host`; every redirect would
+  lose it, and the API request is made with `max_redirects=0`. It is never in a URL, a log line,
+  a warning, a `repr` or `summary()`. The API has its own token bucket (about 5 requests/s), a
+  24 h positive cache, a 10 min negative cache, a 5 min pause after 401/403 and a 60 s pause after
+  429; network errors are not negatively cached. A single-flight map keeps prewarm and the
+  browser from asking twice.
+* **Privacy.** For a visible hit, TMDb receives its IMDb id or its title and year — never the
+  search query as such, and nothing is logged with either. The token belongs in `.env` and is
+  never shown in the app.
+* **Attribution and terms.** The search page shows the local TMDb logo and the required notice in
+  German and English whenever a selected source can serve TMDb pictures. TMDb content is cached
+  for less than six months (24 h images, 24 h positive/10 min negative lookups). The poster is an
+  enrichment, not a statement about the download's legality: the warning on The Pirate Bay source
+  remains unchanged.
 
 ## How a search runs
 
@@ -416,6 +456,9 @@ Every merge request that adds or changes a source answers each point, in the des
       API's exact host, and no test, log or message holds a real value.
 - [ ] If the source has thumbnails: `thumbnail_hosts` is minimal and exact, the address is built
       from the validated id or checked against it, and no page is scraped for an image.
+- [ ] If the source names a lazy `thumbnail_provider` (#145): the provider is known, the ref is
+      validated, the token is bound to the provider's exact API host, no title/query/token is
+      logged, and the required attribution is on the page.
 - [ ] Fixtures are recorded with a script under `scripts/dev/`; no test uses the network.
 - [ ] No credentials, no bypassing of access controls (no login, no cookie tricks, no paywall).
 - [ ] The adapter pages through the source's own API (`offset` of a whole page) and says in
