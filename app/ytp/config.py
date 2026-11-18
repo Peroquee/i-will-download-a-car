@@ -69,6 +69,7 @@ ENV_SETTINGS = (
     "SEARCH_DIRECT_MAX_GB",
     "PODCASTINDEX_API_KEY",
     "PODCASTINDEX_API_SECRET",
+    "TMDB_READ_TOKEN",
     "BACKCATALOG_RATE_LIMIT",
 )
 # Development/test-only names: compose never passes them (docs/configuration.md says so).
@@ -184,10 +185,21 @@ class Settings:
     # Names of the two that were set but not usable (half a pair, or with a space or a control
     # character in it): the start logs these names, never a value.
     podcastindex_problems: tuple[str, ...] = ()
+    # The TMDb API Read Access Token (#145), used only for optional Pirate Bay posters. Like
+    # the Podcast Index credentials it is never in a repr, a log line or a message. Empty = the
+    # feature is off and the source stays compact.
+    tmdb_read_token: str = field(default="", repr=False)
+    # The name of the variable when it was set but not usable (a space, a control character or
+    # an absurd length). The value itself is never kept or logged.
+    tmdb_read_token_problems: tuple[str, ...] = ()
 
     @property
     def podcastindex_configured(self) -> bool:
         return bool(self.podcastindex_api_key and self.podcastindex_api_secret)
+
+    @property
+    def tmdb_configured(self) -> bool:
+        return bool(self.tmdb_read_token)
 
     @property
     def search_direct_max_bytes(self) -> int:
@@ -248,6 +260,11 @@ class Settings:
             "search_direct_max_gb": self.search_direct_max_gb,
             "backcatalog_rate_limit": self.backcatalog_rate_limit,
             "podcastindex": "configured" if self.podcastindex_configured else "no key",
+            "tmdb": (
+                "configured"
+                if self.tmdb_configured
+                else ("invalid" if self.tmdb_read_token_problems else "no token")
+            ),
         }
 
     @classmethod
@@ -479,12 +496,27 @@ class Settings:
                 podcastindex_problems = [name for name, value in podcastindex.items() if not value]
             key = secret = ""
 
+        # The optional TMDb read token (#145): a single long JWT-like value. A value with a
+        # space, a control character or an absurd length is treated as unset; only its name is
+        # kept, never the value itself.
+        tmdb_token = text("TMDB_READ_TOKEN")
+        tmdb_problems: list[str] = []
+        if tmdb_token and (
+            len(tmdb_token) > 1000
+            or not tmdb_token.isprintable()
+            or any(char.isspace() for char in tmdb_token)
+        ):
+            tmdb_problems = ["TMDB_READ_TOKEN"]
+            tmdb_token = ""
+
         if problems:
             raise ConfigError(problems)
         return cls(
             podcastindex_api_key=key,
             podcastindex_api_secret=secret,
             podcastindex_problems=tuple(podcastindex_problems),
+            tmdb_read_token=tmdb_token,
+            tmdb_read_token_problems=tuple(tmdb_problems),
             log_level=log_level,
             # Dev-only, like APP_PORT (see above): compose never passes this.
             host=text("APP_HOST", "0.0.0.0"),

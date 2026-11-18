@@ -94,10 +94,11 @@ _WRAPPED_V6 = tuple(
 
 
 class FetchError(Exception):
-    def __init__(self, kind: str, message: str):
+    def __init__(self, kind: str, message: str, *, status: int = 0):
         super().__init__(message)
         self.kind = kind
         self.message = message
+        self.status = status
 
 
 @dataclass(frozen=True)
@@ -641,13 +642,23 @@ class SafeFetcher:
                 continue
             if status in {404, 410}:
                 conn.close()
-                raise FetchError("not_found", f"{target.host} answered: not found (HTTP {status})")
+                raise FetchError(
+                    "not_found",
+                    f"{target.host} answered: not found (HTTP {status})",
+                    status=status,
+                )
             if status == 429 or status >= 500:
                 conn.close()
-                raise FetchError("temporary", f"{target.host} answered HTTP {status}; try later")
+                raise FetchError(
+                    "temporary",
+                    f"{target.host} answered HTTP {status}; try later",
+                    status=status,
+                )
             if status != 200:
                 conn.close()
-                raise FetchError("bad_response", f"{target.host} answered HTTP {status}")
+                raise FetchError(
+                    "bad_response", f"{target.host} answered HTTP {status}", status=status
+                )
             encoding = (response.getheader("Content-Encoding") or "identity").lower()
             if encoding != "identity":
                 conn.close()

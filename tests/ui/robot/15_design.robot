@@ -224,6 +224,19 @@ Open Every Question And Window
         Sleep    0.4s
         Audit The Screen    ${kind}    search-results-pictures-hover
     END
+    # The 2:3 poster variant (#145): the same picture box, now portrait, next to the text.
+    Go To    ${BASE_URL}/search
+    Reload Page
+    Wait Until Element Is Visible    id:search-query    timeout=15s
+    Search For Posters
+    Execute Javascript    document.getElementById('search-group-pics').scrollIntoView({block: 'start'})
+    Settle The Page
+    Audit The Screen    ${kind}    search-results-poster
+    IF    '${kind}' == 'desktop'
+        Mouse Over    css:#search-group-pics-hits li.search-hit .search-thumb
+        Sleep    0.4s
+        Audit The Screen    ${kind}    search-results-poster-hover
+    END
     # The podcast results (#136): a show with Subscribe and Episodes, its open subscribe editor, its open list of
     # episodes (the icon shows on hover on a computer) and the YouTube-like video with its channel action.
     Go To    ${BASE_URL}/search

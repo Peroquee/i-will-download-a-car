@@ -216,10 +216,11 @@ not on the right, a body that does not scroll by itself, or reaches the bottom e
 
 ## A result with a thumbnail (the search, #135)
 
-A hit of a source that has pictures (YouTube, Internet Archive, Wikimedia Commons, LibriVox) is a
-taller row (`.search-hit-with-thumb`): the picture on the left, the text on the right. A source
-without pictures (MediathekView, Pirate Bay) keeps the compact one-line row and its ordinary
-`primary` Download button, unchanged.
+A hit of a source that has pictures (YouTube, Internet Archive, Wikimedia Commons, LibriVox, and
+The Pirate Bay when `TMDB_READ_TOKEN` is set) is a taller row (`.search-hit-with-thumb`): the
+picture on the left, the text on the right. A source without pictures (MediathekView, and The
+Pirate Bay without a token) keeps the compact one-line row and its ordinary `primary` Download
+button, unchanged.
 
 - **The picture** (`.search-thumb`) is 16:9, 220 px wide on a computer and 128 px on a phone
   (never more than 140), `border-radius: 8px`, `object-fit: cover`, on `--panel` so a picture that
@@ -227,6 +228,17 @@ without pictures (MediathekView, Pirate Bay) keeps the compact one-line row and 
   elements that may have rounded corners and a background (`framed` in `design_rules.json`), like
   the subscription logo, not a frame around a section. The image comes only from the app's own
   `/api/search/thumb` (lazy, no text alternative: the title is next to it).
+- **The poster variant** (`.search-thumb.search-thumb-poster`, #145) is the one portrait form:
+  **2:3**, 140 px wide on a computer (210 px high) and 96 px on a phone (144 px high). It keeps the
+  same box, 8 px radius, `--panel`, `object-fit: cover`, fade-in and centred 48/54 px download
+  icon. The Pirate Bay sends no duration, so these rows have no duration badge. The source's
+  picture is a TMDb poster; no address of TMDb reaches the browser.
+- **TMDb attribution** (`.search-attribution`, #145): when a selected source can serve TMDb
+  pictures, one quiet `.note` line under the results carries the local TMDb logo (14 px high) and
+  the required notice in German and English. The logo is a brand mark, the one exception to
+  "colours only from the variables"; it is not a control, has no button size and no focus ring. No
+  external image or link is loaded: the logo is a local `/static/tmdb-logo.svg` and the CSP stays
+  `img-src 'self'`.
 - **The duration** is a small badge in the bottom right corner of the picture
   (`.search-thumb-duration`, 12 px on `--scrim`, square corners); it is not repeated in the meta line.
 - **The text column**: the checkbox and the title (at most two lines), the small line (channel or
@@ -366,7 +378,8 @@ below), not a frame around a section.
 These may have a frame or rounded corners, and nothing else: form controls (`button`, `input`,
 `select`, `textarea`, `.segmented`), the logo and account chip, the subscription logo
 (`.sub-logo`, the picture and its fallback circle), the thumbnail of a search result
-(`.search-thumb`, #135), the status dots and the VPN dot, the
+(`.search-thumb`, #135) and its poster form (`.search-thumb-poster`, #145), the status dots and
+the VPN dot, the
 navigation highlight (`.nav-item`, `.nav-sub-item`), the storage bar with its swatches, the priority
 badge, windows (`dialog`) and the code chip inside the how-to window. The list is `framed` in
 `design_rules.json`; adding to it is a design decision.
@@ -394,7 +407,8 @@ when the focused element of a screen is no control and has an outline or a shado
 On a computer (default window) and on a phone (360 px), for every page and tab, the sign-in page,
 and the open states (the cancel question, the two-step remove, the subscription Settings window and
 the how-to window), and for the search results with pictures (mixed with a source without, the
-second one with the pointer on a picture so the icon shows) and the podcast results (#136: a show,
+second one with the pointer on a picture so the icon shows), the 2:3 poster screen (#145), and the
+podcast results (#136: a show,
 its subscribe dialog, its open episodes and the channel dialog of a video), the download dialog
 of every kind and the search's own (a hit, a selection of mixed kinds, a show, a channel; #140, above):
 

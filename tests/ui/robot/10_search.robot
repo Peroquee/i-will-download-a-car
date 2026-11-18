@@ -832,6 +832,52 @@ A Source With Thumbnails Shows Picture Rows Beside Their Text
     Element Should Be Visible    //*[@id='search-group-archive-hits']//button[contains(@class,'primary')]
     Element Text Should Be    xpath=(//*[@id='search-group-archive-hits']//button[contains(@class,'search-download')])[1]    Download
 
+A Poster Hit Uses The Portrait Row
+    [Documentation]    #145: a 2:3 TMDb-style poster is the second picture form. It keeps the
+    ...    shared box, fade and centred download icon, but has no duration badge.
+    [Tags]    c43
+    Search For Posters
+    Group Should Hold Hits    pics    1
+    Group Should Hold Hits    archive    3
+    ${row}=    The Picture Row Of    Poster Test
+    ${src}=    Execute Javascript
+    ...    return document.querySelector('#search-group-pics-hits img').getAttribute('src');
+    Should Start With    ${src}    /api/search/thumb?source=pics&item_id=poster
+    Page Should Not Contain Element    ${row}//span[contains(@class,'search-thumb-duration')]
+    Page Should Not Contain Element    ${row}//button[contains(@class,'primary')]
+    ${thumb}=    Bounding Box    ${row}//div[contains(@class,'search-thumb')]
+    Should Be True    130 <= ${thumb}[width] <= 150    msg=The poster is ${thumb}[width] px wide.
+    ${ratio}=    Evaluate    ${thumb}[width] / ${thumb}[height]
+    Should Be True    0.64 <= ${ratio} <= 0.69    msg=The picture is not 2:3: ${thumb}
+    ${icon}=    Bounding Box    ${row}//button[contains(@class,'search-thumb-download')]
+    Should Be True    46 <= ${icon}[width] <= 50    msg=The icon is ${icon}[width] px wide.
+    ${icon_mid_x}=    Evaluate    ${icon}[x] + ${icon}[width] / 2
+    ${thumb_mid_x}=    Evaluate    ${thumb}[x] + ${thumb}[width] / 2
+    ${icon_mid_y}=    Evaluate    ${icon}[y] + ${icon}[height] / 2
+    ${thumb_mid_y}=    Evaluate    ${thumb}[y] + ${thumb}[height] / 2
+    Should Be True    abs(${icon_mid_x} - ${thumb_mid_x}) <= 1    msg=The icon is not centred: ${icon} ${thumb}
+    Should Be True    abs(${icon_mid_y} - ${thumb_mid_y}) <= 1    msg=The icon is not centred: ${icon} ${thumb}
+    ${title}=    Bounding Box    ${row}//*[contains(@class,'search-hit-title')]
+    Should Be True    ${title}[x] >= ${thumb}[x] + ${thumb}[width]
+    Element Attribute Value Should Be    ${row}//button[contains(@class,'search-thumb-download')]
+    ...    aria-label    Download: Poster Test
+
+On A Phone The Poster Is Smaller Too
+    [Tags]    c43
+    [Teardown]    Close The Phone
+    Open A Phone    360    740
+    Open Search Page
+    Search For Posters
+    ${row}=    The Picture Row Of    Poster Test
+    ${thumb}=    Bounding Box    ${row}//div[contains(@class,'search-thumb')]
+    Should Be True    90 <= ${thumb}[width] <= 105    msg=The poster is ${thumb}[width] px wide.
+    ${ratio}=    Evaluate    ${thumb}[width] / ${thumb}[height]
+    Should Be True    0.64 <= ${ratio} <= 0.69    msg=The picture is not 2:3: ${thumb}
+    ${title}=    Bounding Box    ${row}//*[contains(@class,'search-hit-title')]
+    Should Be True    ${title}[x] >= ${thumb}[x] + ${thumb}[width]
+    Should Be True    ${title}[x] + ${title}[width] <= 360
+    Page Should Not Scroll Sideways    the poster row    360
+
 A Source Without Thumbnails Is Not Changed By Them
     [Documentation]    The three Archive hits have the compact one-line row of #104 and the ordinary Download button.
     [Tags]    c43

@@ -1,0 +1,265 @@
+"""The TMDb poster resolver (#145): exact IMDb lookups, strict title fallback, caches and safety.
+
+Nothing here touches the network. The fixtures under tests/fixtures/tmdb/ are hand-written from
+the documented response shapes; the token in every test is made up.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+from ytp.safefetch import Fetched, FetchError
+from ytp.search.base import ThumbnailRef
+from ytp.search.tmdb import TmdbResolver
+
+FIXTURES = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "tmdb"
+TOKEN = "fake-tmdb-read-token"
+POSTER = "https://image.tmdb.org/t/p/w342/big-buck-bunny-poster.jpg"
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 1_000_000.0
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+    def advance(self, seconds):
+        self.now += seconds
+
+
+class FakeFetcher:
+    def __init__(self, name: str = "find_movie.json", *, error: FetchError | None = None):
+        self.body = (FIXTURES / name).read_bytes()
+        self.error = error
+        self.calls: list[tuple[str, dict]] = []
+        self.lock = threading.Lock()
+
+    def fetch_bytes(self, url, **options):
+        with self.lock:
+            self.calls.append((url, options))
+        if self.error is not None:
+            raise self.error
+        return Fetched(url, "application/json", self.body, len(self.body))
+
+
+def resolver(fetcher, clock=None):
+    clock = clock or FakeClock()
+    return TmdbResolver(TOKEN, fetcher, clock=clock, sleep=clock.sleep)
+
+
+def deadline(clock):
+    return clock() + 10.0
+
+
+def movie_ref(imdb="tt1254207", title="", year=None):
+    return ThumbnailRef("tmdb", "movie", imdb_id=imdb, title=title, year=year)
+
+
+def test_an_exact_imdb_lookup_returns_the_validated_poster_url():
+    fetcher = FakeFetcher("find_movie.json")
+    clock = FakeClock()
+    url = resolver(fetcher, clock).resolve(movie_ref(), deadline(clock))
+    assert url == POSTER
+    called, options = fetcher.calls[0]
+    assert called.startswith("https://api.themoviedb.org/3/find/tt1254207?")
+    assert "external_source=imdb_id" in called
+    assert options["extra_headers"] == {"Authorization": f"Bearer {TOKEN}"}
+    assert options["extra_headers_host"] == "api.themoviedb.org"
+    assert options["allow_host"]("api.themoviedb.org")
+    assert not options["allow_host"]("evil.example")
+    assert options["max_redirects"] == 0
+    assert options["require_https"] is True
+
+
+def test_a_series_imdb_lookup_uses_only_tv_results():
+    fetcher = FakeFetcher("find_tv.json")
+    clock = FakeClock()
+    ref = ThumbnailRef("tmdb", "series", imdb_id="tt0944947", title="The Example Show")
+    url = resolver(fetcher, clock).resolve(ref, deadline(clock))
+    assert url.endswith("/example-show-poster.jpg")
+
+
+def test_the_title_fallback_needs_an_exact_title_and_year():
+    fetcher = FakeFetcher("search_movie.json")
+    clock = FakeClock()
+    ref = ThumbnailRef("tmdb", "movie", title="Big Buck Bunny", year=2008)
+    url = resolver(fetcher, clock).resolve(ref, deadline(clock))
+    assert url == POSTER
+    called = fetcher.calls[0][0]
+    assert "/3/search/movie?" in called
+    assert "year=2008" in called
+    assert "include_adult=false" in called
+
+    wrong_year = ThumbnailRef("tmdb", "movie", title="Big Buck Bunny", year=2009)
+    fetcher = FakeFetcher("search_movie.json")
+    clock = FakeClock()
+    assert resolver(fetcher, clock).resolve(wrong_year, deadline(clock)) == ""
+    assert len(fetcher.calls) == 1
+
+
+def test_a_series_title_fallback_uses_the_first_air_year():
+    fetcher = FakeFetcher("search_tv.json")
+    clock = FakeClock()
+    ref = ThumbnailRef("tmdb", "series", title="The Example Show", year=2011)
+    url = resolver(fetcher, clock).resolve(ref, deadline(clock))
+    assert url.endswith("/example-show-poster.jpg")
+    called = fetcher.calls[0][0]
+    assert "/3/search/tv?" in called
+    assert "first_air_date_year=2011" in called
+
+
+def test_a_title_without_a_year_never_guesses():
+    with pytest.raises(ValueError, match="title and year"):
+        ThumbnailRef("tmdb", "movie", title="Big Buck Bunny")
+    fetcher = FakeFetcher("search_movie.json")
+    assert fetcher.calls == []
+
+
+def test_hostile_or_unsafe_poster_paths_are_skipped():
+    fetcher = FakeFetcher("hostile.json")
+    clock = FakeClock()
+    url = resolver(fetcher, clock).resolve(movie_ref(), deadline(clock))
+    assert url == "https://image.tmdb.org/t/p/w342/valid-poster.jpg"
+
+
+@pytest.mark.parametrize(
+    ("path", "url"),
+    [
+        ("https://evil.example/poster.jpg", ""),
+        ("//evil.example/poster.jpg", ""),
+        ("/../outside.jpg", ""),
+        ("/poster.jpg?x=1", ""),
+        ("/poster.svg", ""),
+        ("/" + "a" * 200 + ".jpg", ""),
+        (None, ""),
+        (42, ""),
+    ],
+)
+def test_only_a_plain_poster_path_becomes_an_image_url(path, url):
+    assert TmdbResolver._image_url(TmdbResolver._poster_path({"poster_path": path})) == url
+
+
+def test_a_positive_lookup_is_cached_for_the_day_and_a_negative_for_ten_minutes():
+    fetcher = FakeFetcher("find_movie.json")
+    clock = FakeClock()
+    resolver_ = resolver(fetcher, clock)
+    ref = movie_ref()
+    assert resolver_.resolve(ref, deadline(clock)) == POSTER
+    assert resolver_.resolve(ref, deadline(clock)) == POSTER
+    assert len(fetcher.calls) == 1
+
+    empty = (FIXTURES / "find_movie.json").read_text().replace("/big-buck-bunny-poster.jpg", "null")
+    missing = FakeFetcher("find_movie.json")
+    missing.body = empty.encode()
+    resolver_ = resolver(missing, clock)
+    ref = movie_ref("tt0000000")
+    assert resolver_.resolve(ref, deadline(clock)) == ""
+    assert resolver_.resolve(ref, deadline(clock)) == ""
+    assert len(missing.calls) == 1
+    clock.advance(601.0)
+    assert resolver_.resolve(ref, deadline(clock)) == ""
+    assert len(missing.calls) == 2
+
+
+def test_401_and_403_pause_the_api_instead_of_hammering_it():
+    for status in (401, 403):
+        clock = FakeClock()
+        fetcher = FakeFetcher(error=FetchError("bad_response", "no", status=status))
+        resolver_ = resolver(fetcher, clock)
+        ref = movie_ref()
+        assert resolver_.resolve(ref, deadline(clock)) == ""
+        assert resolver_.resolve(ref, deadline(clock)) == ""
+        assert len(fetcher.calls) == 1
+        clock.advance(301.0)
+        assert resolver_.resolve(ref, deadline(clock)) == ""
+        assert len(fetcher.calls) == 2
+
+
+def test_a_429_pauses_for_a_minute_and_a_network_error_is_not_cached():
+    clock = FakeClock()
+    fetcher = FakeFetcher(error=FetchError("temporary", "slow down", status=429))
+    resolver_ = resolver(fetcher, clock)
+    ref = movie_ref()
+    assert resolver_.resolve(ref, deadline(clock)) == ""
+    assert resolver_.resolve(ref, deadline(clock)) == ""
+    assert len(fetcher.calls) == 1
+    clock.advance(61.0)
+    assert resolver_.resolve(ref, deadline(clock)) == ""
+    assert len(fetcher.calls) == 2
+
+    clock = FakeClock()
+    fetcher = FakeFetcher(error=FetchError("network", "down"))
+    resolver_ = resolver(fetcher, clock)
+    ref = movie_ref()
+    assert resolver_.resolve(ref, deadline(clock)) == ""
+    assert resolver_.resolve(ref, deadline(clock)) == ""
+    assert len(fetcher.calls) == 2
+
+
+def test_the_token_is_never_in_a_url_or_a_log(caplog):
+    fetcher = FakeFetcher("find_movie.json")
+    clock = FakeClock()
+    with caplog.at_level(logging.DEBUG):
+        assert resolver(fetcher, clock).resolve(movie_ref(), deadline(clock)) == POSTER
+    assert all(TOKEN not in call[0] for call in fetcher.calls)
+    assert TOKEN not in caplog.text
+    assert "big buck bunny" not in caplog.text.lower()
+    assert "tt1254207" not in caplog.text
+
+
+def test_two_threads_wait_for_one_lookup():
+    clock = FakeClock()
+
+    class SlowFetcher(FakeFetcher):
+        started = threading.Event()
+        release = threading.Event()
+
+        def fetch_bytes(self, url, **options):
+            self.started.set()
+            self.release.wait(2.0)
+            return super().fetch_bytes(url, **options)
+
+    fetcher = SlowFetcher("find_movie.json")
+    resolver_ = resolver(fetcher, clock)
+    ref = movie_ref()
+    found: list[str] = []
+
+    first = threading.Thread(target=lambda: found.append(resolver_.resolve(ref, deadline(clock))))
+    second = threading.Thread(target=lambda: found.append(resolver_.resolve(ref, deadline(clock))))
+    first.start()
+    assert fetcher.started.wait(2.0)
+    second.start()
+    time.sleep(0.05)
+    fetcher.release.set()
+    first.join()
+    second.join()
+    assert found == [POSTER, POSTER]
+    assert len(fetcher.calls) == 1
+
+
+def test_a_malformed_answer_is_not_cached_as_a_missing_poster():
+    clock = FakeClock()
+    fetcher = FakeFetcher("find_movie.json")
+    fetcher.body = json.dumps(["not", "an", "object"]).encode()
+    resolver_ = resolver(fetcher, clock)
+    ref = movie_ref()
+    assert resolver_.resolve(ref, deadline(clock)) == ""
+    assert resolver_.resolve(ref, deadline(clock)) == ""
+    assert len(fetcher.calls) == 2
+
+
+def test_an_unusable_token_is_refused_at_construction():
+    with pytest.raises(ValueError, match="token"):
+        TmdbResolver("", FakeFetcher())
+    with pytest.raises(ValueError, match="token"):
+        TmdbResolver("has a space", FakeFetcher())

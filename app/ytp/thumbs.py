@@ -60,6 +60,7 @@ CACHE_SECONDS = 24 * 3600.0
 CACHE_BYTES = 200 * 1000 * 1000
 FETCH_SECONDS = 15.0  # the whole fetch of one picture
 WAIT_SECONDS = 10.0  # how long a request waits for a free slot or a token
+RESOLVE_SECONDS = 6.0  # the lazy provider lookup gets this share of the wait (#145)
 _EXTENSIONS = {content_type: extension for extension, content_type in CONTENT_TYPES.items()}
 
 
@@ -208,6 +209,7 @@ class ThumbService:
         *,
         default_fetcher: Any = None,
         fetchers: Mapping[str, Any] | None = None,
+        resolvers: Mapping[str, Any] | None = None,
         concurrent: int = MAX_CONCURRENT,
         wait_seconds: float = WAIT_SECONDS,
         clock: Callable[[], float] = time.monotonic,
@@ -217,6 +219,7 @@ class ThumbService:
         self._cache = cache
         self._default = default_fetcher
         self._fetchers = dict(fetchers or {})
+        self._resolvers = dict(resolvers or {})
         self._slots = threading.BoundedSemaphore(concurrent)
         # The route runs `get` here, not in the loop's shared thread pool: a page of pictures that
         # waits for its four slots must not hold the threads that searches and logins need.
@@ -316,23 +319,42 @@ class ThumbService:
             raise ThumbMiss("unknown source or item id") from None
         if not spec.has_thumbnails or not self._search.serves_thumbnails(source):
             raise ThumbMiss("the source has no thumbnails")
-        url = self._search.thumb_index.lookup(source, item_id)
-        if url is None:
+        target = self._search.thumb_index.lookup(source, item_id)
+        if target is None:
             raise ThumbMiss("the item is not in the recent results")
-        if not usable_thumbnail_url(spec, url):  # the index checked it; the fetch checks again
-            raise ThumbMiss("the address is not on the source's thumbnail hosts")
         cached = self._cache.get(source, item_id)
         if cached is not None:
             return cached
+        deadline = self._clock() + self._wait
+        url = target.url
+        if not url and target.ref is not None:
+            if spec.thumbnail_provider != target.ref.provider:
+                raise ThumbMiss("the thumbnail provider does not belong to this source")
+            resolver = self._resolvers.get(target.ref.provider)
+            if resolver is None:
+                raise ThumbMiss("no resolver for this source's thumbnail provider")
+            resolve_deadline = min(deadline, self._clock() + RESOLVE_SECONDS)
+            try:
+                url = resolver.resolve(target.ref, resolve_deadline)
+            except Exception:
+                logger.warning("thumbnail resolver failed", exc_info=True)
+                raise ThumbMiss("the provider failed unexpectedly") from None
+            if not url:
+                raise ThumbMiss("the provider has no poster")
+        if not url or not usable_thumbnail_url(spec, url):
+            raise ThumbMiss("the address is not on the source's thumbnail hosts")
         fetcher = self.fetcher_for(source)
         if fetcher is None:
             raise ThumbMiss("no fetcher for this source's egress")
-        thumb = self._fetch(spec, fetcher, url)
+        thumb = self._fetch(spec, fetcher, url, deadline=deadline)
         self._cache.put(source, item_id, thumb)
         return thumb
 
-    def _fetch(self, spec, fetcher: Any, url: str) -> Thumb:
-        deadline = self._clock() + self._wait
+    def _fetch(self, spec, fetcher: Any, url: str, *, deadline: float | None = None) -> Thumb:
+        if deadline is None:
+            deadline = self._clock() + self._wait
+        if not usable_thumbnail_url(spec, url):  # a resolver's answer is checked again
+            raise ThumbMiss("the address is not on the source's thumbnail hosts")
         if not self._bucket(spec.name).acquire(deadline):
             raise ThumbBusy("the source is being asked for pictures too often")
         if not self._slots.acquire(timeout=max(0.0, deadline - self._clock())):
@@ -342,7 +364,7 @@ class ThumbService:
                 url,
                 kind="image",
                 max_bytes=MAX_THUMB_BYTES,
-                deadline_seconds=FETCH_SECONDS,
+                deadline_seconds=max(0.1, min(FETCH_SECONDS, deadline - self._clock())),
                 require_https=True,
                 allow_host=spec.allows_thumbnail_host,
                 user_agent=spec.user_agent,

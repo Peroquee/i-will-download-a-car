@@ -414,3 +414,36 @@ def test_the_credentials_are_known_names_in_compose_and_the_example_file():
     example = parse_env_file(ENV_EXAMPLE)
     for name in names:
         assert example[name] == ""  # the example file never holds a value
+
+
+# --- the optional TMDb read token (#145) ------------------------------------------------------
+
+
+TMDB_TOKEN = "fake-tmdb-read-token-value"
+
+
+def test_the_tmdb_token_is_optional_and_never_shown():
+    assert not settings().tmdb_configured
+    assert settings().summary()["tmdb"] == "no token"
+    chosen = settings(TMDB_READ_TOKEN=TMDB_TOKEN)
+    assert chosen.tmdb_configured
+    assert chosen.summary()["tmdb"] == "configured"
+    shown = repr(chosen) + str(chosen) + str(chosen.summary()) + repr(chosen.summary())
+    assert TMDB_TOKEN not in shown
+
+
+@pytest.mark.parametrize("bad", ["has a space", "tab\there", "new\nline", "x" * 1001])
+def test_an_unusable_tmdb_token_is_dropped_and_only_named(bad):
+    chosen = settings(TMDB_READ_TOKEN=bad)
+    assert not chosen.tmdb_configured
+    assert chosen.tmdb_read_token == ""
+    assert chosen.tmdb_read_token_problems == ("TMDB_READ_TOKEN",)
+    assert chosen.summary()["tmdb"] == "invalid"
+    assert bad not in repr(chosen) + str(chosen.summary()) + str(chosen.tmdb_read_token_problems)
+
+
+def test_the_tmdb_token_is_in_the_example_and_compose():
+    assert "TMDB_READ_TOKEN" in ENV_SETTINGS
+    compose = environment_as_dict(services(load_compose(REPO_ROOT / "docker-compose.yml"))["app"])
+    assert compose["TMDB_READ_TOKEN"] == "${TMDB_READ_TOKEN:-}"
+    assert parse_env_file(ENV_EXAMPLE)["TMDB_READ_TOKEN"] == ""

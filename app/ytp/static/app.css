@@ -144,6 +144,9 @@ form > .panel { border-top: 0; }
 .type-fields { display: grid; gap: 12px; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .note { font-size: 12px; color: var(--muted); margin: 6px 0 0; }
+.note-link { color: var(--gold); }
+.search-attribution { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.search-attribution img { height: 14px; width: auto; }
 .error { font-size: 12px; color: var(--bad); margin: 4px 0 0; min-height: 0; }
 .error:empty { display: none; }
 .checkbox { display: flex; gap: 10px; align-items: center; min-height: 44px; font-size: 14px; }
@@ -869,6 +872,9 @@ body:not([data-auth="in"]) .page-head { display: none; }
   opacity: 0; transition: opacity 180ms ease-out; }
 .search-thumb img.search-thumb-loaded { opacity: 1; }
 .search-thumb-missing img { visibility: hidden; }
+/* A film poster (#145) is the one portrait picture: 2:3, 140 px on a computer and 96 px on a
+   phone. It keeps the shared box, radius, fade and the centred download icon. */
+.search-thumb.search-thumb-poster { width: 140px; aspect-ratio: 2 / 3; }
 @media (prefers-reduced-motion: reduce) {
   .search-thumb img { transition: none; }
 }
@@ -927,6 +933,7 @@ body:not([data-auth="in"]) .page-head { display: none; }
 }
 @media (max-width: 520px) {
   .search-thumb { width: 128px; }
+  .search-thumb.search-thumb-poster { width: 96px; }
   /* The badge is smaller on the small picture and stays in its bottom right corner, so the 54 px icon
      in the middle never touches it (the guard checks it, #140). */
   .search-thumb-duration { padding: 0 4px; font-size: 11px; line-height: 1.2; }
