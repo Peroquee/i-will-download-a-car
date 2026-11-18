@@ -1303,11 +1303,11 @@
     /* Open or close one section (#130). Only the header stays; the hits, the message and the
        load buttons are hidden, and a selection in them is kept (it lives in `selected`, not in
        the rows). The header says how many of its hits are selected while it is closed. */
-    function setCollapsed(group, value) {
+    function setCollapsed(group, value, animate) {
       group.collapsed = value;
       var run = groupRuntime[group.name];
       if (!run) return;
-      Collapse.set(run.toggle, run.body, !value);
+      Collapse.set(run.toggle, run.body, !value, { animate: animate !== false });
       run.section.className = "search-group" + (value ? " collapsed" : "");
       showPicked(group);
     }
@@ -1395,7 +1395,7 @@
         foot: foot, toggle: toggle, body: body,
       };
       toggle.addEventListener("click", function () { setCollapsed(group, !group.collapsed); });
-      setCollapsed(group, group.collapsed);
+      setCollapsed(group, group.collapsed, false);
       labelGroupSelect(groupRuntime[group.name]);
       select.addEventListener("click", function () { selectGroup(group); });
       more.addEventListener("click", function () { loadMore(group); });
