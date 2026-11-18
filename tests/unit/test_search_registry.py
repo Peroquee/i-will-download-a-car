@@ -245,8 +245,10 @@ def test_a_thumbnail_ref_takes_an_imdb_id_or_a_title_and_year():
     assert (by_id.imdb_id, by_id.title, by_id.year) == ("tt1254207", "", None)
     by_title = ThumbnailRef("tmdb", "series", title="  The   Example Show ", year=2011)
     assert (by_title.title, by_title.year) == ("The Example Show", 2011)
-    with pytest.raises(ValueError, match="title and year"):
-        ThumbnailRef("tmdb", "movie", title="No year")
+    title_only = ThumbnailRef("tmdb", "series", title="Scrubs")
+    assert (title_only.title, title_only.year) == ("Scrubs", None)
+    with pytest.raises(ValueError, match="IMDb id or a title"):
+        ThumbnailRef("tmdb", "movie")
     with pytest.raises(ValueError, match="IMDb"):
         ThumbnailRef("tmdb", "movie", imdb_id="https://evil.example/tt1")
     with pytest.raises(ValueError, match="kind"):

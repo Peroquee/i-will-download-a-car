@@ -135,7 +135,8 @@ def validate_item_id(value: object) -> str:
 class ThumbnailRef:
     """A server-only lookup key for a picture that is resolved lazily (#145).
 
-    The adapter knows the hit (an IMDb id, or a title and year) but not the picture's address.
+    The adapter knows the hit (an IMDb id, or a title and, when known, a year) but not the
+    picture's address.
     `as_dict()` tells the page only that a picture exists; this object stays in the server's
     `ThumbIndex`, and the provider's resolver turns it into an image URL when the browser asks
     for the picture. It is a value object, never a URL and never markup.
@@ -169,8 +170,8 @@ class ThumbnailRef:
                 or not MIN_YEAR <= self.year <= latest
             ):
                 raise ValueError("the thumbnail year is out of range")
-        if not imdb_id and not (title and self.year is not None):
-            raise ValueError("a thumbnail lookup needs an IMDb id or a title and year")
+        if not imdb_id and not title:
+            raise ValueError("a thumbnail lookup needs an IMDb id or a title")
         object.__setattr__(self, "imdb_id", imdb_id)
         object.__setattr__(self, "title", title)
 

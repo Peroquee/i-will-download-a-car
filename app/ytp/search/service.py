@@ -310,7 +310,7 @@ def usable_thumbnail_ref(spec, ref: ThumbnailRef | None) -> bool:
     return (
         spec.thumbnail_provider == ref.provider
         and ref.kind in ("movie", "series")
-        and (bool(ref.imdb_id) or (bool(ref.title) and ref.year is not None))
+        and (bool(ref.imdb_id) or bool(ref.title))
     )
 
 

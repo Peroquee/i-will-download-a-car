@@ -320,20 +320,24 @@ def _thumbnail_ref(
 ) -> ThumbnailRef | None:
     """A lazy TMDb lookup key for a film or series hit, or None (#145).
 
-    A series has no year field in the form, so it gets a reference only through an IMDb id;
-    a title-only fallback is deliberately not attempted for it.
+    The release name gives the title; a year is used when the name has one (for a series it
+    may be an episode's air year, so TMDb treats it as a ranking hint, not a filter). A film
+    without an IMDb id still needs a year; a series title can be looked up without one.
     """
     if target not in ("movies", "series"):
         return None
     title = metadata.get("title")
     if not isinstance(title, str):
         title = ""
-    year = metadata.get("year") if target == "movies" else None
+    year = metadata.get("year") if target == "movies" else _year(name)
     if not isinstance(year, int) or isinstance(year, bool):
         year = None
     imdb_id = _imdb_id(raw_imdb)
-    if not imdb_id and (not title or year is None):
-        return None
+    if not imdb_id:
+        if not title:
+            return None
+        if target == "movies" and year is None:
+            return None
     try:
         return ThumbnailRef(
             provider="tmdb",
