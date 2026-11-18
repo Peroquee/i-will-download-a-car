@@ -13,7 +13,18 @@ from tests.helpers.app import ENV, started_client
 from tests.helpers.fake_search import FakeAdapter, context, fake_registry, result, spec_for
 from ytp.config import Settings
 from ytp.db import Database
-from ytp.search.service import SearchBusy, SearchService
+from ytp.search.service import SOURCE_TIMEOUT, SearchBusy, SearchService
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
 
 
 def service(tmp_path, database, *adapters, **kwargs):
@@ -78,6 +89,31 @@ def test_a_slow_source_becomes_its_own_warning_event(tmp_path, database):
     assert by_source["fast"]["results"][0]["item_id"] == "a"
     assert "did not answer within" in by_source["slow"]["warning"]
     assert found[-1]["failed"] == ["slow"]
+
+
+def test_an_abandoned_stream_slot_expires_and_a_broken_stream_releases_it(tmp_path, database):
+    one = FakeAdapter(spec_for("one"), many("one", 20))
+    clock = FakeClock()
+    svc = service(tmp_path, database, one, clock=clock, sleep=clock.sleep)
+    abandoned = svc.open_stream("bunny", 7)
+    with pytest.raises(SearchBusy):
+        svc.open_stream("bunny", 7)
+    # A response that was never iterated must not block the account for ever.
+    clock.now += SOURCE_TIMEOUT + 11.0
+    fresh = svc.open_stream("bunny", 7)
+    fresh.close()
+    abandoned.close()  # the old generation must not release the fresh slot
+    svc.open_stream("bunny", 7).close()
+
+    # A stream that breaks off after its first event releases the slot in the generator's finally.
+    async def first_event_then_close():
+        stream = svc.open_stream("bunny", 7)
+        lines = stream.events()
+        await lines.__anext__()
+        await lines.aclose()
+
+    asyncio.run(first_event_then_close())
+    svc.open_stream("bunny", 7).close()
 
 
 def test_one_initial_search_but_its_slices_are_the_same_search(tmp_path, database):

@@ -297,6 +297,25 @@ def test_the_first_ten_hits_are_prewarmed_and_a_cached_picture_is_not_asked_agai
     assert len(fetcher.calls) == 10, "a picture already on disk is not fetched again"
 
 
+def test_prewarm_does_not_touch_the_disk_on_the_calling_thread(tmp_path):
+    class GuardedCache(ThumbCache):
+        def get(self, source, item_id):
+            if threading.current_thread() is threading.main_thread():
+                raise AssertionError("prewarm did file I/O on the event-loop thread")
+            return super().get(source, item_id)
+
+    hits = [hit("a"), hit("b")]
+    search, thumbs, fetcher, _ = make(tmp_path, *hits, fetcher=FakeFetcher())
+    find(search)  # list the hits, so the warmer may fetch them
+    thumbs._cache = GuardedCache(tmp_path / "guarded-thumbs")
+    search.set_thumb_prewarm(thumbs.prewarm)
+    thumbs.prewarm("pics", ["a", "b"])  # must only queue; no cache.get in this thread
+    deadline = time.monotonic() + 3
+    while len(fetcher.calls) < 2 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert len(fetcher.calls) == 2
+
+
 def test_the_warmer_waits_for_the_browser_request(tmp_path):
     hits = [hit("a"), hit("b")]
     fetcher = FakeFetcher(delay=0.3)

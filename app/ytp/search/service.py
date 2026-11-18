@@ -420,7 +420,7 @@ class SearchStream:
         *,
         offset: int,
         limit: int,
-        batch_key: str,
+        batch: tuple[str, int],
         started: float,
     ):
         self._service = service
@@ -429,7 +429,7 @@ class SearchStream:
         self._names = names
         self._offset = offset
         self._limit = limit
-        self._batch_key = batch_key
+        self._batch = batch
         self._started = started
         self._released = False
         self._logged = False
@@ -444,7 +444,7 @@ class SearchStream:
         if self._released:
             return
         self._released = True
-        self._service._release_batch(self._account_id, self._batch_key)
+        self._service._release_batch(self._account_id, self._batch)
 
     def _log(self) -> None:
         if self._logged:
@@ -465,24 +465,25 @@ class SearchStream:
         return json.dumps(event, ensure_ascii=False) + "\n"
 
     async def events(self) -> AsyncIterator[str]:
-        yield self._line(
-            {
-                "type": "start",
-                "sources": self._names,
-                "offset": self._offset,
-                "limit": self._limit,
-            }
-        )
-        tasks = [
-            asyncio.create_task(
-                self._service._ask_slice(
-                    name, self._text, self._offset, self._limit, self._account_id
-                )
-            )
-            for name in self._names
-        ]
-        pending = set(tasks)
+        pending: set[asyncio.Task[SourceSlice]] = set()
         try:
+            yield self._line(
+                {
+                    "type": "start",
+                    "sources": self._names,
+                    "offset": self._offset,
+                    "limit": self._limit,
+                }
+            )
+            tasks = [
+                asyncio.create_task(
+                    self._service._ask_slice(
+                        name, self._text, self._offset, self._limit, self._account_id
+                    )
+                )
+                for name in self._names
+            ]
+            pending = set(tasks)
             while pending:
                 done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
                 for task in done:
@@ -545,9 +546,12 @@ class SearchService:
         self._busy: set[int] = set()
         self._busy_lock = threading.Lock()
         # The first search of an account and its slices (#142): account -> (query tag, requests
-        # in flight). A slice of the same query is part of the same search; another query is busy.
-        self._batches: dict[int, tuple[str, int]] = {}
+        # in flight, started, generation). A slice of the same query is part of the same search;
+        # another query is busy. A reservation older than a search can run is treated as free, so
+        # a dropped response cannot keep the account blocked (#142 review).
+        self._batches: dict[int, tuple[str, int, float, int]] = {}
         self._batch_lock = threading.Lock()
+        self._batch_generation = 0
         # Wired by main after the ThumbService exists (#142): source, item ids of the first slice.
         self._thumb_prewarm: Callable[[str, list[str]], None] | None = None
         # account id -> how many download resolves are running for it (see resolve()).
@@ -868,27 +872,36 @@ class SearchService:
         """The full keyed digest that says "the same search" without keeping the query."""
         return hmac.new(self._tag_key, text.encode(), hashlib.sha256).hexdigest()
 
-    def _acquire_batch(self, account_id: int, text: str, *, initial: bool) -> str:
+    def _acquire_batch(self, account_id: int, text: str, *, initial: bool) -> tuple[str, int]:
+        """Reserve the account's search, or one slice of it. Returns (query tag, generation)."""
         key = self._batch_tag(text)
+        now = self._clock()
         with self._batch_lock:
             current = self._batches.get(account_id)
+            if current is not None and now - current[2] > SOURCE_TIMEOUT + 10.0:
+                # No legitimate search can last this long: a dropped response never released it.
+                self._batches.pop(account_id, None)
+                current = None
             if current is not None:
                 if initial or current[0] != key:
                     raise SearchBusy("a search of this account is still running")
-                self._batches[account_id] = (key, current[1] + 1)
-            else:
-                self._batches[account_id] = (key, 1)
-        return key
+                self._batches[account_id] = (key, current[1] + 1, current[2], current[3])
+                return key, current[3]
+            self._batch_generation += 1
+            generation = self._batch_generation
+            self._batches[account_id] = (key, 1, now, generation)
+        return key, generation
 
-    def _release_batch(self, account_id: int, key: str) -> None:
+    def _release_batch(self, account_id: int, batch: tuple[str, int]) -> None:
+        key, generation = batch
         with self._batch_lock:
             current = self._batches.get(account_id)
-            if current is None or current[0] != key:
+            if current is None or current[0] != key or current[3] != generation:
                 return
             if current[1] <= 1:
                 self._batches.pop(account_id, None)
             else:
-                self._batches[account_id] = (key, current[1] - 1)
+                self._batches[account_id] = (key, current[1] - 1, current[2], generation)
 
     def _prepare_slice(
         self,
@@ -918,7 +931,7 @@ class SearchService:
     ) -> SearchStream:
         """Validate and reserve the account's search slot; the route then streams the events."""
         text, names, offset, limit = self._prepare_slice(query, sources, 0, FIRST_SLICE)
-        key = self._acquire_batch(account_id, text, initial=True)
+        batch = self._acquire_batch(account_id, text, initial=True)
         return SearchStream(
             self,
             text,
@@ -926,7 +939,7 @@ class SearchService:
             names,
             offset=offset,
             limit=limit,
-            batch_key=key,
+            batch=batch,
             started=self._clock(),
         )
 
@@ -940,14 +953,14 @@ class SearchService:
     ) -> SearchOutcome:
         """The next `limit` hits from `offset` of one (or more) sources of the same search."""
         text, names, offset, limit = self._prepare_slice(query, sources, offset, limit)
-        key = self._acquire_batch(account_id, text, initial=False)
+        batch = self._acquire_batch(account_id, text, initial=False)
         started = self._clock()
         try:
             answers = await asyncio.gather(
                 *(self._ask_slice(name, text, offset, limit, account_id) for name in names)
             )
         finally:
-            self._release_batch(account_id, key)
+            self._release_batch(account_id, batch)
         outcome = SearchOutcome(sources=names)
         for answer in answers:
             if answer.warning:

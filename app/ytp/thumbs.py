@@ -267,8 +267,6 @@ class ThumbService:
         at a lower priority than the browser: one warm thread waits until no `get` is running.
         Failures are silent (the browser request will try again in its own way)."""
         for item_id in item_ids:
-            if self._cache.get(source, item_id) is not None:
-                continue
             key = (source, item_id)
             with self._prewarm_lock:
                 if key in self._prewarm_queued:
