@@ -679,7 +679,7 @@ A New Search Opens Every Section Again
     Wait Until Keyword Succeeds    20s    0.5s    Element Should Be Visible    id:search-group-archive-hits
     Element Attribute Value Should Be    id:search-group-archive-toggle    aria-expanded    true
     Element Attribute Value Should Be    id:search-group-slow-toggle    aria-expanded    true
-    Element Should Be Visible    id:search-group-slow-warning
+    Element Should Be Visible    id:search-group-slow-body
 
 On A Phone The Collapsed Header Is One Line Inside The Screen
     [Documentation]    #130: 360 px is the narrowest phone: the name (the toggle), the count, "n selected" and "Select all"
