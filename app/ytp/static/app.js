@@ -8,7 +8,11 @@
   var lang = "en";
   var probeTimer = null;
   var probeSerial = 0;
-  var probed = { link: "", state: "" };   // the last address looked up: "pending", "ok" or "failed"
+  var dlg = null;         // the download dialog (dialog.js, #140)
+  var dlKind = "";        // what it is for: "video", "channel", "feed", "magnet", or "catalogue" (the question after a subscription)
+  var dlLink = "";        // the address that was pasted
+  var dlBusy = false;     // a request of the dialog is running
+  var dlCatalogue = null; // {id, text}: the subscription just made, while the back-catalogue question is shown
   var feedSerial = 0;
   var dash = null;   // the alert strip and the dashboard (dashboard.js, #38)
   var auth = null;   // sign-in, account menu, accounts page (auth.js, #44)
@@ -66,27 +70,14 @@
 
   /* ---------------------------------------------------------------- state */
 
-  function mode() { return document.querySelector("input[name=mode]:checked").value; }
   function mediaType() { return $("media-type").value; }
 
-  function setMode(value) {
-    $("mode-" + value).checked = true;
-    $("youtube-fields").hidden = value !== "youtube";
-    $("magnet-fields").hidden = value !== "magnet";
-    $("podcast-fields").hidden = value !== "podcast";
-    clearErrors();
-  }
-
-  function showType() {
-    var type = mediaType();
-    document.querySelectorAll(".type-fields").forEach(function (box) { box.hidden = box.dataset.type !== type; });
-    clearErrors();
-  }
-
+  /* The values of the magnet fields of the chosen media type (and the two checkboxes). */
   function values() {
     var type = mediaType();
     var box = document.querySelector('.type-fields[data-type="' + type + '"]');
     var result = { pack: $("pack").checked, paket: $("movie-paket").checked };
+    if (!box) return result;
     box.querySelectorAll("[data-field]").forEach(function (input) {
       result[input.dataset.field] = input.type === "checkbox" ? input.checked : input.value;
     });
@@ -95,24 +86,29 @@
 
   /* ---------------------------------------------------------------- errors */
 
+  /* The input of the dialog that a server or client error key names (null: it has no field of its
+     own, the message goes to the line at the top of the dialog). */
   function fieldElement(field) {
-    if (field === "link") return $("link");
-    if (mode() === "youtube") {
-      if (field === "backfill") return $("yt-backfill");
-      return { channel: $("f-channel"), title: $("f-yt-title"), album: $("f-yt-album") }[field] || null;
+    if (dlKind === "video") {
+      return { channel: $("f-channel"), title: $("f-yt-title"), album: $("f-yt-album"), backfill: $("yt-backfill") }[field] || null;
     }
-    if (mode() === "podcast") {
+    if (dlKind === "channel") return { name: $("ch-name"), backfill: $("ch-backfill") }[field] || null;
+    if (dlKind === "feed") {
       return { name: $("f-podcast"), episode: $("pc-episode"), key: $("pc-episode"), backfill: $("pc-backfill") }[field] || null;
     }
-    var box = document.querySelector('.type-fields[data-type="' + mediaType() + '"]');
-    return box.querySelector('[data-field="' + field + '"]');
+    if (dlKind === "magnet") {
+      if (field === "mediaType") return $("media-type");
+      var box = document.querySelector('.type-fields[data-type="' + mediaType() + '"]');
+      return box ? box.querySelector('[data-field="' + field + '"]') : null;
+    }
+    return null;
   }
 
-  function errorElement(input) { return input.id === "link" ? $("link-error") : $(input.id + "-error"); }
+  function errorElement(input) { return $(input.id + "-error"); }
 
   function clearErrors() {
-    document.querySelectorAll("input[aria-invalid]").forEach(function (input) { input.removeAttribute("aria-invalid"); });
-    document.querySelectorAll(".error").forEach(function (el) { el.textContent = ""; });
+    document.querySelectorAll("#form input[aria-invalid], #download-dialog [aria-invalid]").forEach(function (input) { input.removeAttribute("aria-invalid"); });
+    document.querySelectorAll("#form .error, #download-dialog .error").forEach(function (el) { el.textContent = ""; });
     $("result").textContent = "";
     $("result").className = "result";
   }
@@ -125,24 +121,35 @@
     return item.msg ? item.msg : t("err.other");
   }
 
+  /* Field errors of the open dialog: next to the field, the first field gets the focus. An error
+     that names no field of the dialog (the link itself, a general one) is the line at its top. */
   function showFieldErrors(errors) {
     var first = null;
-    var general = false;
+    var lines = [];
+    var other = false;
     Object.keys(errors).forEach(function (field) {
       var input = fieldElement(field);
-      if (!input) { general = true; return; }
+      if (!input) {
+        if (field === "link") lines.push(message(errors[field]));
+        else other = true;
+        return;
+      }
       input.setAttribute("aria-invalid", "true");
       errorElement(input).textContent = message(errors[field]);
       first = first || input;
     });
+    if (first || other) lines.push(t("result.fix"));
+    dlg.setError(lines.join(" "));
     if (first) first.focus();
-    return { general: general, any: !!first };
+    return { any: !!first, text: lines.join(" ") };
   }
 
+  /* The result line of the page (what happened after the dialog closed). */
   function showResult(text, ok) {
     $("result").textContent = text;
     $("result").className = "result " + (ok ? "ok" : "bad");
   }
+
 
   /* ---------------------------------------------------------------- the server */
 
@@ -188,29 +195,10 @@
 
   function statusText(status) { return t("status." + status); }
 
-  /* ---------------------------------------------------------------- YouTube probe */
+  /* ---------------------------------------------------------------- lookups (the dialog asks the app, never a third party) */
 
-  function scheduleProbe() {
-    window.clearTimeout(probeTimer);
-    var link = $("link").value;
-    if (mode() === "podcast" && L.looksLikeFeedUrl(link)) {
-      probeTimer = window.setTimeout(function () { runFeedProbe(link); }, 600);
-      return;
-    }
-    if (mode() !== "youtube" || !L.looksLikeVideoUrl(link)) { showProbe("", false); probed = { link: "", state: "" }; return; }
-    /* The same address is not asked twice while the first answer is pending or good (paste,
-       input, change and blur all arrive for one paste); after a failure a later change or blur
-       asks again. */
-    if (probed.link === link.trim() && probed.state !== "failed") return;
-    probeTimer = window.setTimeout(function () { runProbe(link); }, 500);
-  }
-
-  /* The answer of the lookup, under the address field; a failure in red. */
-  function showProbe(text, failed) {
-    var node = $("probe-status");
-    node.textContent = text;
-    node.className = "note probe-status" + (failed ? " probe-failed" : "");
-  }
+  /* The answer of the lookup, at the top of the dialog; a failure in red. */
+  function showProbe(text, failed) { if (dlg) dlg.setLookup(text, failed); }
 
   /* ---------------------------------------------------------------- podcast feed (#34) */
 
@@ -256,11 +244,12 @@
     post("/api/podcasts/probe", { feed: link.trim() }).then(function (reply) {
       if (serial !== feedSerial) return; // a newer paste replaced this one
       if (reply.status === 200) {
-        $("f-podcast").value = reply.data.folder || reply.data.title || "";
-        fillEpisodes(reply.data.episodes || []);
-        catalogue = reply.data.catalogue || null;
+        var fill = L.prefillFromProbe("feed", reply.data);
+        if (!$("f-podcast").value) $("f-podcast").value = fill.name;
+        fillEpisodes(fill.episodes);
+        catalogue = fill.catalogue;
         showCatalogueNote();
-        $("pc-subscribe").checked = !reply.data.subscribed && !(reply.data.episodes || []).length;
+        $("pc-subscribe").checked = fill.subscribe;
         $("pc-status").textContent = reply.data.episodes.length
           ? t("pc.found", { title: reply.data.title, n: reply.data.episodes.length })
           : t("pc.found_none", { title: reply.data.title });
@@ -281,19 +270,18 @@
 
   function runProbe(link) {
     var serial = ++probeSerial;
-    probed = { link: link.trim(), state: "pending" };
-    showProbe(t("probe.looking"), false);
+    showProbe(t("dl.looking_video"), false);
     post("/api/youtube/probe", { url: link.trim() }).then(function (reply) {
-      if (serial !== probeSerial) return; // a newer paste replaced this one
+      if (serial !== probeSerial) return; // the dialog was closed or opened again meanwhile
       if (reply.status === 200) {
-        probed.state = "ok";
-        $("f-channel").value = reply.data.channel || "";
-        $("f-yt-title").value = reply.data.title || "";
+        var fill = L.prefillFromProbe("video", reply.data);
+        // only what the person has not typed already: the lookup may be slow
+        if (!$("f-channel").value) $("f-channel").value = fill.channel;
+        if (!$("f-yt-title").value) $("f-yt-title").value = fill.title;
         showProbe(t("probe.ok"), false);
-        $("probe-duration").textContent = reply.data.duration_text ? t("probe.duration", { value: reply.data.duration_text }) : "";
+        $("probe-duration").textContent = fill.duration ? t("probe.duration", { value: fill.duration }) : "";
         return;
       }
-      probed.state = "failed";
       $("probe-duration").textContent = "";
       if (reply.status === 422) {
         showProbe("", false);
@@ -306,7 +294,6 @@
       showProbe(reason + " " + t("probe.manual"), true);
     }).catch(function () {
       if (serial !== probeSerial) return;
-      probed.state = "failed";
       showProbe(t("result.network") + " " + t("probe.manual"), true);
     });
   }
@@ -324,20 +311,34 @@
     music: ["yt.artist", "yt.track", "yt.subscribe_note"],
   };
 
+  /* What the open dialog shows follows Logic.dialogFields (the table of which part belongs to
+     which kind, target and tick); this only applies it. */
+  function fieldState() {
+    if (dlKind === "channel") {
+      var chTarget = $("ch-target").value;
+      return { target: chTarget, audioOnly: chTarget === "podcast" && $("ch-audio").checked, canChoose: ytCanChoose };
+    }
+    return {
+      target: ytTarget(), audioOnly: ytAudioOnly(), subscribe: $("subscribe").checked,
+      mediaType: mediaType(), canChoose: ytCanChoose,
+    };
+  }
+
+  function refreshDialog() {
+    if (!dlg || !dlKind || dlKind === "catalogue") return;
+    dlg.showFields(L.dialogFields(dlKind, fieldState()));
+    if (dlKind === "magnet" && !dlBusy) dlg.setSubmit(t("btn.submit"), mediaType() === "");
+  }
+
   function applyTarget() {
     var target = ytTarget();
-    $("yt-audio-row").hidden = target === "video";
-    $("yt-album-row").hidden = target !== "music";
-    $("yt-subscribe-row").hidden = target === "music";   // channels are not subscribed as music
     if (target === "video") $("yt-audio").checked = false;
     if (target === "music") $("subscribe").checked = false;
-    showBackfill();
     // A music track is audio by default (a video file does not belong in a music library).
     if (target === "music" && shownTarget !== "music") $("yt-audio").checked = true;
     if (target === "podcast" && shownTarget === "music") $("yt-audio").checked = false;
     shownTarget = target;
-    /* The resolution is a video setting; podcast and audio-only downloads have none. */
-    $("yt-resolution-row").hidden = target === "podcast" || ytAudioOnly();
+    refreshDialog();
     var text = TARGET_TEXT[target];
     var labels = [["yt-channel-label", text[0]], ["yt-title-label", text[1]], ["yt-subscribe-note", text[2]]];
     labels.forEach(function (pair) {
@@ -381,6 +382,7 @@
     fillResolutionSelect($("yt-resolution"), null);
     ensureResolutionOption($("yt-resolution"), ytDefaultMaxHeight);
     fillResolutionSelect($("yt-sub-resolution"), t("subs.resolution_default"));
+    fillResolutionSelect($("ch-resolution"), t("subs.resolution_default"));
   }
 
   /* The account's effective default resolution and the fixed choices the API accepts (#47, #65).
@@ -398,6 +400,7 @@
       select.disabled = !ytCanChoose;
       $("yt-resolution-note").hidden = ytCanChoose;
       $("yt-sub-resolution").disabled = !ytCanChoose;
+      $("ch-resolution").disabled = !ytCanChoose;
       // Refill the resolution selects only: an open Settings window or admin panel keeps
       // every value the user has typed (#109 review). Nothing is re-rendered here.
       fillSettingsResolution();
@@ -438,22 +441,187 @@
   /* "Older videos" and the subscription's own resolution only mean something while "subscribe"
      is ticked. Podcast subscriptions have no resolution (they keep the server default, #47/#65),
      and an account without the resolution right does not get the field at all. */
-  function showBackfill() {
-    var on = $("subscribe").checked;
-    $("yt-backfill-row").hidden = !on;
-    $("yt-sub-resolution-row").hidden = !on || ytTarget() !== "video" || !ytCanChoose;
+  function showBackfill() { refreshDialog(); }
+
+  /* ---------------------------------------------------------------- the page and the dialog (#140) */
+
+  /* The text of a request that failed, as one line. */
+  function failedText(reply) {
+    var kind = reply.data && reply.data.kind;
+    var detail = kind && t("kind." + kind) !== "kind." + kind ? t("kind." + kind) : (reply.data && reply.data.detail) || t("result.failed");
+    return t("result.failed") + " " + (typeof detail === "string" ? detail : "");
   }
 
-  /* Ticked "subscribe" next to a YouTube download: the video's address names the channel, and
-     "older videos" says how many of the channel's latest videos to take as well (0 = none). */
-  function subscribeToChannel(link, name, backfill, downloadText, maxHeight) {
-    var body = L.subscribePayload(
-      link, name, backfill, ytTarget(), ytAudioOnly(), maxHeight
-    );
-    post("/api/subscriptions", body).then(function (reply) {
+  /* "Continue" on the page (or Enter in the field): what is it? Something the app cannot use is
+     a message under the field, never an empty dialog. */
+  function onPageSubmit(event) {
+    event.preventDefault();
+    clearErrors();
+    var found = L.classifyInput($("link").value);
+    if (found.kind === "empty" || found.kind === "invalid") {
+      $("link").setAttribute("aria-invalid", "true");
+      $("link-error").textContent = t(found.reason);
+      $("link").focus();
+      return;
+    }
+    openDialog(found.kind, $("link").value.trim());
+  }
+
+  function shortLink(link) { return link.length > 90 ? link.slice(0, 87) + "…" : link; }
+
+  /* Every opening starts clean: the dialog's fields are those of a first visit. */
+  function resetDialogFields() {
+    document.querySelectorAll("#download-dialog input[type=text]").forEach(function (input) { input.value = ""; });
+    $("pack").checked = false;
+    $("movie-paket").checked = false;
+    $("high-priority").checked = false;
+    $("subscribe").checked = false;
+    $("yt-backfill").value = "0";
+    $("yt-sub-resolution").value = "";
+    $("yt-target").value = "video";
+    shownTarget = "video";
+    $("yt-resolution").value = ytDefaultMaxHeight === null ? "0" : String(ytDefaultMaxHeight);
+    $("media-type").value = "";
+    $("ch-target").value = "video";
+    $("ch-audio").checked = false;
+    $("ch-backfill").value = "0";
+    $("ch-resolution").value = "";
+    $("ch-whole").checked = false;
+    $("pc-subscribe").checked = false;
+    $("pc-backfill").value = "0";
+    $("pc-all").checked = false;
+    $("f-episode").disabled = false;
+    catalogue = null;
+    showCatalogueNote();
+    hideAllConfirm();
+    fillEpisodes([]);
+    $("pc-status").textContent = "";
+    $("probe-duration").textContent = "";
+    dlCatalogue = null;
+    $("dl-catalogue-lines").textContent = "";
+    $("dl-catalogue-subscribed").textContent = "";
+    clearErrors();
+  }
+
+  function openDialog(kind, link) {
+    dlKind = kind;
+    dlLink = link;
+    dlBusy = false;
+    probeSerial += 1;   // a lookup of an earlier opening must not fill this one
+    feedSerial += 1;
+    resetDialogFields();
+    dlg.showKind(kind);
+    dlg.setTitle(t({ video: "dl.title_video", channel: "dl.title_channel", feed: "dl.title_feed", magnet: "dl.title_magnet" }[kind]));
+    dlg.setSource(t("dl.source", { link: shortLink(link) }));
+    dlg.setNotice("");
+    dlg.setError("");
+    dlg.setLookup("", false);
+    dlg.setCancelLabel(t("btn.cancel"));
+    dlg.setSubmit(t(kind === "channel" ? "dl.subscribe" : "btn.submit"), kind === "magnet");
+    applyTarget();
+    refreshDialog();
+    dlg.open($("submit"));
+    if (kind === "video") runProbe(link);
+    if (kind === "feed") runFeedProbe(link);
+  }
+
+  /* The dialog was closed (Esc, Cancel, or after success): no lookup or question goes on. */
+  function onDialogClosed() {
+    probeSerial += 1;
+    feedSerial += 1;
+    dlKind = "";
+    dlBusy = false;
+    dlCatalogue = null;
+    dlg.onCancel(null);
+  }
+
+  function setDialogBusy(busy) {
+    dlBusy = busy;
+    dlg.setBusy(busy);
+    if (!busy) refreshDialog();
+  }
+
+  /* What the open dialog holds, in the shape Logic.dialogRequests and Logic.dialogErrors take. */
+  function dialogValues() {
+    var highPriority = $("high-priority").checked;
+    if (dlKind === "video") {
+      return {
+        link: dlLink, target: ytTarget(), audioOnly: ytAudioOnly(),
+        channel: $("f-channel").value, title: $("f-yt-title").value, album: $("f-yt-album").value,
+        maxHeight: ytMaxHeight(), highPriority: highPriority,
+        subscribe: wantsSubscription(), backfill: $("yt-backfill").value, subMaxHeight: ytSubscriptionMaxHeight(),
+      };
+    }
+    if (dlKind === "channel") {
+      var target = $("ch-target").value;
+      var height = target === "video" && ytCanChoose ? String($("ch-resolution").value) : "";
+      return {
+        link: dlLink, name: $("ch-name").value, target: target,
+        audioOnly: target === "podcast" && $("ch-audio").checked,
+        backfill: $("ch-backfill").value, subMaxHeight: height === "" ? null : Number(height),
+      };
+    }
+    if (dlKind === "feed") {
+      return {
+        link: dlLink, name: $("f-podcast").value, episode: $("pc-episode").value,
+        subscribe: $("pc-subscribe").checked, backfill: $("pc-backfill").value, all: $("pc-all").checked,
+        highPriority: highPriority,
+      };
+    }
+    return { link: dlLink, mediaType: mediaType(), fields: values(), highPriority: highPriority };
+  }
+
+  /* The dialog's own button: check, then send what Logic.dialogRequests says. */
+  function onDialogSubmit() {
+    if (dlBusy) return;
+    if (dlKind === "catalogue") { startCatalogue(); return; }
+    clearErrors();
+    dlg.setError("");
+    var data = dialogValues();
+    var problems = L.dialogErrors(dlKind, data, new Date().getFullYear());
+    if (Object.keys(problems).length) {
+      showFieldErrors(problems);
+      return;
+    }
+    var requests = L.dialogRequests(dlKind, data);
+    if (dlKind === "feed") { submitFeed(data, requests); return; }
+    setDialogBusy(true);
+    post(requests[0].path, requests[0].body).then(function (reply) {
+      setDialogBusy(false);
       if (reply.status === 201 || reply.status === 200) {
-        var key = reply.data.duplicate ? (reply.data.other_followers > 0 ? "sub.joined" : "sub.duplicate") : "sub.created";
-        showResult(downloadText + " " + t(key, { name: reply.data.channel_name, n: reply.data.other_followers }), true);
+        if (dlKind === "channel") { channelSubscribed(reply, data); return; }
+        var vars = { id: reply.data.id, status: statusText(reply.data.status) };
+        var text = t(reply.data.duplicate ? "result.duplicate" : "result.created", vars);
+        var follow = requests.filter(function (r) { return r.after === "download"; })[0];
+        finishDialog(text, true, !reply.data.duplicate);
+        pollJobs();
+        if (follow) subscribeAfterDownload(follow, text);
+        return;
+      }
+      if (reply.status === 422) {
+        showFieldErrors(L.serverErrors(reply.data.detail));
+        return;
+      }
+      dlg.setError(failedText(reply));
+    }).catch(function () {
+      setDialogBusy(false);
+      dlg.setError(t("result.network"));
+    });
+  }
+
+  /* Close the dialog and say what happened on the page; the link is cleared when something new
+     was queued (an answer that says "already there" keeps it, as the form always did). */
+  function finishDialog(text, ok, clearLink) {
+    dlg.close();
+    showResult(text, ok);
+    if (clearLink) $("link").value = "";
+  }
+
+  /* A subscription ticked next to a video is sent once the video is queued (#19, #65). */
+  function subscribeAfterDownload(request, downloadText) {
+    post(request.path, request.body).then(function (reply) {
+      if (reply.status === 201 || reply.status === 200) {
+        showResult(downloadText + " " + subscribedText(reply), true);
         loadSubs();
         return;
       }
@@ -470,78 +638,83 @@
     });
   }
 
-  /* ---------------------------------------------------------------- submit */
+  function subscribedText(reply) {
+    var key = reply.data.duplicate ? (reply.data.other_followers > 0 ? "sub.joined" : "sub.duplicate") : "sub.created";
+    return t(key, { name: reply.data.channel_name, n: reply.data.other_followers });
+  }
 
-  function onSubmit(event) {
-    event.preventDefault();
-    clearErrors();
-    var current = mode();
-    var link = $("link").value;
-    if (current === "podcast") { submitPodcast(link); return; }
-    var data = current === "youtube"
-      ? {
-        channel: $("f-channel").value, title: $("f-yt-title").value, album: $("f-yt-album").value,
-        subscribe: wantsSubscription(), backfill: $("yt-backfill").value,
-      }
-      : values();
-    var problems = L.clientErrors(current, mediaType(), link, data, new Date().getFullYear());
-    if (Object.keys(problems).length) {
-      showFieldErrors(problems);
-      showResult(t("result.fix"), false);
-      return;
-    }
-    var highPriority = $("high-priority").checked;
-    var path = current === "youtube" ? "/api/youtube/download" : "/api/magnet";
-    var body = current === "youtube"
-      ? L.youtubePayload(link, data.channel, data.title, ytTarget(), ytAudioOnly(), data.album, ytMaxHeight(), highPriority)
-      : L.magnetPayload(link, mediaType(), data, highPriority);
-    $("submit").disabled = true;
-    post(path, body).then(function (reply) {
-      $("submit").disabled = false;
-      if (reply.status === 201 || reply.status === 200) {
-        var vars = { id: reply.data.id, status: statusText(reply.data.status) };
-        var text = t(reply.data.duplicate ? "result.duplicate" : "result.created", vars);
-        var wantSubscribe = current === "youtube" && wantsSubscription();
-        var channelName = data.channel;
-        var backfill = +(String(data.backfill || "").trim() || "0");
-        // Read before resetFields() clears the form (#65); the subscription is sent after it.
-        var subscribeMaxHeight = current === "youtube" ? ytSubscriptionMaxHeight() : null;
-        showResult(text, true);
-        if (!reply.data.duplicate) resetFields();
-        pollJobs();
-        if (wantSubscribe) subscribeToChannel(link, channelName, backfill, text, subscribeMaxHeight);
+  /* A channel was subscribed. With "Load whole channel" ticked the dialog goes on to the question
+     of #137 (how many videos, how much, slowly); otherwise it closes. */
+  function channelSubscribed(reply, data) {
+    var text = subscribedText(reply);
+    loadSubs();
+    if (!$("ch-whole").checked || !reply.data.id) { finishDialog(text, true, true); return; }
+    dlKind = "catalogue";
+    dlCatalogue = { id: reply.data.id, text: text, count: 0 };
+    dlg.showKind("catalogue");
+    dlg.showFields([]);
+    dlg.setTitle(t("dl.title_catalogue"));
+    dlg.setSource("");
+    dlg.setError("");
+    $("dl-catalogue-subscribed").textContent = text;
+    cataloguePanel([t("subs.bc_counting")]);
+    dlg.setSubmit(t("subs.bc_start"), true);
+    dlg.setCancelLabel(t("subs.bc_not_now"));
+    dlg.onCancel(function () { finishDialog(text, true, true); });
+    var serial = dlCatalogue;
+    post("/api/subscriptions/" + reply.data.id + "/backcatalog/preview").then(function (answer) {
+      if (dlCatalogue !== serial) return;
+      if (answer.status === 200) {
+        dlCatalogue.count = answer.data.count || 0;
+        cataloguePanel(L.catalogueQuestion(answer.data, t, lang));
+        dlg.setSubmit(t("subs.bc_start"), !dlCatalogue.count);
+        if (!dlCatalogue.count) dlg.setCancelLabel(t("subs.bc_close"));
         return;
       }
-      if (reply.status === 422) {
-        var shown = showFieldErrors(L.serverErrors(reply.data.detail));
-        showResult(t("result.fix"), false);
-        return shown;
-      }
-      var kind = reply.data && reply.data.kind;
-      var text = kind && t("kind." + kind) !== "kind." + kind ? t("kind." + kind) : (reply.data && reply.data.detail) || t("result.failed");
-      showResult(t("result.failed") + " " + (typeof text === "string" ? text : ""), false);
+      cataloguePanel([failureText(answer, "subs.bc_failed")], true);
+      dlg.setCancelLabel(t("subs.bc_close"));
     }).catch(function () {
-      $("submit").disabled = false;
-      showResult(t("result.network"), false);
+      if (dlCatalogue === serial) {
+        cataloguePanel([t("subs.bc_failed") + " " + t("result.network")], true);
+        dlg.setCancelLabel(t("subs.bc_close"));
+      }
     });
   }
 
-  /* Podcast: a single episode and/or a subscription, one request each (#34). */
-  function submitPodcast(link) {
-    var data = {
-      name: $("f-podcast").value,
-      episode: $("pc-episode").value,
-      subscribe: $("pc-subscribe").checked,
-      backfill: $("pc-backfill").value,
-      all: $("pc-all").checked,
-    };
-    var problems = L.clientErrors("podcast", null, link, data, new Date().getFullYear());
-    if (Object.keys(problems).length) {
-      showFieldErrors(problems);
-      showResult(t("result.fix"), false);
-      return;
-    }
-    // "All episodes" asks first: how many, how much, and only the second press starts it.
+  function cataloguePanel(lines, bad) {
+    var box = $("dl-catalogue-lines");
+    box.textContent = "";
+    lines.forEach(function (line) {
+      var p = document.createElement("p");
+      p.className = bad ? "error" : "job-note";
+      p.textContent = line;
+      box.appendChild(p);
+    });
+  }
+
+  function startCatalogue() {
+    var info = dlCatalogue;
+    if (!info || !info.count) return;
+    setDialogBusy(true);
+    post("/api/subscriptions/" + info.id + "/backcatalog").then(function (reply) {
+      setDialogBusy(false);
+      dlg.setSubmit(t("subs.bc_start"), false);
+      if (reply.status === 201) {
+        finishDialog(info.text + " " + t("dl.bc_started"), true, true);
+        loadSubs();
+        return;
+      }
+      cataloguePanel([failureText(reply, "subs.bc_start_failed")], true);
+    }).catch(function () {
+      setDialogBusy(false);
+      dlg.setSubmit(t("subs.bc_start"), false);
+      cataloguePanel([t("subs.bc_start_failed") + " " + t("result.network")], true);
+    });
+  }
+
+  /* Podcast: a single episode and/or a subscription and/or all episodes, one request each (#34),
+     with the question about "all episodes" first (#45). */
+  function submitFeed(data, requests) {
     if (data.all && catalogue && !allConfirmed) {
       var confirm = $("pc-all-confirm");
       if (!catalogue.space_ok) {
@@ -556,7 +729,6 @@
         return;
       }
     }
-    var payloads = L.podcastPayloads(link, data, $("high-priority").checked);
     var lines = [];
     var good = true;
     var fieldErrors = null;
@@ -567,84 +739,57 @@
       lines.push(failureText(reply, fallbackKey));
     }
 
-    $("submit").disabled = true;
+    var handlers = {
+      episode: function (reply) {
+        if (reply.status === 201 || reply.status === 200) {
+          var vars = { id: reply.data.id, status: statusText(reply.data.status) };
+          lines.push(t(reply.data.duplicate ? "pc.queued_again" : "pc.queued", vars));
+        } else {
+          failed(reply, "result.failed");
+        }
+      },
+      subscribe: function (reply) {
+        if (reply.status === 201 || reply.status === 200) {
+          var podcastKey = reply.data.duplicate ? (reply.data.other_followers > 0 ? "pc.joined" : "pc.already") : "pc.subscribed";
+          lines.push(t(podcastKey, { name: reply.data.title, n: reply.data.other_followers }));
+        } else {
+          failed(reply, "pc.sub_failed");
+        }
+      },
+      backlog: function (reply) {
+        if (reply.status === 201 || reply.status === 200) {
+          if (reply.data.joined) lines.push(t("pc.all_joined"));
+          else if (!reply.data.started) lines.push(t("pc.all_nothing"));
+          else lines.push(t("pc.all_started", { n: reply.data.backlog.total }));
+        } else {
+          failed(reply, "pc.all_failed");
+        }
+      },
+    };
+
+    setDialogBusy(true);
     var steps = Promise.resolve();
-    if (payloads.episode) {
+    requests.forEach(function (request) {
       steps = steps.then(function () {
-        return post("/api/podcasts/episode", payloads.episode).then(function (reply) {
-          if (reply.status === 201 || reply.status === 200) {
-            var vars = { id: reply.data.id, status: statusText(reply.data.status) };
-            lines.push(t(reply.data.duplicate ? "pc.queued_again" : "pc.queued", vars));
-          } else {
-            failed(reply, "result.failed");
-          }
-        });
+        return post(request.path, request.body).then(handlers[request.role]);
       });
-    }
-    if (payloads.subscribe) {
-      steps = steps.then(function () {
-        return post("/api/podcasts", payloads.subscribe).then(function (reply) {
-          if (reply.status === 201 || reply.status === 200) {
-            var podcastKey = reply.data.duplicate ? (reply.data.other_followers > 0 ? "pc.joined" : "pc.already") : "pc.subscribed";
-            lines.push(t(podcastKey, { name: reply.data.title, n: reply.data.other_followers }));
-          } else {
-            failed(reply, "pc.sub_failed");
-          }
-        });
-      });
-    }
-    if (payloads.backlog) {
-      steps = steps.then(function () {
-        return post("/api/podcasts/backlog", payloads.backlog).then(function (reply) {
-          if (reply.status === 201 || reply.status === 200) {
-            if (reply.data.joined) lines.push(t("pc.all_joined"));
-            else if (!reply.data.started) lines.push(t("pc.all_nothing"));
-            else lines.push(t("pc.all_started", { n: reply.data.backlog.total }));
-          } else {
-            failed(reply, "pc.all_failed");
-          }
-        });
-      });
-    }
+    });
     steps.then(function () {
-      $("submit").disabled = false;
+      setDialogBusy(false);
       hideAllConfirm();
-      if (fieldErrors) { showFieldErrors(fieldErrors); lines.push(t("result.fix")); }
-      showResult(lines.join(" "), good);
-      if (good) resetFields();
+      if (fieldErrors) {
+        var shown = showFieldErrors(fieldErrors);
+        dlg.setError(lines.concat([shown.text]).join(" "));
+        return;
+      }
+      if (!good) { dlg.setError(lines.join(" ")); return; }
+      finishDialog(lines.join(" "), true, true);
       pollJobs();
       loadSubs();
     }).catch(function () {
-      $("submit").disabled = false;
-      showResult(lines.concat([t("result.network")]).join(" "), false);
+      setDialogBusy(false);
+      dlg.setError(lines.concat([t("result.network")]).join(" "));
     });
-  }
-
-  function resetFields() {
-    document.querySelectorAll("#form input[type=text]").forEach(function (input) { input.value = ""; });
-    $("pack").checked = false;
-    $("movie-paket").checked = false;
-    $("high-priority").checked = false;
-    $("subscribe").checked = false;
-    $("yt-backfill").value = "0";
-    $("yt-sub-resolution").value = "";
-    showBackfill();
-    $("yt-target").value = "video";
-    shownTarget = "video";
-    $("yt-resolution").value = ytDefaultMaxHeight === null ? "0" : String(ytDefaultMaxHeight);
-    applyTarget();
-    $("pc-subscribe").checked = false;
-    $("pc-backfill").value = "0";
-    $("pc-all").checked = false;
-    catalogue = null;
-    showCatalogueNote();
-    hideAllConfirm();
-    fillEpisodes([]);
-    $("pc-status").textContent = "";
-    $("f-episode").disabled = false;
-    showProbe("", false);
-    probed = { link: "", state: "" };
-    $("probe-duration").textContent = "";
   }
 
   /* ---------------------------------------------------------------- VPN bar (#28) */
@@ -1785,10 +1930,10 @@
 
   /* ---------------------------------------------------------------- wiring */
 
+  /* Typing in the link field takes its message away (the dialog is only opened by "Continue"). */
   function onLinkChanged() {
-    var detected = L.detectMode($("link").value);
-    if (detected && detected !== mode()) setMode(detected);
-    scheduleProbe();
+    $("link-error").textContent = "";
+    $("link").removeAttribute("aria-invalid");
   }
 
   function init() {
@@ -1825,11 +1970,13 @@
         refreshJobs: pollJobs,
       }) : null;
     } catch (e) { searchPage = null; }
+    dlg = window.DownloadDialog.create({ $: $ });
+    dlg.onSubmit(onDialogSubmit);
+    dlg.onClose(onDialogClosed);
     applyLanguage();
-    document.querySelectorAll("input[name=mode]").forEach(function (radio) {
-      radio.addEventListener("change", function () { setMode(radio.value); scheduleProbe(); });
-    });
-    $("media-type").addEventListener("change", showType);
+    $("media-type").addEventListener("change", function () { clearErrors(); refreshDialog(); });
+    $("ch-target").addEventListener("change", refreshDialog);
+    $("ch-audio").addEventListener("change", refreshDialog);
     $("yt-target").addEventListener("change", applyTarget);
     $("yt-audio").addEventListener("change", applyTarget);
     $("subscribe").addEventListener("change", showBackfill);
@@ -1839,11 +1986,7 @@
     });
     $("pc-all").addEventListener("change", hideAllConfirm);
     $("link").addEventListener("input", onLinkChanged);
-    $("link").addEventListener("change", onLinkChanged);   // autofill and some phone keyboards only send this
-    $("link").addEventListener("blur", onLinkChanged);
-    $("link").addEventListener("paste", function () { window.setTimeout(onLinkChanged, 0); });
-    $("form").addEventListener("submit", onSubmit);
-    $("reset").addEventListener("click", function () { resetFields(); clearErrors(); });
+    $("form").addEventListener("submit", onPageSubmit);
     $("lang").addEventListener("click", function () {
       lang = lang === "de" ? "en" : "de";
       try { window.localStorage.setItem("ytp-lang", lang); } catch (e) { /* private mode: fine */ }

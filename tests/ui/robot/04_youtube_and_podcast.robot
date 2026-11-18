@@ -1,13 +1,19 @@
 *** Settings ***
+Documentation     YouTube videos and channels and podcast feeds through the download dialog (#140).
 Resource    resources/common.resource
 Suite Setup       Open The App And Sign In As Admin
 Suite Teardown    Close All Browsers
 Test Teardown     The Browser Console Is Clean
 Test Setup        Open Input Page
 
+*** Variables ***
+${VIDEO}      https://www.youtube.com/watch?v=aqz-KE-bpKQ
+# A channel address whose lookup the test app answers itself (the stand-in channel list): "UC" and 22 characters.
+${CHANNEL}    https://www.youtube.com/channel/UCDialogChannelAbCdEfG12
+
 *** Test Cases ***
 The YouTube Target Changes The Fields
-    Select Mode    youtube
+    Open The Dialog    ${VIDEO}    video
     Select From List By Value    id:yt-target    podcast
     Wait Until Element Is Visible    id:yt-audio-row
     Element Should Contain    id:yt-channel-label    Podcast
@@ -18,40 +24,37 @@ The YouTube Target Changes The Fields
     Element Should Contain    id:yt-title-label    Track title
 
 A YouTube Video Can Subscribe To Its Channel
-    Select Mode    youtube
-    Input Text    id:link    https://www.youtube.com/watch?v=aqz-KE-bpKQ
+    Open The Dialog    ${VIDEO}    video
     Wait Until Keyword Succeeds    20s    0.5s    Textfield Value Should Be    id:f-yt-title    Big Buck Bunny
     Select Checkbox    id:subscribe
     Wait Until Element Is Visible    id:yt-backfill-row
-    Submit The Form
+    Submit The Dialog
     Wait Until Keyword Succeeds    20s    0.5s    Element Should Contain    id:result    Subscribed to the channel
 
 A Podcast Feed Can Queue An Episode
-    Select Mode    podcast
-    Input Text    id:link    https://example.org/feed.xml
+    Open The Dialog    https://example.org/feed.xml    feed
     Wait Until Keyword Succeeds    20s    0.5s    Element Should Contain    id:pc-status    Found
     Wait Until Keyword Succeeds    20s    0.5s    Textfield Value Should Be    id:f-podcast    Seeded Podcast
     Select From List By Index    id:pc-episode    1
-    Submit The Form
+    Submit The Dialog
     Wait Until Keyword Succeeds    20s    0.5s    Element Should Contain    id:result    Episode queued as job
 
 A Podcast Feed Can Be Subscribed
-    Select Mode    podcast
-    Input Text    id:link    https://example.org/subscribe.xml
+    Open The Dialog    https://example.org/subscribe.xml    feed
     Wait Until Keyword Succeeds    20s    0.5s    Textfield Value Should Be    id:f-podcast    Seeded Podcast
     Select Checkbox    id:pc-subscribe
-    Submit The Form
+    Submit The Dialog
     Wait Until Keyword Succeeds    20s    0.5s    Element Should Contain    id:result    Subscribed to the podcast
 
 A YouTube Link Becomes A Job
-    [Documentation]    The form turns a link into a job: the probe fills the title, the result names the job, the job
+    [Documentation]    The dialog turns a link into a job: the lookup fills the title, the result names the job, the job
     ...    exists for this account, the input page has its one downloads line and the link did not
     ...    go into the address.
     [Tags]    c43
     ${before}=    Jobs Of The Browser Session
-    Input Text    id:link    https://www.youtube.com/watch?v=jNQXAC9IVRw
+    Open The Dialog    https://www.youtube.com/watch?v=jNQXAC9IVRw    video
     Wait Until Keyword Succeeds    20s    0.5s    Textfield Value Should Be    id:f-yt-title    Big Buck Bunny
-    Submit The Form
+    Submit The Dialog
     Wait For Job Result
     ${new}=    The New Job Of The Result    ${before}
     Should Be Equal    ${new}[type]    youtube
@@ -61,7 +64,7 @@ A YouTube Link Becomes A Job
     Should Be Equal    ${url.rstrip('/')}    ${BASE_URL}    msg=The address changed: ${url}
 
 A Failed YouTube Lookup Says Why And Channel And Title Can Be Typed
-    [Documentation]    When YouTube asks for proof of being human the page says so, keeps the form usable and
+    [Documentation]    When YouTube asks for proof of being human the dialog says so, keeps its fields usable and
     ...    makes the job from what the person types. (The refusal is staged: a 502 for the probe.)
     [Tags]    c43
     [Teardown]    Finish The Case
@@ -69,16 +72,83 @@ A Failed YouTube Lookup Says Why And Channel And Title Can Be Typed
     ${before}=    Jobs Of The Browser Session
     Go To    ${BASE_URL}/
     Wait Until Element Is Visible    id:form
-    Input Text    id:link    https://www.youtube.com/watch?v=dQw4w9WgXcQ
+    Open The Dialog    https://www.youtube.com/watch?v=dQw4w9WgXcQ    video
     Wait Until Keyword Succeeds    15s    0.5s    Element Should Contain    id:probe-status    not a bot
     Element Should Contain    id:probe-status    You can enter channel and title yourself.
     Element Should Be Enabled    id:f-channel
     Input Text    id:f-channel    Rick
     Input Text    id:f-yt-title    Never
-    Submit The Form
+    Submit The Dialog
     Wait For Job Result
     ${new}=    The New Job Of The Result    ${before}
     Should Be Equal    ${new}[type]    youtube
+
+A Channel Address Opens The Subscribe Dialog And Only It Offers The Whole Channel
+    [Documentation]    The back catalogue (#137) belongs to subscribing to a channel, never to a single video.
+    Open The Dialog    ${CHANNEL}    channel
+    Element Should Contain    id:dl-title    Subscribe to a channel
+    Element Should Be Visible    id:ch-whole
+    Element Should Be Visible    id:ch-backfill
+    Element Should Not Be Visible    id:f-yt-title
+    Close The Dialog
+    Open The Dialog    ${VIDEO}    video
+    Element Should Not Be Visible    id:ch-whole
+    Select Checkbox    id:subscribe
+    Wait Until Element Is Visible    id:yt-backfill-row
+    Element Should Not Be Visible    id:ch-whole
+
+Subscribing To A Channel Can Ask About The Whole Back Catalogue In The Dialog
+    [Documentation]    After the subscription the dialog shows how many videos that is and waits for Start or Not now.
+    ...    (Starting is the case of 16_backcatalog; here the answer is "Not now".)
+    [Teardown]    Unsubscribe And Check The Console    channel    Search Hit Channel
+    Open The Dialog    ${CHANNEL}    channel
+    Select Checkbox    id:ch-whole
+    Submit The Dialog
+    Wait Until Keyword Succeeds    30s    0.5s    Element Should Contain    id:dl-catalogue    videos are not downloaded yet
+    Element Should Contain    id:dl-title    Load the whole channel
+    Element Should Contain    id:dl-catalogue    New videos wait at most until the video that is downloading has finished.
+    Element Should Contain    id:dl-submit    Start
+    Element Should Not Be Visible    id:ch-whole
+    Click Button    id:dl-cancel
+    Wait Until Element Is Not Visible    id:download-dialog
+    Element Should Contain    id:result    Subscribed to the channel
+    Wait Until Keyword Succeeds    15s    0.5s    Element Should Contain    id:subs-youtube-list    Search Hit Channel
+
+Escape Closes The Dialog And The Focus Goes Back To The Button
+    Open The Dialog    ${VIDEO}    video
+    Press Keys    NONE    ESCAPE
+    Wait Until Element Is Not Visible    id:download-dialog
+    ${active}=    Execute Javascript    return document.activeElement.id;
+    Should Be Equal    ${active}    submit
+    Textfield Value Should Be    id:link    ${VIDEO}
+
+The Dialog Keeps The Page Behind From Scrolling And Starts At Its First Field
+    Open The Dialog    ${VIDEO}    video
+    ${overflow}=    Execute Javascript    return getComputedStyle(document.body).overflow;
+    Should Be Equal    ${overflow}    hidden
+    ${active}=    Execute Javascript    return document.activeElement.id;
+    Should Be Equal    ${active}    yt-target
+
+On A Phone The Dialog Is A Bottom Sheet With Touch Targets And No Sideways Scroll
+    [Setup]    Open A Phone    360    740
+    [Teardown]    Close The Phone
+    Open The Dialog    ${VIDEO}    video
+    Wait Until Keyword Succeeds    20s    0.5s    Textfield Value Should Be    id:f-yt-title    Big Buck Bunny
+    Select Checkbox    id:subscribe
+    Wait Until Element Is Visible    id:yt-backfill-row
+    ${look}=    Execute Javascript
+    ...    const rect = document.getElementById('download-dialog').getBoundingClientRect();
+    ...    const submit = document.getElementById('dl-submit').getBoundingClientRect();
+    ...    const cancel = document.getElementById('dl-cancel').getBoundingClientRect();
+    ...    return { left: rect.left, right: rect.right, bottom: rect.bottom, width: window.innerWidth, height: window.innerHeight,
+    ...             submit: submit.height, cancel: cancel.height, sideways: document.documentElement.scrollWidth > window.innerWidth,
+    ...             dialogSideways: document.getElementById('download-dialog').scrollWidth > document.getElementById('download-dialog').clientWidth };
+    Should Be True    ${look}[left] <= 1 and ${look}[right] >= ${look}[width] - 1    msg=The sheet is not as wide as the phone.
+    Should Be True    ${look}[bottom] >= ${look}[height] - 1    msg=The sheet does not sit on the bottom edge.
+    Should Be True    ${look}[submit] >= 43.5 and ${look}[cancel] >= 43.5    msg=A button of the dialog is smaller than a touch target.
+    Should Not Be True    ${look}[sideways]
+    Should Not Be True    ${look}[dialogSideways]
+    Close The Dialog
 
 *** Keywords ***
 The Element Has Text

@@ -312,6 +312,17 @@ dialog.howto::backdrop { background: rgba(0, 0, 0, 0.65); }
 /* The subscription's Settings window (#79): narrower than the guide; the page behind stays put. */
 dialog.sub-settings { width: min(520px, calc(100% - 24px)); }
 dialog.sub-settings form { display: grid; gap: 12px; }
+/* The download dialog (#140): the one window every download and subscription goes through. A
+   computer gets it in the middle; a phone (narrow or touch) gets it as a sheet from the bottom edge. */
+dialog.download-dialog { width: min(560px, calc(100% - 24px)); }
+dialog.download-dialog form { display: grid; gap: 12px; }
+.dl-source { margin: 0; overflow-wrap: anywhere; }
+.dl-body { display: grid; gap: 14px; }
+.dl-body > .panel { border-top: 0; padding-top: 0; }
+.dl-actions { position: sticky; bottom: -20px; background: var(--panel); padding: 10px 0 0; border-top: 1px solid var(--line); }
+dialog.download-dialog[open] { animation: dl-in 120ms ease-out; }
+@keyframes dl-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { dialog.download-dialog[open] { animation: none; } }
 body.modal-open { overflow: hidden; }
 .sched-kind { font-size: 15px; margin: 8px 0 0; }
 .row input[type="number"], .row input[type="time"] { margin-top: 8px; }
@@ -890,6 +901,16 @@ body:not([data-auth="in"]) .page-head { display: none; }
 /* A phone, or any touch screen: the row is a real 44 px row; the meta and the link go under the
    title (the Download button is the ordinary primary button, 44 px on a phone). */
 @media (max-width: 640px), (pointer: coarse) {
+  /* The download dialog (#140) is a sheet from the bottom edge here. */
+  dialog.download-dialog {
+    width: 100%;
+    max-width: 100%;
+    max-height: 92%;
+    margin: auto 0 0;
+    padding: 16px;
+    border-bottom: 0;
+    border-radius: var(--radius) var(--radius) 0 0;
+  }
   .search-hit-row { min-height: 52px; gap: 6px; padding: 4px 0; }
   .search-hit-select { width: 44px; height: 44px; }
   .search-hit-select::before { content: none; }

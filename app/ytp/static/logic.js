@@ -833,7 +833,183 @@
     return text;
   }
 
+  /* ------------------------------------------------ the download dialog (#140) */
+
+  var YOUTUBE_HOST = /^https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be)(\/|$|\?)/i;
+  var YOUTUBE_CHANNEL = /^https?:\/\/([a-z0-9-]+\.)*youtube\.com\/(channel\/UC[A-Za-z0-9_-]{22}|@[A-Za-z0-9_.-]+|c\/[^\/?#\s]+|user\/[^\/?#\s]+)(\/|\?|#|$)/i;
+
+  /* What the input page was given: {kind, reason}. kind is "empty", "magnet", "video", "channel",
+     "feed" or "invalid"; `reason` (an err.* key) says why for "invalid". Nothing is asked of the
+     network here; the server stays the judge of what a magnet link or a feed really is. */
+  function classifyInput(text) {
+    var value = String(text == null ? "" : text).trim();
+    if (value === "") return { kind: "empty", reason: "err.required" };
+    if (value.toLowerCase().indexOf("magnet:") === 0) return { kind: "magnet" };
+    if (YOUTUBE_HOST.test(value)) {
+      if (looksLikeVideoUrl(value)) return { kind: "video" };
+      if (YOUTUBE_CHANNEL.test(value)) return { kind: "channel" };
+      return { kind: "invalid", reason: "err.youtube_other" };
+    }
+    if (/^https?:\/\/[^\s\/?#]+/i.test(value)) return { kind: "feed" };
+    return { kind: "invalid", reason: "err.link_unknown" };
+  }
+
+  var MEDIA_TYPES = ["movies", "series", "audiobooks", "music"];
+
+  /* Which parts of the dialog show for a kind and the current choices: an array of names. The
+     page keeps one block per name (`data-dlg`) and only hides or shows them, so this table is
+     the whole rule. v: {target, audioOnly, subscribe, mediaType, canChoose}. */
+  function dialogFields(kind, v) {
+    v = v || {};
+    var names = [];
+    if (kind === "video") {
+      var audio = v.target !== "video" && !!v.audioOnly;
+      names = ["target", "channel", "title", "duration"];
+      if (v.target !== "podcast" && !audio) names.push("resolution");
+      if (v.target !== "video") names.push("audio");
+      if (v.target === "music") names.push("album");
+      if (v.target !== "music") names.push("subscribe");
+      if (v.target !== "music" && v.subscribe) {
+        if (v.target === "video" && v.canChoose !== false) names.push("subResolution");
+        names.push("backfill");
+      }
+      names.push("priority");
+      return names;
+    }
+    if (kind === "channel") {
+      names = ["name", "target"];
+      if (v.target === "podcast") names.push("audio");
+      if (v.target !== "podcast" && v.canChoose !== false) names.push("subResolution");
+      names.push("backfill", "whole");
+      return names;
+    }
+    if (kind === "feed") return ["status", "name", "episode", "subscribe", "backfill", "all", "priority"];
+    if (kind === "magnet") {
+      names = ["mediaType"];
+      if (MEDIA_TYPES.indexOf(v.mediaType) >= 0) names.push("type:" + v.mediaType, "priority");
+      return names;
+    }
+    return names;
+  }
+
+  /* A first look at the dialog's values before anything is sent; the server stays the judge.
+     values per kind as in dialogRequests. Returns {field: errorKey}. */
+  function dialogErrors(kind, values, nowYear) {
+    if (kind === "video") {
+      return clientErrors("youtube", null, values.link, {
+        channel: values.channel, title: values.title, subscribe: values.subscribe, backfill: values.backfill,
+      }, nowYear);
+    }
+    if (kind === "channel") {
+      var errors = {};
+      var older = String(values.backfill == null ? "" : values.backfill).trim();
+      if (older !== "" && (!/^\d+$/.test(older) || +older > MAX_CHANNEL_BACKFILL)) errors.backfill = "err.int_out_of_range";
+      return errors;
+    }
+    if (kind === "feed") {
+      return clientErrors("podcast", null, values.link, {
+        name: values.name, episode: values.episode, subscribe: values.subscribe, backfill: values.backfill, all: values.all,
+      }, nowYear);
+    }
+    if (kind === "magnet") {
+      if (MEDIA_TYPES.indexOf(values.mediaType) < 0) return { mediaType: "err.required" };
+      return clientErrors("magnet", values.mediaType, values.link, values.fields || {}, nowYear);
+    }
+    return {};
+  }
+
+  /* The requests a confirmed dialog sends, in order: [{role, path, body, after?}]. `after` names
+     the role whose success this one waits for (a subscription ticked next to a video is sent only
+     once the video is queued, as the form always did). The bodies are built by the same helpers
+     as before the dialog (a test pins every kind and option).
+     video:   {link, target, audioOnly, channel, title, album, maxHeight, highPriority, subscribe,
+               backfill, subMaxHeight}
+     channel: {link, name, target, audioOnly, backfill, subMaxHeight}
+     feed:    {link, name, episode, subscribe, backfill, all, highPriority}
+     magnet:  {link, mediaType, fields, highPriority} */
+  function dialogRequests(kind, v) {
+    if (kind === "video") {
+      var requests = [{
+        role: "download", path: "/api/youtube/download",
+        body: youtubePayload(v.link, v.channel, v.title, v.target, v.audioOnly, v.album, v.maxHeight, v.highPriority),
+      }];
+      if (v.subscribe && v.target !== "music") {
+        var older = +(String(v.backfill == null ? "" : v.backfill).trim() || "0");
+        requests.push({
+          role: "subscribe", path: "/api/subscriptions", after: "download",
+          body: subscribePayload(v.link, v.channel, older, v.target, v.audioOnly, v.subMaxHeight),
+        });
+      }
+      return requests;
+    }
+    if (kind === "channel") {
+      var back = +(String(v.backfill == null ? "" : v.backfill).trim() || "0");
+      return [{
+        role: "subscribe", path: "/api/subscriptions",
+        body: subscribePayload(v.link, v.name, back, v.target, v.audioOnly, v.subMaxHeight),
+      }];
+    }
+    if (kind === "feed") {
+      var built = podcastPayloads(v.link, v, v.highPriority);
+      var list = [];
+      if (built.episode) list.push({ role: "episode", path: "/api/podcasts/episode", body: built.episode });
+      if (built.subscribe) list.push({ role: "subscribe", path: "/api/podcasts", body: built.subscribe });
+      if (built.backlog) list.push({ role: "backlog", path: "/api/podcasts/backlog", body: built.backlog });
+      return list;
+    }
+    if (kind === "magnet") {
+      return [{ role: "magnet", path: "/api/magnet", body: magnetPayload(v.link, v.mediaType, v.fields || {}, v.highPriority) }];
+    }
+    return [];
+  }
+
+  /* What a lookup's answer puts into the dialog. video: the probe of /api/youtube/probe; feed: the
+     probe of /api/podcasts/probe. A failed lookup (reply null) fills nothing. */
+  function prefillFromProbe(kind, reply) {
+    if (!reply) return {};
+    if (kind === "video") {
+      return {
+        channel: reply.channel || "", title: reply.title || "",
+        duration: reply.duration_text || "",
+      };
+    }
+    if (kind === "feed") {
+      var episodes = reply.episodes || [];
+      return {
+        name: reply.folder || reply.title || "", title: reply.title || "", episodes: episodes,
+        subscribe: !reply.subscribed && !episodes.length,
+        catalogue: reply.catalogue || null,
+      };
+    }
+    return {};
+  }
+
+  /* The lines of the back-catalogue question (#137) for a preview answer: used by the
+     subscriptions page and by the channel dialog. t(key, vars) is the page's translator. */
+  function catalogueQuestion(d, t, lang) {
+    if (!d || !d.count) return [t("subs.bc_nothing")];
+    var size = "";
+    if (d.estimate_bytes) {
+      size = t(d.estimate_partial ? "subs.bc_size_min" : "subs.bc_size", { size: formatBytes(d.estimate_bytes, lang) });
+    }
+    var lines = [t("subs.bc_ask", { n: d.count, size: size, rate: formatBytes(d.rate_limit, lang) }), t("subs.bc_wait")];
+    var skipped = d.skipped || {};
+    var left = (skipped.live || 0) + (skipped.premiere || 0) + (skipped.short || 0);
+    if (left || d.known) lines.push(t("subs.bc_skipped", { n: left, known: d.known || 0 }));
+    if (d.free_bytes != null && d.estimate_bytes && d.estimate_bytes > d.free_bytes * 0.8) {
+      lines.push(t("subs.bc_free", { size: formatBytes(d.free_bytes, lang) }));
+    }
+    return lines;
+  }
+
   return {
+    classifyInput: classifyInput,
+    dialogFields: dialogFields,
+    dialogErrors: dialogErrors,
+    dialogRequests: dialogRequests,
+    prefillFromProbe: prefillFromProbe,
+    catalogueQuestion: catalogueQuestion,
+    MEDIA_TYPES: MEDIA_TYPES,
     formatBytes: formatBytes,
     backcatalogKey: backcatalogKey,
     backcatalogActive: backcatalogActive,

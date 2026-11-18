@@ -123,202 +123,9 @@
                aria-describedby="link-note link-error">
         <p id="link-note" class="note" data-i18n="link.note"></p>
         <p id="link-error" class="error" role="alert"></p>
-        <p id="probe-status" class="note probe-status" role="status" aria-live="polite"></p>
       </div>
-
-      <fieldset class="row mode" aria-labelledby="mode-label">
-        <legend id="mode-label" class="field" data-i18n="mode.label"></legend>
-        <div class="segmented">
-          <input type="radio" name="mode" id="mode-youtube" value="youtube" checked>
-          <label for="mode-youtube" data-i18n="mode.youtube"></label>
-          <input type="radio" name="mode" id="mode-magnet" value="magnet">
-          <label for="mode-magnet" data-i18n="mode.magnet"></label>
-          <input type="radio" name="mode" id="mode-podcast" value="podcast">
-          <label for="mode-podcast" data-i18n="mode.podcast"></label>
-        </div>
-      </fieldset>
-
-      <section id="youtube-fields" class="panel" aria-live="polite">
-        <div class="row">
-          <label class="field" for="yt-target" data-i18n="yt.target"></label>
-          <select id="yt-target" name="target">
-            <option value="video" data-i18n="yt.target_video"></option>
-            <option value="podcast" data-i18n="yt.target_podcast"></option>
-            <option value="music" data-i18n="yt.target_music"></option>
-          </select>
-        </div>
-        <div class="row" id="yt-resolution-row">
-          <label class="field" for="yt-resolution" data-i18n="yt.resolution"></label>
-          <!-- the choices come from GET /api/youtube/options (#75) -->
-          <select id="yt-resolution" name="max_height"></select>
-          <p id="yt-resolution-note" class="note" data-i18n="yt.resolution_locked" hidden></p>
-        </div>
-        <div id="yt-audio-row" hidden>
-          <label class="checkbox" for="yt-audio">
-            <input id="yt-audio" type="checkbox">
-            <span data-i18n="yt.audio"></span>
-          </label>
-          <p class="note" data-i18n="yt.audio_note"></p>
-        </div>
-        <div class="row">
-          <label class="field" id="yt-channel-label" for="f-channel" data-i18n="yt.channel"></label>
-          <input id="f-channel" name="channel" type="text" maxlength="200" aria-describedby="f-channel-error">
-          <p id="f-channel-error" class="error" role="alert"></p>
-        </div>
-        <div class="row">
-          <label class="field" id="yt-title-label" for="f-yt-title" data-i18n="yt.title"></label>
-          <input id="f-yt-title" name="title" type="text" maxlength="200" aria-describedby="f-yt-title-error">
-          <p id="f-yt-title-error" class="error" role="alert"></p>
-        </div>
-        <div id="yt-album-row" class="row" hidden>
-          <label class="field" for="f-yt-album" data-i18n="yt.album"></label>
-          <input id="f-yt-album" name="album" type="text" maxlength="200" aria-describedby="f-yt-album-error">
-          <p class="note" data-i18n="yt.album_note"></p>
-          <p id="f-yt-album-error" class="error" role="alert"></p>
-        </div>
-        <p id="probe-duration" class="note"></p>
-        <div id="yt-subscribe-row">
-          <label class="checkbox" for="subscribe">
-            <input id="subscribe" type="checkbox">
-            <span data-i18n="yt.subscribe"></span>
-          </label>
-          <p id="yt-subscribe-note" class="note" data-i18n="yt.subscribe_note"></p>
-          <div id="yt-sub-resolution-row" class="row sub-option" hidden>
-            <label class="field" for="yt-sub-resolution" data-i18n="subs.resolution"></label>
-            <!-- the choices come from GET /api/youtube/options (#75) -->
-            <select id="yt-sub-resolution"></select>
-            <p class="note" data-i18n="subs.resolution_note"></p>
-          </div>
-          <div id="yt-backfill-row" class="row sub-option" hidden>
-            <label class="field" for="yt-backfill" data-i18n="subs.backfill"></label>
-            <input id="yt-backfill" class="narrow" type="text" inputmode="numeric" maxlength="2" value="0" aria-describedby="yt-backfill-note yt-backfill-error">
-            <p id="yt-backfill-note" class="note" data-i18n="subs.backfill_note"></p>
-            <p id="yt-backfill-error" class="error" role="alert"></p>
-          </div>
-        </div>
-      </section>
-
-      <section id="podcast-fields" class="panel" aria-live="polite" hidden>
-        <p id="pc-status" class="note"></p>
-        <div class="row">
-          <label class="field" for="f-podcast" data-i18n="pc.folder"></label>
-          <input id="f-podcast" name="podcast" type="text" maxlength="200" aria-describedby="f-podcast-error">
-          <p id="f-podcast-error" class="error" role="alert"></p>
-        </div>
-        <div class="row">
-          <label class="field" for="pc-episode" data-i18n="pc.episode"></label>
-          <select id="pc-episode" name="episode" aria-describedby="pc-episode-error">
-            <option value="" data-i18n="pc.none"></option>
-          </select>
-          <p id="pc-episode-error" class="error" role="alert"></p>
-        </div>
-        <label class="checkbox" for="pc-subscribe">
-          <input id="pc-subscribe" type="checkbox">
-          <span data-i18n="pc.subscribe"></span>
-        </label>
-        <p class="note" data-i18n="pc.subscribe_note"></p>
-        <div class="row">
-          <label class="field" for="pc-backfill" data-i18n="pc.backfill"></label>
-          <input id="pc-backfill" type="text" inputmode="numeric" maxlength="2" value="0" aria-describedby="pc-backfill-error">
-          <p id="pc-backfill-error" class="error" role="alert"></p>
-        </div>
-        <label class="checkbox" for="pc-all">
-          <input id="pc-all" type="checkbox">
-          <span data-i18n="pc.all"></span>
-        </label>
-        <p id="pc-all-note" class="note"></p>
-        <p id="pc-all-confirm" class="banner" role="alert" hidden></p>
-      </section>
-
-      <section id="magnet-fields" class="panel" hidden>
-        <div class="row">
-          <label class="field" for="media-type" data-i18n="mg.type"></label>
-          <select id="media-type" name="media-type">
-            <option value="movies" data-i18n="type.movies"></option>
-            <option value="series" data-i18n="type.series"></option>
-            <option value="audiobooks" data-i18n="type.audiobooks"></option>
-            <option value="music" data-i18n="type.music"></option>
-          </select>
-        </div>
-
-        <div class="type-fields" data-type="movies">
-          <div class="row">
-            <label class="field" for="f-movie-title" data-i18n="field.title"></label>
-            <input id="f-movie-title" type="text" maxlength="200" data-field="title" aria-describedby="f-movie-title-error">
-            <p id="f-movie-title-error" class="error" role="alert"></p>
-          </div>
-          <div class="row">
-            <label class="field" for="f-year" data-i18n="field.year"></label>
-            <input id="f-year" type="text" inputmode="numeric" maxlength="4" data-field="year" aria-describedby="f-year-error">
-            <p id="f-year-error" class="error" role="alert"></p>
-          </div>
-          <label class="checkbox" for="movie-paket">
-            <input id="movie-paket" type="checkbox" data-field="paket">
-            <span data-i18n="field.movie_paket"></span>
-          </label>
-          <p class="note" data-i18n="field.movie_paket_note"></p>
-        </div>
-
-        <div class="type-fields" data-type="series" hidden>
-          <div class="row">
-            <label class="field" for="f-series-title" data-i18n="field.show"></label>
-            <input id="f-series-title" type="text" maxlength="200" data-field="title" aria-describedby="f-series-title-error">
-            <p id="f-series-title-error" class="error" role="alert"></p>
-          </div>
-          <div class="pair">
-            <div class="row">
-              <label class="field" for="f-season" data-i18n="field.season"></label>
-              <input id="f-season" type="text" inputmode="text" maxlength="1000" data-field="season" aria-describedby="f-season-note f-season-error">
-              <p id="f-season-note" class="note" data-i18n="field.season_note"></p>
-              <p id="f-season-error" class="error" role="alert"></p>
-            </div>
-            <div class="row">
-              <label class="field" for="f-episode" data-i18n="field.episode"></label>
-              <input id="f-episode" type="text" inputmode="numeric" maxlength="4" data-field="episode" aria-describedby="f-episode-error">
-              <p id="f-episode-error" class="error" role="alert"></p>
-            </div>
-          </div>
-          <label class="checkbox" for="pack">
-            <input id="pack" type="checkbox">
-            <span data-i18n="field.pack"></span>
-          </label>
-        </div>
-
-        <div class="type-fields" data-type="audiobooks" hidden>
-          <div class="row">
-            <label class="field" for="f-author" data-i18n="field.author"></label>
-            <input id="f-author" type="text" maxlength="200" data-field="author" aria-describedby="f-author-error">
-            <p id="f-author-error" class="error" role="alert"></p>
-          </div>
-          <div class="row">
-            <label class="field" for="f-book-title" data-i18n="field.book"></label>
-            <input id="f-book-title" type="text" maxlength="200" data-field="title" aria-describedby="f-book-title-error">
-            <p id="f-book-title-error" class="error" role="alert"></p>
-          </div>
-        </div>
-
-        <div class="type-fields" data-type="music" hidden>
-          <div class="row">
-            <label class="field" for="f-artist" data-i18n="field.artist"></label>
-            <input id="f-artist" type="text" maxlength="200" data-field="artist" aria-describedby="f-artist-error">
-            <p id="f-artist-error" class="error" role="alert"></p>
-          </div>
-          <div class="row">
-            <label class="field" for="f-album" data-i18n="field.album"></label>
-            <input id="f-album" type="text" maxlength="200" data-field="album" aria-describedby="f-album-error">
-            <p id="f-album-error" class="error" role="alert"></p>
-          </div>
-        </div>
-      </section>
-
-      <label class="checkbox" for="high-priority">
-        <input id="high-priority" type="checkbox">
-        <span data-i18n="field.high_priority"></span>
-      </label>
-
       <div class="actions">
-        <button type="button" class="ghost" id="reset" data-i18n="btn.reset"></button>
-        <button type="submit" class="primary" id="submit" data-i18n="btn.submit"></button>
+        <button type="submit" class="primary" id="submit" data-i18n="btn.next"></button>
       </div>
       <p id="result" class="result" role="status" aria-live="polite"></p>
     </form>
@@ -685,6 +492,250 @@
 </div>
 
 
+<dialog id="download-dialog" class="howto download-dialog" aria-labelledby="dl-title">
+  <form id="dl-form" method="post" action="/reload-needed" autocomplete="off" novalidate>
+    <div class="howto-head">
+      <h2 id="dl-title" class="jobs-title"></h2>
+    </div>
+    <p id="dl-source" class="note dl-source"></p>
+    <p id="dl-notice" class="note" role="status" aria-live="polite" hidden></p>
+    <p id="probe-status" class="note probe-status" role="status" aria-live="polite"></p>
+    <p id="dl-error" class="error" role="alert"></p>
+    <div class="dl-body">
+      <section id="dl-video" class="panel" data-kind="video">
+        <div class="row" data-dlg="target">
+          <label class="field" for="yt-target" data-i18n="yt.target"></label>
+          <select id="yt-target" name="target">
+            <option value="video" data-i18n="yt.target_video"></option>
+            <option value="podcast" data-i18n="yt.target_podcast"></option>
+            <option value="music" data-i18n="yt.target_music"></option>
+          </select>
+        </div>
+        <div class="row" id="yt-resolution-row" data-dlg="resolution">
+          <label class="field" for="yt-resolution" data-i18n="yt.resolution"></label>
+          <!-- the choices come from GET /api/youtube/options (#75) -->
+          <select id="yt-resolution" name="max_height"></select>
+          <p id="yt-resolution-note" class="note" data-i18n="yt.resolution_locked" hidden></p>
+        </div>
+        <div id="yt-audio-row" data-dlg="audio">
+          <label class="checkbox" for="yt-audio">
+            <input id="yt-audio" type="checkbox">
+            <span data-i18n="yt.audio"></span>
+          </label>
+          <p class="note" data-i18n="yt.audio_note"></p>
+        </div>
+        <div class="row" data-dlg="channel">
+          <label class="field" id="yt-channel-label" for="f-channel" data-i18n="yt.channel"></label>
+          <input id="f-channel" name="channel" type="text" maxlength="200" aria-describedby="f-channel-error">
+          <p id="f-channel-error" class="error" role="alert"></p>
+        </div>
+        <div class="row" data-dlg="title">
+          <label class="field" id="yt-title-label" for="f-yt-title" data-i18n="yt.title"></label>
+          <input id="f-yt-title" name="title" type="text" maxlength="200" aria-describedby="f-yt-title-error">
+          <p id="f-yt-title-error" class="error" role="alert"></p>
+        </div>
+        <div id="yt-album-row" class="row" data-dlg="album">
+          <label class="field" for="f-yt-album" data-i18n="yt.album"></label>
+          <input id="f-yt-album" name="album" type="text" maxlength="200" aria-describedby="f-yt-album-error">
+          <p class="note" data-i18n="yt.album_note"></p>
+          <p id="f-yt-album-error" class="error" role="alert"></p>
+        </div>
+        <p id="probe-duration" class="note" data-dlg="duration"></p>
+        <div id="yt-subscribe-row" data-dlg="subscribe">
+          <label class="checkbox" for="subscribe">
+            <input id="subscribe" type="checkbox">
+            <span data-i18n="yt.subscribe"></span>
+          </label>
+          <p id="yt-subscribe-note" class="note" data-i18n="yt.subscribe_note"></p>
+          <div id="yt-sub-resolution-row" class="row sub-option" data-dlg="subResolution">
+            <label class="field" for="yt-sub-resolution" data-i18n="subs.resolution"></label>
+            <!-- the choices come from GET /api/youtube/options (#75) -->
+            <select id="yt-sub-resolution"></select>
+            <p class="note" data-i18n="subs.resolution_note"></p>
+          </div>
+          <div id="yt-backfill-row" class="row sub-option" data-dlg="backfill">
+            <label class="field" for="yt-backfill" data-i18n="subs.backfill"></label>
+            <input id="yt-backfill" class="narrow" type="text" inputmode="numeric" maxlength="2" value="0" aria-describedby="yt-backfill-note yt-backfill-error">
+            <p id="yt-backfill-note" class="note" data-i18n="subs.backfill_note"></p>
+            <p id="yt-backfill-error" class="error" role="alert"></p>
+          </div>
+        </div>
+      </section>
+
+      <section id="dl-channel" class="panel" data-kind="channel" hidden>
+        <div class="row" data-dlg="name">
+          <label class="field" for="ch-name" data-i18n="ch.name"></label>
+          <input id="ch-name" name="name" type="text" maxlength="200" aria-describedby="ch-name-note ch-name-error">
+          <p id="ch-name-note" class="note" data-i18n="ch.name_note"></p>
+          <p id="ch-name-error" class="error" role="alert"></p>
+        </div>
+        <div class="row" data-dlg="target">
+          <label class="field" for="ch-target" data-i18n="yt.target"></label>
+          <select id="ch-target">
+            <option value="video" data-i18n="yt.target_video"></option>
+            <option value="podcast" data-i18n="yt.target_podcast"></option>
+          </select>
+        </div>
+        <div id="ch-audio-row" data-dlg="audio">
+          <label class="checkbox" for="ch-audio">
+            <input id="ch-audio" type="checkbox">
+            <span data-i18n="yt.audio"></span>
+          </label>
+          <p class="note" data-i18n="yt.audio_note"></p>
+        </div>
+        <div id="ch-resolution-row" class="row" data-dlg="subResolution">
+          <label class="field" for="ch-resolution" data-i18n="subs.resolution"></label>
+          <!-- the choices come from GET /api/youtube/options (#75) -->
+          <select id="ch-resolution"></select>
+          <p class="note" data-i18n="subs.resolution_note"></p>
+        </div>
+        <div id="ch-backfill-row" class="row" data-dlg="backfill">
+          <label class="field" for="ch-backfill" data-i18n="subs.backfill"></label>
+          <input id="ch-backfill" class="narrow" type="text" inputmode="numeric" maxlength="2" value="0" aria-describedby="ch-backfill-note ch-backfill-error">
+          <p id="ch-backfill-note" class="note" data-i18n="subs.backfill_note"></p>
+          <p id="ch-backfill-error" class="error" role="alert"></p>
+        </div>
+        <div id="ch-whole-row" data-dlg="whole">
+          <label class="checkbox" for="ch-whole">
+            <input id="ch-whole" type="checkbox">
+            <span data-i18n="subs.bc_load"></span>
+          </label>
+          <p class="note" data-i18n="ch.whole_note"></p>
+        </div>
+      </section>
+
+      <section id="dl-catalogue" class="panel" data-kind="catalogue" aria-live="polite" hidden>
+        <p id="dl-catalogue-subscribed" class="job-note"></p>
+        <div id="dl-catalogue-lines"></div>
+      </section>
+
+      <section id="dl-feed" class="panel" data-kind="feed" hidden>
+        <p id="pc-status" class="note"></p>
+        <div class="row">
+          <label class="field" for="f-podcast" data-i18n="pc.folder"></label>
+          <input id="f-podcast" name="podcast" type="text" maxlength="200" aria-describedby="f-podcast-error">
+          <p id="f-podcast-error" class="error" role="alert"></p>
+        </div>
+        <div class="row">
+          <label class="field" for="pc-episode" data-i18n="pc.episode"></label>
+          <select id="pc-episode" name="episode" aria-describedby="pc-episode-error">
+            <option value="" data-i18n="pc.none"></option>
+          </select>
+          <p id="pc-episode-error" class="error" role="alert"></p>
+        </div>
+        <label class="checkbox" for="pc-subscribe">
+          <input id="pc-subscribe" type="checkbox">
+          <span data-i18n="pc.subscribe"></span>
+        </label>
+        <p class="note" data-i18n="pc.subscribe_note"></p>
+        <div class="row">
+          <label class="field" for="pc-backfill" data-i18n="pc.backfill"></label>
+          <input id="pc-backfill" type="text" inputmode="numeric" maxlength="2" value="0" aria-describedby="pc-backfill-error">
+          <p id="pc-backfill-error" class="error" role="alert"></p>
+        </div>
+        <label class="checkbox" for="pc-all">
+          <input id="pc-all" type="checkbox">
+          <span data-i18n="pc.all"></span>
+        </label>
+        <p id="pc-all-note" class="note"></p>
+        <p id="pc-all-confirm" class="banner" role="alert" hidden></p>
+      </section>
+
+      <section id="dl-magnet" class="panel" data-kind="magnet" hidden>
+        <div class="row" data-dlg="mediaType">
+          <label class="field" for="media-type" data-i18n="mg.type"></label>
+          <select id="media-type" name="media-type">
+            <option value="" data-i18n="mg.choose"></option>
+            <option value="movies" data-i18n="type.movies"></option>
+            <option value="series" data-i18n="type.series"></option>
+            <option value="audiobooks" data-i18n="type.audiobooks"></option>
+            <option value="music" data-i18n="type.music"></option>
+          </select>
+          <p id="media-type-error" class="error" role="alert"></p>
+        </div>
+
+        <div class="type-fields" data-type="movies" data-dlg="type:movies" hidden>
+          <div class="row">
+            <label class="field" for="f-movie-title" data-i18n="field.title"></label>
+            <input id="f-movie-title" type="text" maxlength="200" data-field="title" aria-describedby="f-movie-title-error">
+            <p id="f-movie-title-error" class="error" role="alert"></p>
+          </div>
+          <div class="row">
+            <label class="field" for="f-year" data-i18n="field.year"></label>
+            <input id="f-year" type="text" inputmode="numeric" maxlength="4" data-field="year" aria-describedby="f-year-error">
+            <p id="f-year-error" class="error" role="alert"></p>
+          </div>
+          <label class="checkbox" for="movie-paket">
+            <input id="movie-paket" type="checkbox" data-field="paket">
+            <span data-i18n="field.movie_paket"></span>
+          </label>
+          <p class="note" data-i18n="field.movie_paket_note"></p>
+        </div>
+
+        <div class="type-fields" data-type="series" data-dlg="type:series" hidden>
+          <div class="row">
+            <label class="field" for="f-series-title" data-i18n="field.show"></label>
+            <input id="f-series-title" type="text" maxlength="200" data-field="title" aria-describedby="f-series-title-error">
+            <p id="f-series-title-error" class="error" role="alert"></p>
+          </div>
+          <div class="pair">
+            <div class="row">
+              <label class="field" for="f-season" data-i18n="field.season"></label>
+              <input id="f-season" type="text" inputmode="text" maxlength="1000" data-field="season" aria-describedby="f-season-note f-season-error">
+              <p id="f-season-note" class="note" data-i18n="field.season_note"></p>
+              <p id="f-season-error" class="error" role="alert"></p>
+            </div>
+            <div class="row">
+              <label class="field" for="f-episode" data-i18n="field.episode"></label>
+              <input id="f-episode" type="text" inputmode="numeric" maxlength="4" data-field="episode" aria-describedby="f-episode-error">
+              <p id="f-episode-error" class="error" role="alert"></p>
+            </div>
+          </div>
+          <label class="checkbox" for="pack">
+            <input id="pack" type="checkbox">
+            <span data-i18n="field.pack"></span>
+          </label>
+        </div>
+
+        <div class="type-fields" data-type="audiobooks" data-dlg="type:audiobooks" hidden>
+          <div class="row">
+            <label class="field" for="f-author" data-i18n="field.author"></label>
+            <input id="f-author" type="text" maxlength="200" data-field="author" aria-describedby="f-author-error">
+            <p id="f-author-error" class="error" role="alert"></p>
+          </div>
+          <div class="row">
+            <label class="field" for="f-book-title" data-i18n="field.book"></label>
+            <input id="f-book-title" type="text" maxlength="200" data-field="title" aria-describedby="f-book-title-error">
+            <p id="f-book-title-error" class="error" role="alert"></p>
+          </div>
+        </div>
+
+        <div class="type-fields" data-type="music" data-dlg="type:music" hidden>
+          <div class="row">
+            <label class="field" for="f-artist" data-i18n="field.artist"></label>
+            <input id="f-artist" type="text" maxlength="200" data-field="artist" aria-describedby="f-artist-error">
+            <p id="f-artist-error" class="error" role="alert"></p>
+          </div>
+          <div class="row">
+            <label class="field" for="f-album" data-i18n="field.album"></label>
+            <input id="f-album" type="text" maxlength="200" data-field="album" aria-describedby="f-album-error">
+            <p id="f-album-error" class="error" role="alert"></p>
+          </div>
+        </div>
+      </section>
+
+      <label class="checkbox" for="high-priority" data-dlg="priority">
+        <input id="high-priority" type="checkbox">
+        <span data-i18n="field.high_priority"></span>
+      </label>
+    </div>
+    <div class="actions dl-actions">
+      <button type="button" class="ghost" id="dl-cancel" data-i18n="btn.cancel"></button>
+      <button type="submit" class="primary" id="dl-submit" data-i18n="btn.submit"></button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="sub-settings" class="howto sub-settings" aria-labelledby="sub-settings-title">
   <div class="howto-head">
     <h2 id="sub-settings-title" class="jobs-title"></h2>
@@ -746,7 +797,7 @@
 <rect class="ill-field" x="124" y="52" width="94" height="20" rx="5"/>
 <text class="ill-text" x="132" y="66" data-i18n="howto.ill.titleyear"></text>
 <rect class="ill-primary" x="140" y="90" width="78" height="22" rx="6"/>
-<text class="ill-text-on" x="152" y="105" data-i18n="btn.submit"></text></svg><p data-i18n="howto.s3.text"></p></li>
+<text class="ill-text-on" x="152" y="105" data-i18n="btn.next"></text></svg><p data-i18n="howto.s3.text"></p></li>
     <li><h3 data-i18n="howto.s4.title"></h3><svg class="ill" viewBox="0 0 240 130" role="img" data-i18n-label="howto.s4.alt" xmlns="http://www.w3.org/2000/svg">
 <rect class="ill-win" x="10" y="8" width="220" height="114" rx="8"/>
 <rect class="ill-row" x="22" y="20" width="196" height="38" rx="6"/>
@@ -799,8 +850,7 @@
   "de": {
     "link.label": "Link",
     "link.placeholder": "YouTube-Link, Podcast-Feed oder magnet:?xt=…",
-    "link.note": "Der Link wird automatisch erkannt. Mit „Typ“ kann man das ändern.",
-    "mode.label": "Typ",
+    "link.note": "Der Link wird automatisch erkannt. Mit „Weiter“ öffnet sich ein Fenster mit genau den Feldern, die er braucht.",
     "mode.youtube": "YouTube",
     "mode.magnet": "Magnet",
     "mode.podcast": "Podcast",
@@ -908,7 +958,23 @@
     "field.artist": "Künstler",
     "field.album": "Album",
     "btn.submit": "Hinzufügen",
-    "btn.reset": "Zurücksetzen",
+    "btn.next": "Weiter",
+    "btn.cancel": "Abbrechen",
+    "mg.choose": "Bitte wählen …",
+    "dl.title_video": "Video herunterladen",
+    "dl.title_channel": "Kanal abonnieren",
+    "dl.title_feed": "Podcast hinzufügen",
+    "dl.title_magnet": "Magnet-Link hinzufügen",
+    "dl.title_catalogue": "Gesamten Kanal laden",
+    "dl.subscribe": "Abonnieren",
+    "dl.bc_started": "Das Nachladen läuft; den Stand siehst du bei den Abonnements.",
+    "dl.looking_video": "Das Video wird bei YouTube abgefragt …",
+    "dl.source": "Eingefügt: {link}",
+    "ch.name": "Ordnername (optional)",
+    "ch.name_note": "Leer lassen: der Kanal heißt dann wie bei YouTube.",
+    "ch.whole_note": "Nach dem Abonnieren siehst du, wie viele ältere Videos das sind, und kannst entscheiden, ob sie langsam nachgeladen werden.",
+    "err.youtube_other": "Das ist eine YouTube-Adresse, aber weder ein Video noch ein Kanal.",
+    "err.link_unknown": "Damit kann die App nichts anfangen. Füge einen YouTube-Link (Video oder Kanal), einen Magnet-Link oder die Adresse eines Podcast-Feeds ein.",
     "probe.looking": "YouTube wird abgefragt …",
     "probe.ok": "Gefunden. Kanal und Titel kannst du noch ändern.",
     "probe.manual": "Kanal und Titel kannst du selbst eintragen.",
@@ -1481,8 +1547,8 @@
     "howto.s2.alt": "Ein Menü am Magnet-Knopf mit dem Eintrag „Link kopieren“.",
     "howto.s2.text": "Am Computer: rechtsklick auf den Magnet-Knopf und „Linkadresse kopieren“ wählen. Am Handy: lange drücken und „Link kopieren“ wählen. Es passiert nichts Sichtbares; der Link liegt nur in der Zwischenablage.",
     "howto.s3.title": "3. Hier einfügen",
-    "howto.s3.alt": "Das Formular: oben der eingefügte Link, darunter die Art und die Felder, unten der Knopf „Hinzufügen“.",
-    "howto.s3.text": "Den Link in das Feld „Link“ einfügen; die Art erkennt die Seite selbst. Dann Typ und Felder (zum Beispiel Titel und Jahr) ausfüllen und „Hinzufügen“ drücken.",
+    "howto.s3.alt": "Die Seite: das Feld „Link“ mit dem eingefügten Link und darunter der Knopf „Weiter“.",
+    "howto.s3.text": "Den Link in das Feld „Link“ einfügen und „Weiter“ drücken. Die App erkennt selbst, was es ist, und öffnet ein Fenster mit den passenden Feldern. Bei einem Magnet-Link wählst du dort zuerst die Art des Inhalts und füllst dann deren Felder (zum Beispiel Titel und Jahr) aus, dann „Hinzufügen“ drücken.",
     "howto.s4.title": "4. Zuschauen",
     "howto.s4.alt": "Die Aufträge im Dashboard: einer lädt mit einem Fortschrittsbalken, einer ist rot fehlgeschlagen und hat den Knopf „Nochmal versuchen“.",
     "howto.s4.text": "Die Zeile unter dem Formular zeigt, wie viel gerade lädt; das Dashboard jeden Auftrag. Geht etwas schief, steht der Grund rot da, und „Nochmal versuchen“ startet es neu. Laden kann dauern.",
@@ -1491,7 +1557,7 @@
     "howto.s5.text": "Ist der Auftrag „fertig“, erscheint der Titel nach kurzer Zeit in Jellyfin in der passenden Bibliothek. Wenn nicht: kurz warten und Jellyfin neu laden.",
     "howto.yt.title": "YouTube-Videos und Kanäle",
     "howto.yt.alt": "Das Formular mit einem YouTube-Link und dem Haken „Kanal abonnieren“.",
-    "howto.yt.video": "Ein Video: den Link oben einfügen. Kanal und Titel erscheinen von selbst und lassen sich ändern, dann „Hinzufügen“ drücken.",
+    "howto.yt.video": "Ein Video: den Link oben einfügen und „Weiter“ drücken. Im Fenster erscheinen Kanal und Titel von selbst und lassen sich ändern, dann „Hinzufügen“ drücken.",
     "howto.yt.subscribe": "Einem Kanal folgen: vor dem Hinzufügen „Kanal abonnieren“ ankreuzen. Neue Videos werden dann von selbst geladen (etwa stündlich geprüft). „Ältere Videos mitnehmen“ holt zusätzlich bis zu 15 der letzten Videos.",
     "howto.yt.unsubscribe": "Nicht mehr folgen: im Reiter „Abonnements“ auf „Entfernen“ tippen. Schon geladene Videos bleiben.",
     "howto.find.title": "Wo findet man Magnet-Links?",
@@ -1513,8 +1579,7 @@
   "en": {
     "link.label": "Link",
     "link.placeholder": "YouTube link, podcast feed or magnet:?xt=…",
-    "link.note": "The link type is detected automatically. Use \"Type\" to change it.",
-    "mode.label": "Type",
+    "link.note": "The link type is detected automatically. \"Continue\" opens a window with exactly the fields it needs.",
     "mode.youtube": "YouTube",
     "mode.magnet": "Magnet",
     "mode.podcast": "Podcast",
@@ -1622,7 +1687,23 @@
     "field.artist": "Artist",
     "field.album": "Album",
     "btn.submit": "Add",
-    "btn.reset": "Reset",
+    "btn.next": "Continue",
+    "btn.cancel": "Cancel",
+    "mg.choose": "Please choose …",
+    "dl.title_video": "Download a video",
+    "dl.title_channel": "Subscribe to a channel",
+    "dl.title_feed": "Add a podcast",
+    "dl.title_magnet": "Add a magnet link",
+    "dl.title_catalogue": "Load the whole channel",
+    "dl.subscribe": "Subscribe",
+    "dl.bc_started": "Loading the older videos has started; you see how far it is on the Subscriptions page.",
+    "dl.looking_video": "Asking YouTube about the video …",
+    "dl.source": "Pasted: {link}",
+    "ch.name": "Folder name (optional)",
+    "ch.name_note": "Leave empty to use the channel's own name from YouTube.",
+    "ch.whole_note": "After subscribing you see how many older videos that is and can decide whether they are loaded slowly.",
+    "err.youtube_other": "This is a YouTube address, but neither a video nor a channel.",
+    "err.link_unknown": "The app cannot use this. Paste a YouTube link (video or channel), a magnet link or the address of a podcast feed.",
     "probe.looking": "Asking YouTube …",
     "probe.ok": "Found it. You can still change channel and title.",
     "probe.manual": "You can enter channel and title yourself.",
@@ -2195,8 +2276,8 @@
     "howto.s2.alt": "A menu on the magnet button with the entry \"Copy link\".",
     "howto.s2.text": "Computer: right-click the magnet button and choose \"Copy link address\". Phone: press and hold, then \"Copy link\". Nothing visible happens; the link is just on the clipboard.",
     "howto.s3.title": "3. Paste it here",
-    "howto.s3.alt": "The form: the pasted link on top, below it the kind and the fields, at the bottom the \"Add\" button.",
-    "howto.s3.text": "Paste the link into the \"Link\" field; the page recognises the type. Choose the kind, fill in the fields (for example title and year) and tap \"Add\".",
+    "howto.s3.alt": "The page: the \"Link\" field with the pasted link and the \"Continue\" button below it.",
+    "howto.s3.text": "Paste the link into the \"Link\" field and tap \"Continue\". The app recognises what it is and opens a window with the matching fields. For a magnet link you first choose the kind of content there, then fill in its fields (for example title and year) and tap \"Add\".",
     "howto.s4.title": "4. Watch it work",
     "howto.s4.alt": "The jobs on the dashboard: one is downloading with a progress bar, one has failed in red and has a \"Try again\" button.",
     "howto.s4.text": "The line under the form shows how much is loading; the dashboard shows every job. If something goes wrong the reason is shown in red, and \"Try again\" restarts it. Downloading can take a while.",
@@ -2205,7 +2286,7 @@
     "howto.s5.text": "When the job says \"done\", the title appears in Jellyfin after a short while in the matching library. If not, wait a little and reload Jellyfin.",
     "howto.yt.title": "YouTube videos and channels",
     "howto.yt.alt": "The form with a YouTube link and the tick box \"Subscribe to the channel\".",
-    "howto.yt.video": "One video: paste the video's link at the top. Channel and title appear by themselves and can be changed, then tap \"Add\".",
+    "howto.yt.video": "One video: paste the video's link at the top and tap \"Continue\". In the window, channel and title appear by themselves and can be changed, then tap \"Add\".",
     "howto.yt.subscribe": "Follow a channel: tick \"Subscribe to the channel\" before adding. New videos are then downloaded automatically (checked about hourly). \"Also take older videos\" adds up to 15 of the channel's latest videos.",
     "howto.yt.unsubscribe": "Stop following: tap \"Remove\" in the \"Subscriptions\" tab. Videos that were already downloaded stay.",
     "howto.find.title": "Where do you find magnet links?",
@@ -2230,6 +2311,7 @@
 <script src="/static/dashboard.js"></script>
 <script src="/static/auth.js"></script>
 <script src="/static/search.js"></script>
+<script src="/static/dialog.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

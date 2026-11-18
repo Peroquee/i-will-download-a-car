@@ -6,10 +6,10 @@ in the library folder `MEDIA_DIR_PODCASTS` (default `Podcasts`), for Jellyfin.
 
 ## Using it
 
-1. In the form, paste the feed address (`https://…/feed.xml`). Any web address that is not YouTube
-   is taken for a feed; the type switch at the top can be set by hand.
-2. The app reads the feed and shows the podcast's name (the **folder name**, editable) and its
-   newest 50 episodes, newest first.
+1. In the form, paste the feed address (`https://…/feed.xml`) and press **Continue**. Any web
+   address that is not YouTube is taken for a feed.
+2. The dialog that opens reads the feed and shows the podcast's name (the **folder name**,
+   editable) and its newest 50 episodes, newest first.
 3. Choose an episode to download only that one, tick **Subscribe to the podcast** to get new ones
    automatically, or both. **Also take older episodes** (0 to 20, default 0): normally only
    episodes published *after* subscribing are downloaded; the back catalogue never is, unless asked.

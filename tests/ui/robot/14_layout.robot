@@ -115,12 +115,14 @@ Separator Lines Only Sit Between Sections
         Wait Until Element Is Visible    css:${selector}    timeout=15s
         Border Should Be None    css:${selector}    top
     END
-    # Input page: the visible field panel is the first section, so it starts without a line;
-    # separators are borders only, never an <hr>.
+    # Input page: the visible field panel of the download dialog (#140) is its first section, so it starts without
+    # a line; separators are borders only, never an <hr>.
     Forget Staged Answers
     Go To    ${BASE_URL}/
-    Wait Until Element Is Visible    id:youtube-fields    timeout=15s
-    Border Should Be None    id:youtube-fields    top
+    Wait Until Element Is Visible    id:link    timeout=15s
+    Open The Dialog    https://www.youtube.com/watch?v=aqz-KE-bpKQ    video
+    Border Should Be None    id:dl-video    top
+    Close The Dialog
     Page Should Not Contain Element    css:hr
 
 The Cancel Question Fits A Phone
