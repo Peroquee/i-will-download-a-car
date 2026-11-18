@@ -30,6 +30,7 @@ AUTH_JS = (STATIC_DIR / "auth.js").read_text(encoding="utf-8")
 LOGIC_JS = (STATIC_DIR / "logic.js").read_text(encoding="utf-8")
 COLLAPSE_JS = (STATIC_DIR / "collapse.js").read_text(encoding="utf-8")
 SEARCH_JS = (STATIC_DIR / "search.js").read_text(encoding="utf-8")
+SEARCH_DIALOG_JS = (STATIC_DIR / "search_dialog.js").read_text(encoding="utf-8")
 MAGNET = "magnet:?xt=urn:btih:" + "a" * 40
 
 
@@ -501,6 +502,7 @@ def test_every_key_used_in_the_page_and_the_script_exists():
     used = set(re.findall(r'data-i18n(?:-placeholder|-label)?="([\w.-]+)"', HTML))
     used |= {k for k in re.findall(r'\bt\("([\w.]+)"', APP_JS) if not k.endswith(".")}
     used |= {k for k in re.findall(r'\bt\("([\w.]+)"', SEARCH_JS) if not k.endswith(".")}
+    used |= {k for k in re.findall(r'\bt\("([\w.]+)"', SEARCH_DIALOG_JS) if not k.endswith(".")}
     # The metadata editor's labels come from Logic.searchFields (the same keys the form uses).
     used |= {
         "field.title", "field.year", "field.show", "field.season", "field.episode",
@@ -1861,7 +1863,7 @@ def test_the_search_script_is_served_and_follows_the_same_rules(client):
 
 
 def test_the_ids_the_search_script_uses_exist_in_the_page():
-    used = set(re.findall(r'\$\("([\w-]+)"\)', SEARCH_JS))
+    used = set(re.findall(r'\$\("([\w-]+)"\)', SEARCH_JS + SEARCH_DIALOG_JS))
     present = set(re.findall(r'\bid="([\w-]+)"', HTML))
     assert used <= present, sorted(used - present)
 
@@ -1869,8 +1871,11 @@ def test_the_ids_the_search_script_uses_exist_in_the_page():
 def test_every_key_the_search_uses_exists_in_both_languages():
     t = translations(HTML)
     used = {k for k in re.findall(r'\bt\("([\w.]+)"', SEARCH_JS) if not k.endswith(".")}
+    used |= {k for k in re.findall(r'\bt\("([\w.]+)"', SEARCH_DIALOG_JS) if not k.endswith(".")}
     # The fields of the metadata editor and the target choices come from explicit tables.
     used |= {
+        "search.kind_torrent", "search.kind_torrent_one", "search.kind_direct",
+        "search.kind_direct_one", "search.kind_youtube", "search.kind_youtube_one",
         "field.title", "field.year", "field.show", "field.season", "field.episode",
         "search.group_counter", "search.group_counter_more", "search.options",
         "search.options_summary", "search.options_summary_one", "search.options_summary_none",
@@ -2144,10 +2149,17 @@ def test_the_search_section_offers_bulk_selection():
     assert 'aria-live="polite"' in re.search(
         r'<p id="search-selection-count"[^>]*>', section
     ).group(0)
-    assert 'id="search-bulk-target"' in section
-    assert 'id="search-bulk-fields"' in section
-    assert 'id="search-bulk-download"' in section
     assert 'id="search-bulk-result"' in section
+    # the options of a selection are in the download dialog (#140); the page keeps one floating button
+    assert 'id="search-float-download"' in section
+    for gone in (
+        "search-bulk-target",
+        "search-bulk-fields",
+        "search-bulk-download",
+        "search-bulk-number",
+    ):
+        assert f'id="{gone}"' not in HTML, gone
+    assert 'id="dl-search"' in HTML
 
 
 def test_the_bulk_selection_keeps_the_touch_targets():
@@ -2811,7 +2823,7 @@ def test_no_search_frame_has_a_rounded_border_or_a_shadow():
     for selector in (
         ".search-group",
         ".search-bulk",
-        ".search-hit-editor",
+        ".search-dialog-section",
         ".search-options",
         ".search-sources-panel",
     ):
@@ -2823,18 +2835,18 @@ def test_no_search_frame_has_a_rounded_border_or_a_shadow():
 
 
 def test_the_target_and_the_fields_are_not_built_with_the_row():
-    """#104: the target list is created by the editor, which opens only on a click on Download."""
+    """#104, #140: the target list is created by the download dialog, which a click on Download opens."""
     start = SEARCH_JS.index("function buildHit(hit)")
-    row = SEARCH_JS[start : SEARCH_JS.index("function targetOptionKey")]
-    assert 'el("select"' not in row, "no <select> is built with the row"
-    assert "buildEditor(" in row
-    assert "editor.hidden = true;" in row
-    assert 'button.setAttribute("aria-expanded", "false")' in row
-    assert 'button.setAttribute("aria-controls", editor.id)' in row
-    editor = SEARCH_JS[
-        SEARCH_JS.index("function buildEditor") : SEARCH_JS.index("function downloadHit")
+    row = SEARCH_JS[
+        start : SEARCH_JS.index(
+            "/* ------------------------------------------------------------ the results */"
+        )
     ]
-    assert 'el("select", "search-target")' in editor
+    assert 'el("select"' not in row, "no <select> is built with the row"
+    assert "openDownload([hit], button)" in row
+    assert 'button.setAttribute("aria-haspopup", "dialog")' in row
+    assert "buildEditor" not in SEARCH_JS, "the inline editor is gone"
+    assert 'el("select", "search-dialog-target")' in SEARCH_DIALOG_JS
 
 
 # --- the mode switch is as high as a normal button (#129) ---------------------------------------
@@ -2966,8 +2978,9 @@ def test_the_podcast_actions_are_existing_row_buttons_and_no_new_size_or_frame()
         '"ghost small search-episodes-more"',
     ):
         assert classes in SEARCH_JS, classes
-    # the editor's buttons are the ones of the download editor
-    assert '"primary search-confirm"' in SEARCH_JS
+    # the subscribe buttons open the one download dialog; there is no inline editor any more (#140)
+    assert "ctx.openSubscribe(" in SEARCH_JS
+    assert "search-confirm" not in SEARCH_JS
     for rule in (
         ".search-subscribe-button",
         ".search-episodes-toggle",
@@ -2999,7 +3012,12 @@ def test_the_page_never_builds_a_feed_or_channel_address_for_the_server():
     ]
     assert "feed_url" not in section
     assert "channel_id" not in section
-    assert '"/api/search/subscribe"' in section
-    assert '"/api/search/episodes"' in section
-    assert '"/api/search/episode-download"' in section
+    assert '"/api/search/episodes"' in SEARCH_JS
+    # the subscription is sent by app.js (the same dialog as the input page), the episode by the dialog
+    submit = APP_JS[APP_JS.index("function submitSearchSubscribe") :][:2500]
+    assert '"/api/search/subscribe"' in submit
+    assert "feed_url" not in submit
+    assert "channel_id" not in submit
+    assert '"/api/search/episode-download"' in SEARCH_DIALOG_JS
     assert "innerHTML" not in SEARCH_JS
+    assert "innerHTML" not in SEARCH_DIALOG_JS

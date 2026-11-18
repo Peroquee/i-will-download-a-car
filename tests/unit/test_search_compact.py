@@ -287,69 +287,80 @@ def test_a_row_has_no_target_list_and_no_fields_until_download_is_clicked():
     out = alpha(
         [
             {"count": "#search-results .search-target"},
-            {"count": ".search-hit-editor input"},
-            {"read": "#search-editor-1"},
+            {"count": "#search-results input[type=text]"},
+            {"count": ".search-dialog-target"},
+            {"read": "#download-dialog"},
             {"read": "#search-download-1"},
         ]
     )
     assert out["counts"]["#search-results .search-target"] == 0, (
         "no <select> for any hit before a click"
     )
-    assert out["counts"][".search-hit-editor input"] == 0
-    assert out["reads"]["#search-editor-1"]["hidden"] is True
+    assert out["counts"]["#search-results input[type=text]"] == 0
+    assert out["counts"][".search-dialog-target"] == 0, "the dialog is empty until it opens"
+    assert out["reads"]["#download-dialog"]["open"] is False
     button = out["reads"]["#search-download-1"]
-    assert button["attrs"]["aria-expanded"] == "false"
-    assert button["attrs"]["aria-controls"] == "search-editor-1"
+    assert button["attrs"]["aria-haspopup"] == "dialog"
+    assert "aria-expanded" not in button["attrs"], "it opens a dialog, not an inline editor"
     assert button["text"] == "Download"
 
 
 @needs_node
-def test_download_opens_the_target_and_the_fields_under_that_row_only():
+def test_download_opens_the_dialog_with_the_target_and_the_fields_of_that_hit_only():
     out = alpha(
         [
             {"click": "#search-download-1"},
             {"count": "#search-results .search-target"},
-            {"count": "#search-editor-1 input"},
-            {"count": "#search-editor-2 input"},
-            {"read": "#search-editor-1"},
-            {"read": "#search-editor-2"},
-            {"read": "#search-download-1"},
-            {"read": "#search-target-1"},
+            {"count": ".search-dialog-section"},
+            {"count": "#dl-search input"},
+            {"read": "#download-dialog"},
+            {"read": "#dl-title"},
+            {"read": "#dl-source"},
+            {"read": "#sd0-target"},
         ]
     )
-    assert out["counts"]["#search-results .search-target"] == 1
-    assert out["counts"]["#search-editor-1 input"] == 2, "movies: title and year"
-    assert out["counts"]["#search-editor-2 input"] == 0
-    assert out["reads"]["#search-editor-1"]["hidden"] is False
-    assert out["reads"]["#search-editor-2"]["hidden"] is True
-    assert out["reads"]["#search-download-1"]["attrs"]["aria-expanded"] == "true"
-    assert out["reads"]["#search-target-1"]["value"] == "movies", "the source's suggestion"
-    assert out["reads"]["#search-editor-1"]["attrs"]["data-mode"] == "hit"
+    assert out["counts"]["#search-results .search-target"] == 0, "the row builds nothing"
+    assert out["counts"][".search-dialog-section"] == 1
+    assert out["counts"]["#dl-search input"] == 2, "movies: title and year"
+    assert out["reads"]["#download-dialog"]["open"] is True
+    assert out["reads"]["#dl-title"]["text"] == "Download"
+    assert out["reads"]["#dl-source"]["text"] == "alpha hit 1", "the hit's own title"
+    assert out["reads"]["#sd0-target"]["value"] == "movies", "the source's suggestion"
 
 
 @needs_node
-def test_a_second_click_on_download_and_cancel_both_close_the_editor_and_give_the_focus_back():
-    again = alpha(
-        [
-            {"click": "#search-download-1"},
-            {"click": "#search-download-1"},
-            {"read": "#search-editor-1"},
-            {"read": "#search-download-1"},
-        ]
-    )
-    assert again["reads"]["#search-editor-1"]["hidden"] is True
-    assert again["reads"]["#search-download-1"]["attrs"]["aria-expanded"] == "false"
+def test_cancel_and_the_cross_close_the_dialog_send_nothing_and_give_the_focus_back():
     cancelled = alpha(
         [
             {"click": "#search-download-1"},
-            {"click": ".search-cancel"},
-            {"read": "#search-editor-1"},
+            {"click": "#dl-cancel"},
+            {"read": "#download-dialog"},
+            {"read": "#search-download-1"},
+            {"count": ".search-dialog-section"},
+        ]
+    )
+    assert cancelled["reads"]["#download-dialog"]["open"] is False
+    assert cancelled["reads"]["#search-download-1"]["active"] == "search-download-1"
+    assert cancelled["counts"][".search-dialog-section"] == 0, "what was built is gone"
+    assert sent_bodies(cancelled, "POST", "/api/search/download") == []
+    crossed = alpha(
+        [
+            {"click": "#search-download-1"},
+            {"click": "#dl-close"},
+            {"read": "#download-dialog"},
             {"read": "#search-download-1"},
         ]
     )
-    assert cancelled["reads"]["#search-editor-1"]["hidden"] is True
-    assert cancelled["reads"]["#search-download-1"]["attrs"]["aria-expanded"] == "false"
-    assert cancelled["reads"]["#search-download-1"]["active"] == "search-download-1"
+    assert crossed["reads"]["#download-dialog"]["open"] is False
+    assert crossed["reads"]["#search-download-1"]["active"] == "search-download-1"
+    escaped = alpha(
+        [
+            {"click": "#search-download-1"},
+            {"cancel": "#download-dialog"},
+            {"read": "#download-dialog"},
+        ]
+    )
+    assert escaped["reads"]["#download-dialog"]["open"] is False
 
 
 @needs_node
@@ -357,30 +368,32 @@ def test_a_new_target_rebuilds_the_fields_keeps_the_choice_and_the_focus_on_the_
     out = alpha(
         [
             {"click": "#search-download-1"},
-            {"set": "#search-target-1", "value": "series"},
-            {"fire": "#search-target-1", "type": "change"},
-            {"count": "#search-editor-1 input"},
-            {"read": "#search-target-1"},
-            {"read": "#search-editor-1"},
+            {"set": "#sd0-target", "value": "series"},
+            {"fire": "#sd0-target", "type": "change"},
+            {"count": "#dl-search input"},
+            {"read": "#sd0-target"},
+            {"read": "#dl-search"},
         ]
     )
-    assert out["counts"]["#search-editor-1 input"] == 3, "a direct series: show, season, episode"
-    assert out["reads"]["#search-target-1"]["value"] == "series"
-    assert out["reads"]["#search-target-1"]["active"] == "search-target-1"
-    assert "Episode (number)" in out["reads"]["#search-editor-1"]["text"]
+    assert out["counts"]["#dl-search input"] == 3, "a direct series: show, season, episode"
+    assert out["reads"]["#sd0-target"]["value"] == "series"
+    assert out["reads"]["#sd0-target"]["active"] == "sd0-target"
+    assert "Episode (number)" in out["reads"]["#dl-search"]["text"]
 
 
 @needs_node
-def test_the_chosen_target_and_the_fields_are_what_is_sent_and_a_success_closes_the_editor():
+def test_the_chosen_target_and_the_fields_are_what_is_sent_and_a_success_closes_the_dialog():
     out = alpha(
         [
             {"click": "#search-download-1"},
-            {"set": "#search-target-1", "value": "series"},
-            {"fire": "#search-target-1", "type": "change"},
-            {"set": "#search-field-1-season", "value": "2"},
-            {"set": "#search-field-1-episode", "value": "5"},
-            {"click": ".search-confirm"},
-            {"read": "#search-editor-1"},
+            {"set": "#sd0-target", "value": "series"},
+            {"fire": "#sd0-target", "type": "change"},
+            {"set": "#sd0-f-season", "value": "2"},
+            {"set": "#sd0-f-episode", "value": "5"},
+            {"fire": "#sd0-f-season", "type": "input"},
+            {"fire": "#sd0-f-episode", "type": "input"},
+            {"submit": "#dl-form"},
+            {"read": "#download-dialog"},
             {"read": "#search-download-1"},
             {"read": "#search-group-alpha-hits"},
         ],
@@ -390,19 +403,20 @@ def test_the_chosen_target_and_the_fields_are_what_is_sent_and_a_success_closes_
     assert (body["source"], body["item_id"], body["target"]) == ("alpha", "alpha0001", "series")
     assert body["metadata"]["season"] == 2
     assert body["metadata"]["episode"] == 5
-    assert out["reads"]["#search-editor-1"]["hidden"] is True, "the row is compact again"
-    assert out["reads"]["#search-download-1"]["attrs"]["aria-expanded"] == "false"
+    assert out["reads"]["#download-dialog"]["open"] is False, "the row is compact again"
     assert out["reads"]["#search-download-1"]["active"] == "search-download-1"
     assert "queued (job #7)" in out["reads"]["#search-group-alpha-hits"]["text"]
 
 
 @needs_node
-def test_a_refused_download_keeps_the_editor_open_with_the_reason():
+def test_a_refused_download_keeps_the_dialog_open_with_the_reason():
     out = alpha(
         [
             {"click": "#search-download-1"},
-            {"click": ".search-confirm"},
-            {"read": "#search-editor-1"},
+            {"submit": "#dl-form"},
+            {"read": "#download-dialog"},
+            {"read": "#dl-search-note"},
+            {"read": "#dl-search-failed"},
             {"read": "#search-group-alpha-hits"},
         ],
         **{
@@ -412,25 +426,36 @@ def test_a_refused_download_keeps_the_editor_open_with_the_reason():
             }
         },
     )
-    assert out["reads"]["#search-editor-1"]["hidden"] is False
+    assert out["reads"]["#download-dialog"]["open"] is True
+    assert "Not for this target" in out["reads"]["#dl-search-failed"]["text"]
+    assert "1 failed (Not for this target)" in out["reads"]["#dl-search-note"]["text"]
     assert "Not for this target" in out["reads"]["#search-group-alpha-hits"]["text"]
 
 
 @needs_node
-def test_the_batch_flow_keeps_its_own_target_and_does_not_need_a_row_editor():
+def test_the_selection_has_no_options_on_the_page_only_the_floating_button():
     out = alpha(
         [
+            {"read": "#search-float-download"},
             {"click": "#search-select-all"},
             {"read": "#search-selection-count"},
-            {"read": "#search-bulk-target"},
+            {"read": "#search-float-download"},
             {"count": "#search-results .search-target"},
-        ]
+            {"click": "#search-float-download"},
+            {"read": "#sd0-target"},
+            {"read": "#dl-title"},
+            {"read": "#dl-submit"},
+        ],
+        **QUEUED,
     )
     assert out["reads"]["#search-selection-count"]["text"] == "2 selected"
-    assert out["reads"]["#search-bulk-target"]["value"] == "movies"
+    assert out["reads"]["#search-float-download"]["hidden"] is False
+    assert out["reads"]["#sd0-target"]["value"] == "movies"
     assert out["counts"]["#search-results .search-target"] == 0, (
         "the per-row list is not built for a batch"
     )
+    assert out["reads"]["#dl-title"]["text"] == "Download 2 results"
+    assert out["reads"]["#dl-submit"]["text"] == "Download (2)"
 
 
 @needs_node
@@ -472,12 +497,10 @@ def test_a_click_on_the_larger_hit_area_around_download_is_a_click_on_the_button
     out = alpha(
         [
             {"click": "#search-group-alpha-hits .search-download-hit"},
-            {"read": "#search-editor-1"},
-            {"read": "#search-download-1"},
+            {"read": "#download-dialog"},
         ]
     )
-    assert out["reads"]["#search-editor-1"]["hidden"] is False
-    assert out["reads"]["#search-download-1"]["attrs"]["aria-expanded"] == "true"
+    assert out["reads"]["#download-dialog"]["open"] is True
 
 
 @needs_node
@@ -768,8 +791,11 @@ def test_a_hit_selected_in_a_closed_section_is_part_of_the_bulk_download():
         [
             *tick(1),
             {"click": "#search-group-alpha-toggle"},
-            {"set": "#search-bulk-target", "value": "movies"},
-            {"click": "#search-bulk-download"},
+            {"click": "#search-float-download"},
+            {"set": "#sd0-target", "value": "movies"},
+            {"fire": "#sd0-target", "type": "change"},
+            {"set": "#sd0-f-year", "value": "2001"},
+            {"submit": "#dl-form"},
             {"wait": True},
         ],
         **QUEUED,
@@ -894,13 +920,12 @@ def test_a_hit_with_a_thumbnail_is_a_picture_row_with_the_text_beside_it():
 
 
 @needs_node
-def test_the_download_icon_is_a_real_button_named_by_the_title_and_opens_the_editor():
+def test_the_download_icon_is_a_real_button_named_by_the_title_and_opens_the_dialog():
     out = alpha(
         [
             {"read": ".search-thumb .search-thumb-download"},
             {"click": "#search-download-1"},
-            {"read": "#search-editor-1"},
-            {"read": "#search-download-1"},
+            {"read": "#download-dialog"},
         ],
         thumbs_answer(thumb_hit()),
     )
@@ -910,8 +935,7 @@ def test_the_download_icon_is_a_real_button_named_by_the_title_and_opens_the_edi
     assert button["attrs"]["type"] == "button"
     assert button["text"] == "", "an icon, no text"
     assert "aria-describedby" not in button["attrs"]
-    assert out["reads"]["#search-editor-1"]["hidden"] is False
-    assert out["reads"]["#search-download-1"]["attrs"]["aria-expanded"] == "true"
+    assert out["reads"]["#download-dialog"]["open"] is True
 
 
 @needs_node

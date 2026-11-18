@@ -16,6 +16,10 @@
    a trigger that already has that attribute (a checkbox that opens a numbered editor is no
    disclosure button and gets none).
 
+   While the 180 ms animation runs the panel carries `data-animating="true"` (removed when it
+   ends or is cancelled, never set without an animation). A browser test waits for the attribute
+   to go instead of sleeping a fixed time.
+
    The helper is a factory so the node test can give it its own window. In the page it is
    `window.Collapse`. */
 (function (root, factory) {
@@ -58,6 +62,11 @@
     }
     panel._collapseTimer = null;
     clearInline(panel);
+    clearAnimating(panel);
+  }
+
+  function clearAnimating(panel) {
+    if (panel && typeof panel.removeAttribute === "function") panel.removeAttribute("data-animating");
   }
 
   function hide(panel) {
@@ -73,6 +82,7 @@
   }
 
   function animate(panel, from, to, done) {
+    if (typeof panel.setAttribute === "function") panel.setAttribute("data-animating", "true");
     panel.style.transition = "none";
     panel.style.overflow = "hidden";
     panel.style.height = from + "px";
@@ -85,6 +95,7 @@
     panel.style.opacity = to === 0 ? "0" : "1";
     panel._collapseTimer = root.setTimeout(function () {
       panel._collapseTimer = null;
+      clearAnimating(panel);
       if (typeof done === "function") done();
     }, DURATION);
   }

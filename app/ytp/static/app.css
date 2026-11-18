@@ -334,6 +334,24 @@ dialog.sub-settings { width: min(560px, calc(100% - 32px)); }
 .dl-source { margin: 0; overflow-wrap: anywhere; }
 .dl-body { display: grid; gap: 14px; }
 .dl-body > .panel { border-top: 0; padding-top: 0; }
+/* The floating "Download (n)" of the search (#140 step B): bottom right, over the page; the results
+   get room below so it never covers the last hit or "Load more". */
+.search-float { position: fixed; right: 16px; bottom: 16px; z-index: 20; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45); }
+.search-float[hidden] { display: none; }
+.search.has-selection { padding-bottom: 76px; }
+/* What the search puts in the download dialog: a section per kind of download. */
+dialog.modal[data-kind="search"] { width: min(680px, calc(100% - 32px)); }
+.search-dialog-body { display: grid; gap: 16px; }
+.search-dialog-section { display: grid; gap: 10px; }
+.search-dialog-section + .search-dialog-section { border-top: 1px solid var(--line); padding-top: 14px; }
+.search-dialog-heading { margin: 0; font-size: 15px; }
+.search-dialog-field { display: grid; gap: 4px; margin: 0; min-width: 0; }
+.search-dialog-incomplete { display: grid; gap: 10px; }
+.search-dialog-hit { display: grid; gap: 8px; }
+.search-dialog-hit-title { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+.search-dialog-number { display: grid; gap: 8px; justify-items: start; }
+.search-dialog-number .search-dialog-field { width: 100%; }
+.search-dialog-failed { margin: 0; padding-left: 18px; font-size: 13px; color: var(--bad); overflow-wrap: anywhere; }
 body.modal-open { overflow: hidden; }
 .sched-kind { font-size: 15px; margin: 8px 0 0; }
 .row input[type="number"], .row input[type="time"] { margin-top: 8px; }
@@ -881,7 +899,6 @@ body:not([data-auth="in"]) .page-head { display: none; }
 .search-hit-description { margin: 0; font-size: 13px; line-height: 1.4; color: var(--muted);
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
   overflow: hidden; overflow-wrap: anywhere; }
-.search-hit-with-thumb .search-hit-editor, .search-episode .search-hit-editor { padding-left: 0; }
 /* The actions of a podcast hit and of a YouTube hit (#136): Subscribe / Subscribed, Episodes. One
    line of row actions (`ghost small`), wrapping only where the text column is narrow. */
 .search-hit-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
@@ -891,8 +908,6 @@ body:not([data-auth="in"]) .page-head { display: none; }
 .search-subscribed { display: inline-flex; align-items: center; min-height: 32px; font-size: 12px;
   font-weight: 600; color: var(--ink); }
 .search-subscribed::before { content: "\2713"; margin-right: 6px; color: var(--good); }
-.search-subscribe-editor { max-width: 34em; }
-.search-subscribe-editor .narrow { max-width: 6em; }
 /* The episodes of a podcast: a nested list under the hit, separated by indentation and spacing,
    not by a line; the episodes themselves have the spacing of every other hit (#139). */
 .search-episodes { margin: 6px 0 0 28px; }
@@ -912,28 +927,18 @@ body:not([data-auth="in"]) .page-head { display: none; }
 }
 @media (max-width: 520px) {
   .search-thumb { width: 128px; }
+  /* The badge is smaller on the small picture and stays in its bottom right corner, so the 54 px icon
+     in the middle never touches it (the guard checks it, #140). */
+  .search-thumb-duration { padding: 0 4px; font-size: 11px; line-height: 1.2; }
   .search-hit-with-thumb .search-hit-row, .search-episode .search-hit-row { gap: 10px; }
 }
-.search-hit-editor { display: grid; gap: 8px; min-width: 0; max-width: 34em; padding: 4px 0 10px 34px; }
-.search-hit-editor input[type="text"], .search-hit-editor select { min-height: 44px; }
-.search-editor-target { display: grid; gap: 4px; }
-.search-editor-target .field { margin: 0; }
-.search-editor-actions { justify-content: flex-start; }
 .search-hit-result { margin: 0 0 8px 34px; font-size: 13px; }
 .search-hit-result:empty { display: none; }
 .search-bulk { margin: 10px 0 0; padding: 10px 0; border-top: 1px solid var(--line);
   display: grid; gap: 8px; }
-.search-bulk[hidden], .search-bulk-options[hidden] { display: none; }
+.search-bulk[hidden] { display: none; }
 .search-bulk-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
 .search-selection-count { margin: 0; font-size: 14px; color: var(--muted); }
-.search-bulk-options { display: grid; gap: 8px; }
-.search-bulk-fields { display: grid; gap: 8px;
-  grid-template-columns: repeat(auto-fit, minmax(14em, 1fr)); }
-.search-bulk-field { display: grid; gap: 4px; margin: 0; min-width: 0; }
-.search-bulk-field input[type="text"] { min-height: 44px; }
-.search-bulk-number { display: grid; gap: 8px; justify-items: start; }
-.search-bulk-number[hidden] { display: none; }
-.search-bulk-number .search-bulk-fields { width: 100%; }
 
 /* A phone, or any touch screen: the row is a real 44 px row; the meta and the link go under the
    title (the Download button is the ordinary primary button, 44 px on a phone). */
@@ -943,7 +948,6 @@ body:not([data-auth="in"]) .page-head { display: none; }
   .search-hit-select::before { content: none; }
   .search-hit-main { flex-direction: column; align-items: stretch; gap: 0; }
   .search-download-hit::before { content: none; }
-  .search-hit-editor { padding-left: 0; }
   .search-hit-result { margin-left: 0; }
   /* A result with a thumbnail (#135): the 44 px checkbox and the title share a centre line. */
   .search-hit-head { align-items: center; }

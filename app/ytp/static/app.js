@@ -14,6 +14,8 @@
   var dlLink = "";        // the address that was pasted
   var dlBusy = false;     // a request of the dialog is running
   var dlCatalogue = null; // {id, text}: the subscription just made, while the back-catalogue question is shown
+  var dlSearchHit = null; // set while the dialog subscribes to a hit of the search (#140 step B)
+  var dlSearchDone = null;   // what to tell the search row when that subscription is made
   var feedSerial = 0;
   var dash = null;   // the alert strip and the dashboard (dashboard.js, #38)
   var auth = null;   // sign-in, account menu, accounts page (auth.js, #44)
@@ -94,6 +96,7 @@
       return { channel: $("f-channel"), title: $("f-yt-title"), album: $("f-yt-album"), backfill: $("yt-backfill") }[field] || null;
     }
     if (dlKind === "channel") return { name: $("ch-name"), backfill: $("ch-backfill") }[field] || null;
+    if (dlKind === "show") return { name: $("sh-name"), backfill: $("sh-backfill") }[field] || null;
     if (dlKind === "feed") {
       return { name: $("f-podcast"), episode: $("pc-episode"), key: $("pc-episode"), backfill: $("pc-backfill") }[field] || null;
     }
@@ -488,6 +491,7 @@
     $("ch-backfill").value = "0";
     $("ch-resolution").value = "";
     $("ch-whole").checked = false;
+    $("sh-backfill").value = "0";
     $("pc-subscribe").checked = false;
     $("pc-backfill").value = "0";
     $("pc-all").checked = false;
@@ -528,6 +532,9 @@
 
   /* The dialog was closed (Esc, Cancel, or after success): no lookup or question goes on. */
   function onDialogClosed() {
+    if (searchPage) searchPage.dialogClosed();
+    dlSearchHit = null;
+    dlSearchDone = null;
     probeSerial += 1;
     feedSerial += 1;
     dlKind = "";
@@ -572,10 +579,81 @@
     return { link: dlLink, mediaType: mediaType(), fields: values(), highPriority: highPriority };
   }
 
+  /* A hit of the search subscribed to in the same dialog (#140 step B): a show (name and older
+     episodes) or the channel of a video (the options of the input page's channel variant, the whole
+     channel included). The page names the hit only; the server knows the feed or the channel. */
+  function openSearchSubscribe(hit, kind, opener, done) {
+    if (dlg.isOpen()) return;
+    var meta = hit.suggested_metadata || {};
+    var name = kind === "channel" ? (meta.channel || hit.title) : (meta.title || hit.title);
+    dlSearchHit = hit;
+    dlSearchDone = done;
+    dlKind = kind === "channel" ? "channel" : "show";
+    dlLink = "";
+    dlBusy = false;
+    probeSerial += 1;
+    feedSerial += 1;
+    resetDialogFields();
+    dlg.showKind(dlKind);
+    dlg.setTitle(t(kind === "channel" ? "dl.title_channel" : "dl.title_show"));
+    dlg.setSource(hit.title);
+    dlg.setNotice("");
+    dlg.setError("");
+    dlg.setLookup("", false);
+    dlg.setCancelLabel(t("btn.cancel"));
+    dlg.setSubmit(t("dl.subscribe"), false);
+    $(dlKind === "channel" ? "ch-name" : "sh-name").value = name;
+    refreshDialog();
+    dlg.open(opener);
+  }
+
+  function submitSearchSubscribe() {
+    clearErrors();
+    dlg.setError("");
+    var isChannel = dlKind === "channel";
+    var data = isChannel ? dialogValues() : {
+      name: $("sh-name").value, backfill: $("sh-backfill").value,
+    };
+    var older = String(data.backfill == null ? "" : data.backfill).trim();
+    var max = isChannel ? L.MAX_CHANNEL_BACKFILL : L.MAX_PODCAST_BACKFILL;
+    if (older !== "" && (!/^\d+$/.test(older) || +older > max)) {
+      showFieldErrors({ backfill: isChannel ? "err.int_out_of_range" : "err.int_out_of_range_20" });
+      return;
+    }
+    var body = { source: dlSearchHit.source, item_id: dlSearchHit.item_id, backfill: older === "" ? 0 : +older };
+    var folder = String(data.name || "").trim();
+    if (folder) body.name = folder;
+    if (isChannel) {
+      body.target = data.target;
+      if (data.audioOnly) body.audio_only = true;
+      if (data.subMaxHeight != null) body.max_height = data.subMaxHeight;
+    }
+    setDialogBusy(true);
+    post("/api/search/subscribe", body).then(function (reply) {
+      setDialogBusy(false);
+      if (reply.status === 201 || reply.status === 200) {
+        if (isChannel) { channelSubscribed(reply, data); return; }
+        var key = !reply.data.duplicate ? "pc.subscribed"
+          : (reply.data.other_followers > 0 ? "pc.joined" : "pc.already");
+        var shown = reply.data.title || folder || dlSearchHit.title;
+        finishDialog(t(key, { name: shown, n: reply.data.other_followers }), true, false);
+        loadSubs();
+        return;
+      }
+      if (reply.status === 422) { showFieldErrors(L.serverErrors(reply.data.detail)); return; }
+      dlg.setError(failedText(reply));
+    }).catch(function () {
+      setDialogBusy(false);
+      dlg.setError(t("result.network"));
+    });
+  }
+
   /* The dialog's own button: check, then send what Logic.dialogRequests says. */
   function onDialogSubmit() {
+    if (searchPage && searchPage.ownsDialog()) { searchPage.dialogSubmit(); return; }
     if (dlBusy) return;
     if (dlKind === "catalogue") { startCatalogue(); return; }
+    if (dlSearchHit) { submitSearchSubscribe(); return; }
     clearErrors();
     dlg.setError("");
     var data = dialogValues();
@@ -613,7 +691,9 @@
   /* Close the dialog and say what happened on the page; the link is cleared when something new
      was queued (an answer that says "already there" keeps it, as the form always did). */
   function finishDialog(text, ok, clearLink) {
+    var searchDone = dlSearchDone;   // closing forgets it
     dlg.close();
+    if (searchDone) { searchDone(text, ok); return; }
     showResult(text, ok);
     if (clearLink) $("link").value = "";
   }
@@ -1954,15 +2034,15 @@
         },
       }) : null;
     } catch (e) { auth = null; }
-    try {
-      searchPage = window.Search ? window.Search.create({
-        t: t, $: $, lang: function () { return lang; }, getJson: getJson, post: post,
-        refreshJobs: pollJobs,
-      }) : null;
-    } catch (e) { searchPage = null; }
     dlg = window.DownloadDialog.create({ $: $ });
     dlg.onSubmit(onDialogSubmit);
     dlg.onClose(onDialogClosed);
+    try {
+      searchPage = window.Search ? window.Search.create({
+        t: t, $: $, lang: function () { return lang; }, getJson: getJson, post: post,
+        refreshJobs: pollJobs, dialog: dlg, openSubscribe: openSearchSubscribe,
+      }) : null;
+    } catch (e) { searchPage = null; }
     applyLanguage();
     $("media-type").addEventListener("change", function () { clearErrors(); refreshDialog(); });
     $("ch-target").addEventListener("change", refreshDialog);

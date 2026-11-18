@@ -70,12 +70,21 @@ navigation) and needs the same login as everything else.
    per source and search are loaded (YouTube and The Pirate Bay: 100; the first because that is
    all `ytsearchN` gives, the second because apibay has no paging); at the cap the group says so
    and asks to narrow the search. *Alle auswählen* takes every hit loaded so far.
-4. Click *Herunterladen*: the target list and the metadata fields open under the row (they are not on
-   the page before). Choose the target that fits the result (movies, series, audiobooks or music for
-   a torrent; also video for a direct file; video or music for YouTube) and check the
-   prefilled metadata fields (title/year, author/title, artist/album, season/episode or channel).
-   Confirming queues a job and shows its number; if the same result is already queued, the page
-   shows that job instead of queueing a second one.
+4. Click *Herunterladen* (or the picture's icon): the **download dialog** opens (#140; the one
+   window of the input page, see [design.md](design.md#the-dialog-140)). The target list and the
+   metadata fields are in it, not on the page. Choose the target that fits the result (movies,
+   series, audiobooks or music for a torrent; also video for a direct file; video or music for
+   YouTube) and check the prefilled metadata fields (title/year, author/title, artist/album,
+   season/episode or channel). Confirming queues a job and shows its number in the hit's row; if the
+   same result is already queued, the page shows that job instead of queueing a second one.
+   **A selection** (the checkboxes, *Alle auswählen*, *Alle dieser Quelle auswählen*) shows the
+   floating button *Herunterladen (n)* at the bottom right, which opens the same dialog: one
+   section per kind of download (torrents, direct files, YouTube videos), each with its own target
+   list and the optional fields once for the whole section (empty = each hit's own suggestion).
+   The hits are sent one by one, with the progress in the dialog and a result line on every row;
+   if one fails, the dialog stays open with the summary and the failed hits. What is sent is
+   exactly what the inline editor and the bulk bar sent before (`POST /api/search/download`, one
+   body per hit; a test compares them with the old merge of the shared and the own values).
    A direct download is exactly one episode, so for the target *series* its field reads
    *Folge (Nummer)* and an empty one is refused (only a torrent may name a whole season). The
    MediathekView adapter fills season and episode from the title where it says them (`S01E03`,
@@ -84,8 +93,8 @@ navigation) and needs the same login as everything else.
    **Numbering a season (#101):** when several direct hits are ticked with the target *series* and
    some have no episode number, *Fehlende Folgen durchnummerieren* appears. It numbers those hits
    by broadcast date, oldest first, from the chosen first number, in the chosen season. The
-   numbers show up in each hit's own fields and can be changed there; nothing is sent until
-   *Ausgewählte herunterladen* is pressed. A number that is already there (from the title or typed)
+   numbers show up in a list of the numbered episodes in the dialog and can be changed there;
+   nothing is sent until the dialog's *Herunterladen (n)* is pressed. A number that is already there (from the title or typed)
    is never changed, and numbers that other hits of the season hold are skipped. If an episode is
    still missing when sending, the message names the hit and says that Mediathek episodes need a
    number. The job list tells the episodes apart (`Direct - <show> S01E03`).
@@ -140,7 +149,10 @@ addresses). The adapter asks for `extmetadata` neither in search nor in resolve 
 A hit of the `podcastindex` source is a **show** (hit kind `podcast`), with its artwork, author,
 number of episodes, last update and a description. It cannot be selected or downloaded as a file.
 Its actions are **Subscribe** (and "Subscribed" when the account follows it already) and
-**Episodes**; a YouTube video hit also gets **Subscribe to channel**.
+**Episodes**; a YouTube video hit also gets **Subscribe to channel**. Both Subscribe buttons open
+the download dialog's podcast or channel variant (the same fields and request code as the input
+page; the channel one has the resolution, the older videos and *Gesamten Kanal laden* too), and
+an episode's icon opens the dialog for that one episode (#140).
 
 * **The key.** The API wants a key and secret that the owner registers at podcastindex.org and
   enters as `PODCASTINDEX_API_KEY` and `PODCASTINDEX_API_SECRET` in `.env` (see
@@ -223,8 +235,8 @@ out with the reason) and the hits of every switched-on source. A hit is rendered
 source's `allowed_hosts` (and then with `rel="noopener noreferrer"`). A failing source is a
 visible warning in its own group, next to the other sources' hits.
 
-The Download button opens the existing metadata fields (title/year, author/title, ...) prefilled
-from the hit's `suggested_metadata`; confirming sends
+The Download button opens the download dialog with the metadata fields (title/year, author/title,
+...) prefilled from the hit's `suggested_metadata` (`static/search_dialog.js`); confirming sends
 `{source, item_id, target, metadata}` to `POST /api/search/download`. The browser never sends a
 download address. Changes to `static/search.js` keep the CSP (`script-src 'self'`, no inline
 code) as it is.

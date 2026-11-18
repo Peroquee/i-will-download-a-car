@@ -164,5 +164,12 @@
   "bottomGap": 8,
   "footPadding": 30,
   "why": "one dialog look for the download dialog, the subscription Settings window and the How-to guide (#140)"
+ },
+ "thumbs": {
+  "selector": ".search-thumb",
+  "badge": ".search-thumb-duration",
+  "icon": ".search-thumb-download",
+  "cornerTolerance": 2,
+  "why": "the bigger centred icon (#139) and the duration badge must not meet, on a phone either (#140)"
  }
 }
