@@ -660,3 +660,47 @@ def test_a_source_without_a_key_is_greyed_out_with_the_hint_and_is_not_ticked():
     assert first["disabled"] is True
     assert first["checked"] is False
     assert first["attrs"]["title"] == "API key missing"
+
+
+@needs_node
+def test_the_admins_switches_show_the_missing_key_and_cannot_switch_it_on():
+    sources = {
+        "sources": [
+            {
+                "name": "podcastindex",
+                "label": "Podcast Index",
+                "enabled": False,
+                "available": False,
+                "unavailable_reason": "api_key_missing",
+                "enabled_by_default": True,
+                "kinds": ["podcast"],
+                "allowed_hosts": ["podcastindex.org"],
+                "default_target": "podcast",
+            },
+            {
+                "name": "archive",
+                "label": "Archive",
+                "enabled": True,
+                "enabled_by_default": True,
+                "kinds": ["direct"],
+                "allowed_hosts": ["archive.example"],
+                "default_target": "movies",
+            },
+        ]
+    }
+    out = page(
+        "/settings",
+        "#sources",
+        answers={"/api/search/sources": sources},
+        steps=[
+            {"read": "#settings-sources-list"},
+            {"read": "#settings-source-podcastindex"},
+            {"read": "#settings-source-archive"},
+        ],
+    )
+    assert out["errors"] == [], out["errors"]
+    text = out["reads"]["#settings-sources-list"]["text"]
+    assert "API key missing (set it in .env)" in text
+    assert out["reads"]["#settings-source-podcastindex"]["disabled"] is True
+    assert out["reads"]["#settings-source-podcastindex"]["checked"] is False
+    assert out["reads"]["#settings-source-archive"]["disabled"] is False

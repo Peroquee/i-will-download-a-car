@@ -62,6 +62,7 @@ class FakeAdapter:
     error: Exception | None = None  # raised by search() instead of answering
     honour_deadline: bool = True
     total: object = None  # what the source says the whole query has (#104); None = it does not say
+    unavailable: str | None = None  # why the source cannot be used (a missing key, #136)
     plans: dict[str, DownloadPlan] = field(default_factory=dict)
     queries: list[str] = field(default_factory=list)
     offsets: list[int] = field(default_factory=list)
@@ -101,7 +102,13 @@ class FakeAdapter:
 def fake_registry(*adapters: FakeAdapter) -> tuple[RegisteredSource, ...]:
     """A registry whose factories hand out exactly these adapter objects."""
     return tuple(
-        RegisteredSource(spec=adapter.spec, factory=(lambda ctx, a=adapter: a))
+        RegisteredSource(
+            spec=adapter.spec,
+            factory=(lambda ctx, a=adapter: a),
+            unavailable=(lambda settings, a=adapter: a.unavailable)
+            if adapter.unavailable
+            else None,
+        )
         for adapter in adapters
     )
 

@@ -306,3 +306,16 @@ Search For Pictures
     Press Key    id:search-query    \\13
     Wait Until Keyword Succeeds    20s    0.5s    Element Should Be Visible    css:#search-group-pics-hits li.search-hit
     Wait Until Keyword Succeeds    10s    0.5s    The Pictures Of The Results Have Arrived
+
+Element Count Should Be
+    [Arguments]    ${locator}    ${expected}
+    ${count}=    Get Element Count    ${locator}
+    Should Be Equal As Integers    ${count}    ${expected}
+
+Search For Podcasts
+    [Documentation]    The query the podcast source answers ("podcasts"); the Archive answers it too, so its YouTube-like hit is
+    ...    on the page as well (#136).
+    Input Text    id:search-query    podcasts
+    Press Key    id:search-query    \\13
+    Wait Until Keyword Succeeds    20s    0.5s    Element Should Be Visible    css:#search-group-podcastindex-hits li.search-hit
+    Wait Until Keyword Succeeds    10s    0.5s    The Pictures Of The Results Have Arrived

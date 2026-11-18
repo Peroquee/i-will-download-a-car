@@ -137,6 +137,35 @@ without pictures (MediathekView, Pirate Bay) keeps the compact one-line row and 
   computer, 44 px on a phone and on a touch screen (the same touch rule as every control). The guard
   lists it as its own variant, reserved for `button.search-thumb-download`.
 
+## Podcasts in the search (#136)
+
+A podcast hit is a show, so it gets the picture row of #135 **without** a checkbox and without the
+download icon: the artwork (the neutral box when it has none), the title, a meta line (author,
+number of episodes, last update, the link to the source), a description, and a line of actions:
+
+- **Subscribe** (`ghost small`) opens the subscribe editor under the row, built like the download
+  editor (`label.field`, the existing inputs, `primary` confirm and `ghost` cancel): the folder
+  name and "also take older episodes" (0 to 20). When the account already follows the show the button
+  is replaced by the plain text "Subscribed" (`.search-subscribed`, a tick and a semibold 12 px text,
+  as high as the button it replaces). The result line under the row says what happened, with the
+  texts of the subscription pages.
+- **Episodes** (`ghost small`, the arrow of "Search options") opens the list of the newest 5
+  episodes under the show, indented, separated by a line; **+20 more** (`ghost small`) adds 20 per
+  click until the list ends. An episode is a picture row like a hit's: its own picture or the show's,
+  the duration badge, the **download icon** (the `search-thumb-download` variant, no new one) and a
+  result line; no checkbox, no editor (one click queues it, the row says "queued as job #N" or that
+  it is already in the system).
+- A YouTube video hit also gets **Subscribe to channel** (`ghost small`) in its text column, with the
+  editor of the channel options (name, older videos, type video or podcast, audio only).
+- A show is not a file: a source of shows has no "Select all", and the bulk selection never holds one.
+- A source without its API key stays in the list, greyed out, with "API key missing" in the place of
+  "Switched off by an admin" (also in the admin's list); it is a hint, never an error colour.
+
+No new button variant, frame or size: every action is an existing `ghost small` row action and the
+episode icon is the #135 variant. The guard checks a show with its actions, the open subscribe
+editor, the open episode list (on a computer also with the pointer on an episode) and the video's
+channel editor, on a computer and on a phone.
+
 ## Surfaces (#134)
 
 The page sits on `--bg`, a little darker than before. The navigation — the computer's `.sidebar`
@@ -200,7 +229,8 @@ when the focused element of a screen is no control and has an outline or a shado
 On a computer (default window) and on a phone (360 px), for every page and tab, the sign-in page,
 and the open states (the cancel question, the two-step remove, the subscription Settings window and
 the how-to window), and for the search results with pictures (mixed with a source without, the
-second one with the pointer on a picture so the icon shows):
+second one with the pointer on a picture so the icon shows) and the podcast results (#136: a show,
+its subscribe editor, its open episodes and the channel editor of a video):
 
 - **frame**: a visible element that is not on the `framed` list has a border on three or more sides,
   or rounded corners together with a border or a background;

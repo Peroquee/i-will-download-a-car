@@ -100,8 +100,8 @@ database (`app_state`, key `search.<name>.enabled`) and wins over `.env`.
 ## The sources
 
 The registry holds #92 Internet Archive, #93 MediathekView, #94 YouTube (off by default),
-#98 LibriVox, #99 Wikimedia Commons and The Pirate Bay (testing only, off by default). This
-table lists every merged adapter.
+#98 LibriVox, #99 Wikimedia Commons, #136 Podcast Index (needs an API key) and The Pirate Bay
+(testing only, off by default). This table lists every merged adapter.
 
 | Name | What | Legal basis | Download kind |
 |---|---|---|---|
@@ -110,6 +110,7 @@ table lists every merged adapter.
 | `youtube` | Public video search through yt-dlp's `ytsearchN:`, at most 100 hits (off by default) | Standard YouTube licence; public search results only | `youtube` |
 | `librivox` | LibriVox: public-domain audiobooks read by volunteers, through its JSON API | LibriVox releases every recording into the public domain; the hit carries no licence (#121) | torrent, direct |
 | `wikimedia_commons` | Wikimedia Commons: freely licensed video and audio files through the MediaWiki API | Free licences, one per file; the app does not read or carry them (#121) | `direct` |
+| `podcastindex` | Podcast Index (`podcastindex.org`): shows and their episodes through its JSON API, **needs the owner's API key** (#136) | An open directory of public podcast feeds; subscribing and downloading use the show's own feed, not a file from the directory | `podcast` (subscribe, per-episode download) |
 | `piratebay` | The Pirate Bay, through the JSON API its own front end uses (`apibay.org`); **testing only, off by default** | **None stated.** Only content that may legally be downloaded (free software, public domain, Creative Commons) may be fetched — see the warning below | `torrent` (magnet) |
 
 LibriVox's API has a documented `id` lookup, so `resolve()` asks for the single record again
@@ -128,6 +129,48 @@ Wikimedia Commons is asked through its MediaWiki API only, with one request per 
 `upload.wikimedia.org` — a file served from anywhere else is skipped in the list and refused when
 a download is prepared (the description pages on `commons.wikimedia.org` are not download
 addresses). The adapter asks for `extmetadata` neither in search nor in resolve (#121).
+
+### Podcasts in the search (#136)
+
+A hit of the `podcastindex` source is a **show** (hit kind `podcast`), with its artwork, author,
+number of episodes, last update and a description. It cannot be selected or downloaded as a file.
+Its actions are **Subscribe** (and "Subscribed" when the account follows it already) and
+**Episodes**; a YouTube video hit also gets **Subscribe to channel**.
+
+* **The key.** The API wants a key and secret that the owner registers at podcastindex.org and
+  enters as `PODCASTINDEX_API_KEY` and `PODCASTINDEX_API_SECRET` in `.env` (see
+  [configuration.md](configuration.md)). Without both, the source is listed as unavailable
+  ("API key missing"): greyed out on the search page and in the admin's source list, never asked,
+  not switchable (`PATCH /api/settings/search` answers 409 with the reason) and no error; the app
+  starts as usual. The values live in `Settings` with `repr=False`, are only in the request
+  headers and never in a log, an error, a message or a test (tests use made-up values).
+* **The headers.** `X-Auth-Date`, `X-Auth-Key` and `Authorization` (SHA-1 of key + secret + date)
+  are handed to `SafeFetcher` as `extra_headers` **bound to the exact host `api.podcastindex.org`
+  over https**: any other host, a redirect target included, gets none of them.
+* **Nothing from the browser.** The page names a hit by `{source, item_id}`. The feed address, the
+  channel id and an episode's guid and file are kept server-side (`SearchService.hit_index`, like
+  the thumbnail addresses, one hour) and looked up again; an unknown or forgotten hit is a 404.
+  `POST /api/search/subscribe` ends in the same functions as the subscription pages
+  (`podcasts_api.subscribe_podcast`, `subscriptions_api.subscribe_channel`): the same options,
+  limits, followers and errors, and the feed is read through the podcast feed client
+  (`SafeFetcher`, the existing feed checks). Whether the account follows a hit is added to the
+  answer per request, because the cached hits are shared between accounts.
+* **Episodes.** `POST /api/search/episodes` lists the newest 5, then 20 per request, at most 100
+  of a show (the directory has no offset: the adapter asks for `offset + limit` and keeps the
+  tail), through the source's token bucket and a ten-minute cache. An episode is downloaded with
+  `POST /api/search/episode-download`, which reads the show's feed itself and picks the episode by
+  the app's own `episode_key`, so an episode that the input page or a subscription queued is a
+  duplicate here too, and one the feed no longer lists is a clear 404.
+* **Artwork from any host.** A show's artwork lives on the show's own host or CDN, so no list of
+  `thumbnail_hosts` can name them. This one source therefore has `thumbnail_any_host` (a reviewed
+  exception: `SourceSpec` refuses the flag for any other source name, and the registry test pins
+  it). It is acceptable for the same reason the subscription logos of #133 are: those already come
+  from arbitrary feed hosts through the same `SafeFetcher`. The fetch is https only, public
+  addresses only (checked again on every hop), at most three redirects, 512 KB and magic bytes,
+  over the same egress as the podcast feeds, and it carries no credentials or cookies.
+* **The recorded answers** under `tests/fixtures/search/podcastindex/` are written by hand from
+  the documented shapes (recording needs the key); `scripts/dev/record_search_podcastindex.py`
+  replaces them with real ones when the owner runs it with his key.
 
 ### The Pirate Bay (testing only)
 
@@ -331,6 +374,9 @@ Every merge request that adds or changes a source answers each point, in the des
 - [ ] The `User-Agent` is honest: it names this project and a way to reach the owner.
 - [ ] The rate limit is implemented through the service's token bucket and tested.
 - [ ] `allowed_hosts` is minimal: only the hosts downloads really come from.
+- [ ] If the source needs an API key: it is read from `Settings` (`repr=False`), the source is
+      unavailable without it, the credentials are only sent through `extra_headers` bound to the
+      API's exact host, and no test, log or message holds a real value.
 - [ ] If the source has thumbnails: `thumbnail_hosts` is minimal and exact, the address is built
       from the validated id or checked against it, and no page is scraped for an image.
 - [ ] Fixtures are recorded with a script under `scripts/dev/`; no test uses the network.
