@@ -3,16 +3,18 @@
 GET  /api/search/sources          any account: every source with name, label, on/off, kinds,
                                   allowed hosts (the page checks result links against them) and
                                   default target. No secrets, no internals.
-POST /api/search                  any account: {"query", "sources"?: [names],
-                                  "page"?: {name: 1..10}} (50 hits per page, 500 per source) ->
-                                  {"results": [...], "warnings": [{"source", "message"}],
-                                   "sources": [the ones asked],
-                                   "more": {name: a next page exists},
-                                   "capped": {name: it exists but the 500 cap stops it},
-                                   "total": {name: hits of the whole query, or null when
-                                             the source does not say}}
-                                  422 bad query, unknown source or bad page, 429 a search of
-                                  this account is still running, 503 no source is switched on
+POST /api/search                  any account: {"query", "sources"?: [names]}. With
+                                  `Accept: application/x-ndjson` the answer is NDJSON: a start
+                                  event (10 hits per source, #142), one source event as soon as
+                                  each source answers, then done. Without that header it is the
+                                  older one-answer JSON (50 hits per page, `page` as before).
+                                  422 bad query/source/page, 429 a search of this account is
+                                  still running, 503 no source is switched on.
+POST /api/search/slice            any account: {"query", "sources"?: [names], "offset": 0..,
+                                  "limit": 1..50} -> the next slice of the same search (25 more
+                                  for "load more"), the JSON shape with results/warnings/more/
+                                  capped/total. 422 bad query/source/offset/limit, 429 another
+                                  query of this account is still running, 503 no source is on.
 GET  /api/search/thumb?source=&item_id=
                                   any account: the picture of a hit of a recent search (#135), from
                                   the disk cache or fetched from the source; PNG, JPEG or WebP,
@@ -38,8 +40,9 @@ import asyncio
 import logging
 
 from fastapi import FastAPI, Query, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt, StrictStr
+from starlette.background import BackgroundTask
 
 from . import search_download, search_podcasts
 from .apiutil import problem
@@ -66,9 +69,25 @@ class SearchRequest(BaseModel):
     query: StrictStr
     # Left out = every switched-on source. Names only; the service refuses unknown ones (422).
     sources: list[StrictStr] | None = None
-    # The page (1-based, 50 hits each) of the sources that are not on their first: {"name": 2}.
-    # Strict integers; the range (1..MAX_PAGES) and the names are checked by the service (422).
+    # The old JSON answer's page (1-based, 50 hits each); kept for clients that still use it.
     page: dict[StrictStr, StrictInt] | None = None
+
+
+class SearchStreamRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    query: StrictStr
+    sources: list[StrictStr] | None = None
+
+
+class SearchSliceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    query: StrictStr
+    sources: list[StrictStr] | None = None
+    # The slice of the same search: 0-based offset into the source's list and how many hits.
+    offset: StrictInt = 0
+    limit: StrictInt = 25
 
 
 class SourceSwitch(BaseModel):
@@ -89,7 +108,11 @@ async def list_sources(request: Request) -> JSONResponse:
     return JSONResponse({"sources": service.sources_view()})
 
 
-async def search(body: SearchRequest, request: Request) -> JSONResponse:
+async def search(body: SearchRequest, request: Request) -> Response:
+    """The search. `Accept: application/x-ndjson` streams each source as it answers (#142); a
+    client that does not ask for NDJSON gets the older one-answer JSON (50 hits per page)."""
+    if "application/x-ndjson" in request.headers.get("accept", ""):
+        return await search_stream(body, request)
     service = _service(request)
     if service is None:
         return problem(503, "the search is not available yet; see /health")
@@ -100,6 +123,54 @@ async def search(body: SearchRequest, request: Request) -> JSONResponse:
     try:
         outcome = await service.search(
             body.query, request.state.account.id, sources=body.sources, pages=body.page
+        )
+    except (InvalidQuery, InvalidPage, UnknownSource) as error:
+        return problem(422, str(error))
+    except SearchBusy as error:
+        return problem(429, str(error))
+    except NoSourceEnabled as error:
+        return problem(503, str(error))
+    return JSONResponse(outcome.as_dict())
+
+
+async def search_stream(body: SearchStreamRequest, request: Request) -> Response:
+    """The first answer of the page, source by source (#142): NDJSON, each as soon as ready."""
+    service = _service(request)
+    if service is None:
+        return problem(503, "the search is not available yet; see /health")
+    if body.sources is not None and len(body.sources) > MAX_SOURCES:
+        return problem(422, "too many sources")
+    try:
+        stream = service.open_stream(
+            body.query, request.state.account.id, sources=body.sources
+        )
+    except (InvalidQuery, InvalidPage, UnknownSource) as error:
+        return problem(422, str(error))
+    except SearchBusy as error:
+        return problem(429, str(error))
+    except NoSourceEnabled as error:
+        return problem(503, str(error))
+    return StreamingResponse(
+        stream.events(),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+        background=BackgroundTask(stream.close),
+    )
+
+
+async def search_slice(body: SearchSliceRequest, request: Request) -> JSONResponse:
+    service = _service(request)
+    if service is None:
+        return problem(503, "the search is not available yet; see /health")
+    if body.sources is not None and len(body.sources) > MAX_SOURCES:
+        return problem(422, "too many sources")
+    try:
+        outcome = await service.slice(
+            body.query,
+            request.state.account.id,
+            sources=body.sources,
+            offset=body.offset,
+            limit=body.limit,
         )
     except (InvalidQuery, InvalidPage, UnknownSource) as error:
         return problem(422, str(error))
@@ -170,6 +241,7 @@ async def switch_source(body: SourceSwitch, request: Request) -> JSONResponse:
 def register(app: FastAPI) -> None:
     app.add_api_route("/api/search/sources", list_sources, methods=["GET"])
     app.add_api_route("/api/search", search, methods=["POST"])
+    app.add_api_route("/api/search/slice", search_slice, methods=["POST"])
     app.add_api_route("/api/search/thumb", thumbnail, methods=["GET"])
     app.add_api_route("/api/settings/search", switch_source, methods=["PATCH"])
     search_download.register(app)

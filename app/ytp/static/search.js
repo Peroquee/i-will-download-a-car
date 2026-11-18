@@ -13,10 +13,12 @@
    details are not recognised asks for them, and the hits are sent one after another through the
    existing route. The summary counts what happened.
 
-   Since #102 the hits are grouped by source (one heading, its warning, its buttons) and each
-   source can load more: 50 hits per page through `POST /api/search` with `page`, "load all" fetches
-   page after page (the server paces them by the source's rate limit) up to the cap the server
-   reports, and the user can stop it. The licence is not shown: the app is private.
+   Since #102 the hits are grouped by source (one heading, its warning, its buttons); since #142
+   each source arrives in its own NDJSON event as soon as it answers, and the first answer shows
+   10 hits. "Load more" adds 25 through `POST /api/search/slice`; the server takes them from the
+   cached source page (a whole page is asked only when the slice runs past it). "Load all" repeats
+   those slices (the server paces the source) up to the cap it reports, and the user can stop it.
+   The licence is not shown: the app is private.
 
    Since #104 the page is compact: the sources sit in a collapsible "Search options" panel, a hit
    is one line (checkbox, title, small meta, Download), the target and the metadata fields appear
@@ -27,6 +29,7 @@
 
   var L = root.Logic;
   var Collapse = root.Collapse;
+  var MORE_SLICE = 25;   // every "load more" adds this many hits (#142)
 
   function create(ctx) {
     var t = ctx.t;
@@ -564,11 +567,13 @@
         image.setAttribute("loading", "lazy");
         image.setAttribute("decoding", "async");
         image.addEventListener("error", function () { box.classList.add("search-thumb-missing"); });
+        image.addEventListener("load", function () { image.classList.add("search-thumb-loaded"); });
         image.setAttribute(
           "src",
           "/api/search/thumb?source=" + encodeURIComponent(hit.source) +
             "&item_id=" + encodeURIComponent(hit.item_id)
         );
+        if (image.complete) image.classList.add("search-thumb-loaded");
         box.appendChild(image);
       } else {
         box.classList.add("search-thumb-missing");   // a show without artwork: the neutral box
@@ -1200,16 +1205,42 @@
         made.push({
           name: name,
           hits: hits,
-          page: 1,
           more: more[name] === true,
           capped: capped[name] === true,
           total: knownTotal(totals[name]),
           warning: warning ? String(warning.message) : "",
           status: null,   // {key, vars, kind}: re-applied after a language switch
           collapsed: false,   // only the header is shown (#130); a new search opens every section
+          loading: false,
         });
       });
       return made;
+    }
+
+    /* The sections of the sources that are still being asked (#142): one quiet "loading …" line
+       each, in the registry order the page got from GET /api/search/sources. */
+    function makeLoadingGroups(names) {
+      return names.map(function (name) {
+        return {
+          name: name, hits: [], more: false, capped: false, total: null, warning: "",
+          status: null, collapsed: false, loading: true,
+        };
+      });
+    }
+
+    function groupByName(name) {
+      for (var i = 0; i < (groups || []).length; i += 1) {
+        if (groups[i].name === name) return groups[i];
+      }
+      return null;
+    }
+
+    function dropGroup(group) {
+      var run = groupRuntime[group.name];
+      if (run && run.section.parentNode) run.section.parentNode.removeChild(run.section);
+      delete groupRuntime[group.name];
+      var index = groups.indexOf(group);
+      if (index >= 0) groups.splice(index, 1);
     }
 
     function setGroupStatus(group, key, vars, kind) {
@@ -1254,10 +1285,12 @@
     function refreshGroup(group) {
       var run = groupRuntime[group.name];
       if (!run) return;
-      run.count.textContent = L.searchCounter(
+      run.loading.hidden = !group.loading;
+      run.loading.textContent = group.loading ? t("search.loading_line") : "";
+      run.count.textContent = group.loading ? "" : L.searchCounter(
         group.hits.length, group.total, group.more, ctx.lang(), t
       );
-      var known = group.total !== null && group.total > 0;
+      var known = !group.loading && group.total !== null && group.total > 0;
       run.progress.hidden = !known;
       if (known) {
         var max = Math.max(group.total, group.hits.length);
@@ -1267,7 +1300,7 @@
       run.warning.textContent = group.warning
         ? t("search.source_error", { label: sourceLabel(group.name), message: group.warning })
         : "";
-      run.select.hidden = group.hits.length === 0;
+      run.select.hidden = group.loading || group.hits.length === 0;
       /* A hit that is already on the page keeps its row (selection, editor, result line); only
          the order is set again, which also puts a newly loaded older episode in its place. */
       shownHits(group).forEach(function (hit) {
@@ -1373,6 +1406,10 @@
       warning.id = "search-group-" + group.name + "-warning";
       warning.setAttribute("role", "alert");
       body.appendChild(warning);
+      var loading = el("p", "note search-group-loading");
+      loading.id = "search-group-" + group.name + "-loading";
+      loading.setAttribute("role", "status");
+      body.appendChild(loading);
       var list = el("ol", "search-group-hits");
       list.id = "search-group-" + group.name + "-hits";
       body.appendChild(list);
@@ -1392,7 +1429,7 @@
       groupRuntime[group.name] = {
         section: section, count: count, picked: picked, progress: progress, select: select,
         more: more, all: all, cancel: cancel, status: status, warning: warning, list: list,
-        foot: foot, toggle: toggle, body: body,
+        loading: loading, foot: foot, toggle: toggle, body: body,
       };
       toggle.addEventListener("click", function () { setCollapsed(group, !group.collapsed); });
       setCollapsed(group, group.collapsed, false);
@@ -1418,14 +1455,15 @@
 
     /* ---- loading more ---- */
 
-    /* The next page of one source: resolves {ok, added}. A failure is the group's status (and its
-       warning when the source said why); the loaded hits stay. */
+    /* The next 25 hits of one source (#142): resolves {ok, added}. The server takes them from
+       the cached source page when it can; only when that slice runs past it is the source asked
+       for another whole page. A failure is the group's status (and its warning when the source
+       said why); the loaded hits stay. */
     function loadPage(group) {
-      var page = group.page + 1;
-      var pages = {};
-      pages[group.name] = page;
-      return ctx.post("/api/search", { query: lastQuery, sources: [group.name], page: pages })
-        .then(function (reply) {
+      var offset = group.hits.length;
+      return ctx.post("/api/search/slice", {
+        query: lastQuery, sources: [group.name], offset: offset, limit: MORE_SLICE,
+      }).then(function (reply) {
           if (reply.status !== 200 || !reply.data || typeof reply.data !== "object") {
             setGroupStatus(group, null);
             group.warning = errorText(reply, "search.group_failed");
@@ -1449,7 +1487,7 @@
             group.hits.push(hit);
             added += 1;
           });
-          group.page = page;
+          group.loading = false;
           group.more = data.more && data.more[group.name] === true;
           group.capped = data.capped && data.capped[group.name] === true;
           if (data.total && typeof data.total === "object") {
@@ -1907,6 +1945,148 @@
 
     /* ------------------------------------------------------------ the search */
 
+    /* The old JSON answer (the node harness and a cached page use it) as the events of the stream:
+       one start, one source per answer, done (#142). This keeps the page working when the response
+       has no readable body (the test DOM) and makes the transition from the old route harmless. */
+    function legacyEvents(data) {
+      data = data && typeof data === "object" ? data : {};
+      var results = Array.isArray(data.results) ? data.results : [];
+      var warnings = Array.isArray(data.warnings) ? data.warnings : [];
+      var names = Array.isArray(data.sources) ? data.sources.slice() : [];
+      results.forEach(function (hit) {
+        if (names.indexOf(hit.source) < 0) names.push(hit.source);
+      });
+      warnings.forEach(function (warning) {
+        if (names.indexOf(warning.source) < 0) names.push(warning.source);
+      });
+      var more = data.more && typeof data.more === "object" ? data.more : {};
+      var capped = data.capped && typeof data.capped === "object" ? data.capped : {};
+      var totals = data.total && typeof data.total === "object" ? data.total : {};
+      var events = [{ type: "start", sources: names, offset: 0, limit: 10 }];
+      names.forEach(function (name) {
+        var warning = warnings.filter(function (item) { return item.source === name; })[0];
+        var event = {
+          type: "source",
+          source: name,
+          results: results.filter(function (hit) { return hit.source === name; }),
+          more: more[name] === true,
+          capped: capped[name] === true,
+          total: knownTotal(totals[name]),
+        };
+        if (warning) event.warning = String(warning.message);
+        events.push(event);
+      });
+      events.push({ type: "done" });
+      return events;
+    }
+
+    /* The first answer of one search as NDJSON (#142): a fast source's section appears while a
+       slow one still says "loading …". */
+    function streamSearch(query, names, onEvent) {
+      return fetch("/api/search", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Accept": "application/x-ndjson", "Content-Type": "application/json" },
+        body: JSON.stringify({ query: query, sources: names }),
+      }).then(function (response) {
+        if (response.status !== 200) {
+          return response.json().catch(function () { return {}; }).then(function (data) {
+            var error = new Error("search failed");
+            error.reply = { status: response.status, data: data };
+            throw error;
+          });
+        }
+        if (!response.body || typeof response.body.getReader !== "function") {
+          return response.json().then(function (data) {
+            legacyEvents(data).forEach(onEvent);
+          });
+        }
+        var reader = response.body.getReader();
+        var decoder = new TextDecoder();
+        var buffer = "";
+        function pump() {
+          return reader.read().then(function (part) {
+            if (part.done) {
+              buffer += decoder.decode();
+              if (buffer.trim()) onEvent(JSON.parse(buffer));
+              return null;
+            }
+            buffer += decoder.decode(part.value, { stream: true });
+            var lines = buffer.split("\n");
+            buffer = lines.pop();
+            lines.forEach(function (line) {
+              line = line.trim();
+              if (line) onEvent(JSON.parse(line));
+            });
+            return pump();
+          });
+        }
+        return pump();
+      });
+    }
+
+    function loadingGroup(name) { return makeLoadingGroups([name])[0]; }
+
+    /* One event of the stream: a section appears, fills, or says why it cannot (#142). */
+    function applyStreamEvent(event) {
+      if (!event || typeof event !== "object") return;
+      if (!groups) groups = [];
+      if (event.type === "start") {
+        var wanted = Array.isArray(event.sources) ? event.sources : [];
+        var same = groups.length === wanted.length && wanted.every(function (name, index) {
+          return groups[index] && groups[index].name === name;
+        });
+        if (!same) {
+          var previous = groups;
+          groups = wanted.map(function (name) {
+            for (var i = 0; i < previous.length; i += 1) {
+              if (previous[i].name === name) return previous[i];
+            }
+            return loadingGroup(name);
+          });
+          renderResults();
+        }
+        return;
+      }
+      if (event.type !== "source") return;
+      var group = groupByName(event.source);
+      if (!group) {
+        group = loadingGroup(event.source);
+        groups.push(group);
+      }
+      group.loading = false;
+      group.warning = event.warning ? String(event.warning) : "";
+      group.hits = event.warning ? [] : (Array.isArray(event.results) ? event.results : []);
+      group.more = event.warning ? false : event.more === true;
+      group.capped = event.warning ? false : event.capped === true;
+      group.total = event.warning ? null : knownTotal(event.total);
+      if (!group.hits.length && !group.warning) dropGroup(group);
+      else refreshGroup(group);
+      updateBulk();
+      var count = totalHits();
+      if (count) setStatus("search.hits", { n: count }, "ok");
+    }
+
+    function finishSearch() {
+      busy = false;
+      $("search-submit").disabled = false;
+      $("search-results").setAttribute("aria-busy", "false");
+      updateGroupControls();
+      var count = totalHits();
+      if (count) setStatus("search.hits", { n: count }, "ok");
+      else setStatus("search.none", null, "bad");
+      if (typeof statusNode().focus === "function") statusNode().focus();
+    }
+
+    function failSearch(text) {
+      busy = false;
+      $("search-submit").disabled = false;
+      $("search-results").setAttribute("aria-busy", "false");
+      updateGroupControls();
+      setStatusText(text, "bad");
+      if (typeof statusNode().focus === "function") statusNode().focus();
+    }
+
     function onSubmit(event) {
       event.preventDefault();
       if (busy) return;
@@ -1927,39 +2107,20 @@
       busy = true;
       $("search-submit").disabled = true;
       list.setAttribute("aria-busy", "true");
-      list.textContent = "";
-      groups = null;
+      groups = makeLoadingGroups(names);
       groupRuntime = {};
+      serial = 0;
+      hitRuntime = {};
       resetSelection();
+      lastQuery = query;
+      renderResults();
       updateBulk();
       setStatus("search.searching", null, "");
       if (typeof statusNode().focus === "function") statusNode().focus();
-      ctx.post("/api/search", { query: query, sources: names }).then(function (reply) {
-        busy = false;
-        $("search-submit").disabled = false;
-        list.setAttribute("aria-busy", "false");
-        if (reply.status === 200) {
-          lastQuery = query;
-          groups = makeGroups(reply.data && typeof reply.data === "object" ? reply.data : {});
-          renderResults();
-          var count = totalHits();
-          if (count) setStatus("search.hits", { n: count }, "ok");
-          else setStatus("search.none", null, "bad");
-        } else {
-          groups = null;
-          renderResults();
-          setStatusText(errorText(reply, "search.failed"), "bad");
-        }
-        updateGroupControls();
-        if (typeof statusNode().focus === "function") statusNode().focus();
-      }).catch(function () {
-        busy = false;
-        $("search-submit").disabled = false;
-        list.setAttribute("aria-busy", "false");
-        groups = null;
-        renderResults();
-        setStatusText(t("search.failed") + " " + t("result.network"), "bad");
-        if (typeof statusNode().focus === "function") statusNode().focus();
+      streamSearch(query, names, applyStreamEvent).then(finishSearch).catch(function (error) {
+        var reply = error && error.reply;
+        failSearch(reply ? errorText(reply, "search.failed")
+          : t("search.failed") + " " + t("result.network"));
       });
     }
 

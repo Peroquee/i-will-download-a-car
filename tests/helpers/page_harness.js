@@ -183,14 +183,38 @@ const navigator = { language };
 function responseFor(body) {
   let status = body !== null ? 200 : 404;
   if (body && typeof body === "object" && "__status" in body) { status = body.__status; body = body.body; }
+  if (body && typeof body === "object" && "__stream" in body) {
+    const lines = body.__stream.map((event) => (typeof event === "string" ? event : JSON.stringify(event)));
+    let next = 0;
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      body: {
+        getReader() {
+          return {
+            read() {
+              if (next >= lines.length) return Promise.resolve({ done: true });
+              return Promise.resolve({ done: false, value: Buffer.from(lines[next++] + "\n") });
+            },
+          };
+        },
+      },
+      json: () => Promise.resolve(body),
+      text: () => Promise.resolve(lines.join("\n")),
+    };
+  }
   return { ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) };
 }
 const held = {};   // key -> resolve(answer): a request the test releases later ("__hold")
 const fetchStub = (url, options) => {
   fetched.push([(options && options.method) || "GET", String(url)]);
   sent.push({ method: (options && options.method) || "GET", url: String(url), body: (options && options.body) || null });
-  const path = String(url).split("?")[0];
+  let path = String(url).split("?")[0];
   const method = (options && options.method) || "GET";
+  // The page's load-more slice and its stream reuse the old test answer key (#142).
+  if (path === "/api/search/slice" && !(method + " " + path in answers) && !(path in answers)) {
+    path = "/api/search";
+  }
   const key = method + " " + path in answers ? method + " " + path : path;
   let body = key in answers ? answers[key] : null;
   if (body && typeof body === "object" && "__hold" in body) {

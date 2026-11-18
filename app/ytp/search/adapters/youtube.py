@@ -84,6 +84,9 @@ SPEC = SourceSpec(
     enabled_by_default=False,
     max_hits=SEARCH_LIMIT,  # yt-dlp's ytsearchN is one long list, not pages: 100 at most
     thumbnail_hosts=("i.ytimg.com",),  # #135: YouTube's picture host, nothing else
+    # #142: Google's image CDN answers in about 0.2 s and allows this rate; the Archive and
+    # LibriVox keep their lower two per second. Only the picture bucket changes, never search.
+    thumb_rate_limit_per_second=10.0,
 )
 
 

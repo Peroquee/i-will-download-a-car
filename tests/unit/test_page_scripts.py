@@ -517,6 +517,87 @@ def hit(source, number, **extra):
     }
 
 
+@needs_node
+def test_a_streamed_source_appears_while_another_source_is_still_loading():
+    stream = {
+        "__stream": [
+            {"type": "start", "sources": ["alpha", "beta"], "offset": 0, "limit": 10},
+            {
+                "type": "source",
+                "source": "alpha",
+                "results": [hit("alpha", number) for number in range(10)],
+                "more": True,
+                "capped": False,
+                "total": 120,
+            },
+            {
+                "type": "source",
+                "source": "beta",
+                "results": [],
+                "more": False,
+                "capped": False,
+                "total": None,
+                "warning": "Beta is down",
+            },
+            {"type": "done", "results": 10, "failed": ["beta"]},
+        ]
+    }
+    out = page(
+        "/search",
+        answers={
+            "/api/search/sources": sources_of("alpha", "beta"),
+            "POST /api/search": stream,
+        },
+        steps=[
+            {"set": "#search-query", "value": "sendung"},
+            {"submit": "#search-form"},
+            {"read": "#search-group-alpha-hits"},
+            {"read": "#search-group-beta-warning"},
+            {"read": "#search-status"},
+        ],
+    )
+    assert out["errors"] == [], out["errors"]
+    assert out["reads"]["#search-group-alpha-hits"]["children"] == 10
+    assert "Beta is down" in out["reads"]["#search-group-beta-warning"]["text"]
+    assert out["reads"]["#search-status"]["text"] == "10 hits"
+
+
+@needs_node
+def test_load_more_takes_the_next_25_from_the_server_slice():
+    stream = {
+        "__stream": [
+            {"type": "start", "sources": ["alpha"], "offset": 0, "limit": 10},
+            {
+                "type": "source",
+                "source": "alpha",
+                "results": [hit("alpha", number) for number in range(10)],
+                "more": True,
+                "capped": False,
+                "total": 120,
+            },
+            {"type": "done", "results": 10, "failed": []},
+        ]
+    }
+    out = page(
+        "/search",
+        answers={
+            "/api/search/sources": sources_of("alpha"),
+            "POST /api/search": stream,
+            "POST /api/search/slice": page_answer("alpha", 10, 25, more=True, total=120),
+        },
+        steps=[
+            {"set": "#search-query", "value": "sendung"},
+            {"submit": "#search-form"},
+            {"click": "#search-group-alpha-more"},
+            {"read": "#search-group-alpha-hits"},
+            {"read": "#search-group-alpha-count"},
+        ],
+    )
+    assert out["errors"] == [], out["errors"]
+    assert out["reads"]["#search-group-alpha-hits"]["children"] == 35
+    assert out["reads"]["#search-group-alpha-count"]["text"] == "35 of 120"
+
+
 def page_answer(source, start, count, *, more, capped=False, warnings=(), total=None):
     """The answer of POST /api/search for one source's page: `count` hits from number `start`.
     `total` is what the source says the whole query has (#104), None when it does not say."""
