@@ -319,3 +319,25 @@ Search For Podcasts
     Press Key    id:search-query    \\13
     Wait Until Keyword Succeeds    20s    0.5s    Element Should Be Visible    css:#search-group-podcastindex-hits li.search-hit
     Wait Until Keyword Succeeds    10s    0.5s    The Pictures Of The Results Have Arrived
+
+Unsubscribe By Name
+    [Documentation]    Take the subscription named ${name} (a "podcast" or a "channel") away again, for everybody, so a case that
+    ...    subscribed from the results leaves the suite's state as it found it (#136): the next case finds the same
+    ...    "Subscribe" buttons.
+    [Arguments]    ${kind}    ${name}
+    ${done}=    Execute Async Javascript
+    ...    var done = arguments[arguments.length - 1];
+    ...    var base = '${kind}' === 'podcast' ? '/api/podcasts' : '/api/subscriptions';
+    ...    fetch(base, {credentials: 'same-origin'}).then(function (r) { return r.json(); }).then(function (data) {
+    ...      var list = data.podcasts || data.subscriptions || [];
+    ...      var hits = list.filter(function (s) { return (s.title || s.channel_name || s.name) === '${name}'; });
+    ...      return Promise.all(hits.map(function (s) { return fetch(base + '/' + s.id + '?everyone=1', {method: 'DELETE', credentials: 'same-origin'}); }));
+    ...    }).then(function () { done('ok'); }).catch(function (e) { done('error ' + e); });
+    Should Be Equal    ${done}    ok
+
+Unsubscribe And Check The Console
+    [Documentation]    Teardown of a case that subscribed from the results (#136).
+    [Arguments]    ${kind}    ${name}
+    Run Keyword And Continue On Failure    Unsubscribe By Name    ${kind}    ${name}
+    The Browser Console Is Clean
+

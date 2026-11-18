@@ -845,6 +845,7 @@ A Podcast Hit Is A Picture Row With Subscribe And Episodes And No Download
 
 A Podcast Can Be Subscribed From The Results And Shows Up On The Podcast Page
     [Tags]    c43
+    [Teardown]    Unsubscribe And Check The Console    podcast    Search Podcast Folder
     Search For Podcasts
     ${row}=    The Show Row    The Fake Hour
     Click Button    ${row}//button[contains(@class,'search-subscribe-button')]
@@ -871,6 +872,7 @@ A Podcast Can Be Subscribed From The Results And Shows Up On The Podcast Page
 
 A YouTube Hit Can Be Followed As A Channel
     [Tags]    c43
+    [Teardown]    Unsubscribe And Check The Console    channel    Search Hit Channel
     Search For Podcasts
     ${video}=    The Row Of A Hit    Blender Open Movie
     Click Button    ${video}//button[contains(@class,'search-subscribe-button')]
