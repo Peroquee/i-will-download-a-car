@@ -475,6 +475,12 @@ body:not([data-role="admin"]) .dash-status + .dash-summary + .dash-summary { bor
   stroke-linecap: round;
 }
 .nav-menu:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--gold); }
+/* A phone's browser paints a blue tap highlight over a tapped navigation control (the Settings
+   chevron looked like a blue square in the #134 screenshot). The navigation has its own chosen
+   and focus look, so the browser's is turned off; nothing else changes (#134 review). */
+.nav-menu, .nav-toggle, .nav-item, .nav-sub-item, .nav-howto {
+  -webkit-tap-highlight-color: transparent;
+}
 .topnav { display: none; }
 .topnav.open {
   display: flex;
