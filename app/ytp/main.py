@@ -18,8 +18,10 @@ from dataclasses import dataclass
 
 from fastapi import FastAPI, Response, status
 
-from . import __version__, accounts, api, auth, auth_api, jobs, youtube_cookies
+from . import __version__, accounts, api, auth, auth_api, jobs, subscriptions, youtube_cookies
 from .auth import AuthMiddleware, LoginLimiter
+from .backcatalog import TICK_SECONDS as BACKCATALOG_TICK_SECONDS
+from .backcatalog import Backcatalog, BackcatalogManager
 from .bodylimit import BodyLimitMiddleware
 from .channel_videos import ChannelLister
 from .channels import ChannelResolver
@@ -85,6 +87,8 @@ class AppState:
     priority: PriorityManager | None = None
     defaults: ServerDefaults | None = None
     poller: SubscriptionPoller | None = None
+    backcatalog: Backcatalog | None = None
+    backcatalog_manager: BackcatalogManager | None = None
     podcast_feeds: PodcastFeedClient | None = None
     fetcher: SafeFetcher | None = None
     logos: LogoService | None = None
@@ -330,6 +334,7 @@ def _start_scheduler(state: AppState, settings: Settings) -> None:
             seconds=PRIORITY_SECONDS,
             run_immediately=True,
         )
+    lister = ChannelLister(state.youtube, cookie_file=youtube_cookies.cookie_path(settings))
     # The poller also serves the "check now" button, so it exists even when the schedule is off.
     state.poller = SubscriptionPoller(
         state.db,
@@ -340,8 +345,29 @@ def _start_scheduler(state: AppState, settings: Settings) -> None:
         probe=state.youtube,  # lives, premieres and Shorts are left out (#39)
         # The list of a channel's newest videos comes from yt-dlp (the RSS feed is the
         # fallback: YouTube answers it with 404 for whole networks), through the same proxy.
-        lister=ChannelLister(state.youtube, cookie_file=youtube_cookies.cookie_path(settings)),
+        lister=lister,
         logos=state.logos,
+    )
+    # Loading a channel's whole back catalogue, a few videos at a time (#137). The runs live in
+    # the database; this job continues them after a restart.
+    state.backcatalog = Backcatalog(
+        state.db,
+        lister,
+        state.youtube_worker,
+        default_height=state.defaults.max_height,
+        disk_path=settings.downloads_dir,
+        rate_limit=settings.backcatalog_rate_limit,
+    )
+    state.backcatalog_manager = BackcatalogManager(
+        state.db,
+        subscriptions.get,
+        state.youtube_worker,
+        disk_path=settings.downloads_dir,
+    )
+    state.scheduler.add_interval_job(
+        state.backcatalog_manager.tick,
+        job_id="backcatalog",
+        seconds=BACKCATALOG_TICK_SECONDS,
     )
     # New videos of subscribed channels go into the YouTube queue (#20). The feeds are
     # fetched through the same proxy as yt-dlp. The job always runs: which channels are due

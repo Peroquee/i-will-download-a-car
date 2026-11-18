@@ -870,6 +870,154 @@
     return image;
   }
 
+  /* Loading a channel's whole back catalogue (#137). The panel (counting, the question, an error)
+     is kept here, not in the row, because the list is rebuilt every few seconds. */
+  var subsCatalogue = {};
+
+  function pausedUntilText(iso) {
+    var when = iso ? new Date(iso) : null;
+    if (!when || isNaN(when.getTime())) return "";
+    return when.toLocaleTimeString(lang === "de" ? "de-DE" : "en-GB", { hour: "2-digit", minute: "2-digit" });
+  }
+
+  function catalogueRunText(run) {
+    var text = t(L.backcatalogKey(run), {
+      done: run.done, total: run.total, when: pausedUntilText(run.paused_until)
+    });
+    return run.failed ? text + t("subs.bc_failed_count", { n: run.failed }) : text;
+  }
+
+  function cataloguePanelText(panel) {
+    if (panel.state === "counting") return [t("subs.bc_counting")];
+    if (panel.state === "error") return [panel.reply ? failureText(panel.reply, panel.key) : t(panel.key) + " " + t("result.network")];
+    var d = panel.data;
+    if (!d.count) return [t("subs.bc_nothing")];
+    var size = "";
+    if (d.estimate_bytes) {
+      size = t(d.estimate_partial ? "subs.bc_size_min" : "subs.bc_size", { size: L.formatBytes(d.estimate_bytes, lang) });
+    }
+    var lines = [t("subs.bc_ask", { n: d.count, size: size, rate: L.formatBytes(d.rate_limit, lang) }), t("subs.bc_wait")];
+    var left = (d.skipped.live || 0) + (d.skipped.premiere || 0) + (d.skipped.short || 0);
+    if (left || d.known) lines.push(t("subs.bc_skipped", { n: left, known: d.known }));
+    if (d.free_bytes != null && d.estimate_bytes && d.estimate_bytes > d.free_bytes * 0.8) {
+      lines.push(t("subs.bc_free", { size: L.formatBytes(d.free_bytes, lang) }));
+    }
+    return lines;
+  }
+
+  function appendCatalogueText(li, sub, rowKey) {
+    if (sub.backcatalog) {
+      var line = document.createElement("div");
+      line.className = "job-meta";
+      line.textContent = catalogueRunText(sub.backcatalog);
+      line.dataset.backcatalog = sub.backcatalog.status;
+      li.appendChild(line);
+    }
+    var panel = subsCatalogue[rowKey];
+    if (panel) {
+      cataloguePanelText(panel).forEach(function (text) {
+        var note = document.createElement("p");
+        note.className = panel.state === "error" ? "job-error" : "job-note";
+        note.textContent = text;
+        li.appendChild(note);
+      });
+    }
+    if (subsConfirm[rowKey + ":bc"]) {
+      var ask = document.createElement("p");
+      ask.className = "job-note";
+      ask.textContent = t("subs.bc_cancel_note");
+      li.appendChild(ask);
+    }
+  }
+
+  function catalogueButton(action, label, danger, handler, busy) {
+    var button = document.createElement("button");
+    button.type = "button";
+    button.setAttribute("data-backcatalog-action", action);
+    button.className = "ghost small" + (danger ? " danger" : "");
+    button.disabled = !!busy;
+    button.textContent = label;
+    button.addEventListener("click", handler);
+    return button;
+  }
+
+  function catalogueButtons(sub, rowKey, busy) {
+    var panel = subsCatalogue[rowKey];
+    if (panel && panel.state === "counting") return [];
+    if (panel && panel.state === "ready" && panel.data.count) {
+      return [
+        catalogueButton("start", t("subs.bc_start"), false, function () { catalogueStart(sub); }, busy),
+        catalogueButton("not-now", t("subs.bc_not_now"), false, function () { delete subsCatalogue[rowKey]; renderSubs(); }, busy)
+      ];
+    }
+    if (panel) {
+      return [catalogueButton("close", t("subs.bc_close"), false, function () { delete subsCatalogue[rowKey]; renderSubs(); }, busy)];
+    }
+    var run = sub.backcatalog;
+    if (L.backcatalogActive(run)) {
+      var paused = run.status === "paused";
+      return [
+        catalogueButton(paused ? "continue" : "pause", t(paused ? "subs.bc_continue" : "subs.bc_pause"), false,
+          function () { catalogueControl(sub, paused ? "continue" : "pause"); }, busy),
+        catalogueButton("cancel", t(subsConfirm[rowKey + ":bc"] ? "subs.bc_cancel_confirm" : "subs.bc_cancel"), true,
+          function () { catalogueCancel(sub); }, busy)
+      ];
+    }
+    return [catalogueButton("load", t("subs.bc_load"), false, function () { cataloguePreview(sub); }, busy)];
+  }
+
+  function cataloguePreview(sub) {
+    var key = subKey(sub);
+    subsCatalogue[key] = { state: "counting" };
+    renderSubs();
+    subsRequest("POST", subPath(sub) + "/backcatalog/preview").then(function (reply) {
+      subsCatalogue[key] = reply.status === 200
+        ? { state: "ready", data: reply.data }
+        : { state: "error", key: "subs.bc_failed", reply: reply };
+    }).catch(function () {
+      subsCatalogue[key] = { state: "error", key: "subs.bc_failed" };
+    }).then(renderSubs);
+  }
+
+  function catalogueStart(sub) {
+    var key = subKey(sub);
+    subsBusy[key] = "bc";
+    renderSubs();
+    subsRequest("POST", subPath(sub) + "/backcatalog").then(function (reply) {
+      if (reply.status === 201) delete subsCatalogue[key];
+      else subsCatalogue[key] = { state: "error", key: "subs.bc_start_failed", reply: reply };
+    }).catch(function () {
+      subsCatalogue[key] = { state: "error", key: "subs.bc_start_failed" };
+    }).then(function () { delete subsBusy[key]; loadSubs(); renderSubs(); });
+  }
+
+  function catalogueControl(sub, action) {
+    var key = subKey(sub);
+    subsBusy[key] = "bc";
+    renderSubs();
+    subsRequest("POST", subPath(sub) + "/backcatalog/" + action).then(function (reply) {
+      if (reply.status !== 200) subsCatalogue[key] = { state: "error", key: "subs.bc_action_failed", reply: reply };
+    }).catch(function () {
+      subsCatalogue[key] = { state: "error", key: "subs.bc_action_failed" };
+    }).then(function () { delete subsBusy[key]; loadSubs(); renderSubs(); });
+  }
+
+  /* Two clicks, like "Remove": the first asks "Really cancel?", the second cancels. */
+  function catalogueCancel(sub) {
+    var key = subKey(sub);
+    var asked = key + ":bc";
+    if (!subsConfirm[asked]) {
+      subsConfirm[asked] = true;
+      renderSubs();
+      window.setTimeout(function () {
+        if (subsConfirm[asked]) { delete subsConfirm[asked]; renderSubs(); }
+      }, 5000);
+      return;
+    }
+    delete subsConfirm[asked];
+    catalogueControl(sub, "cancel");
+  }
+
   function subRow(sub) {
     var li = document.createElement("li");
     li.className = "job sub-row" + (sub.last_error ? " job-failed" : "");
@@ -919,6 +1067,7 @@
     }
     if (sub.skipped && sub.skipped.count > 0) li.appendChild(skippedDetails(sub.skipped));
     var rowKey = subKey(sub);
+    if (sub.kind !== "podcast") appendCatalogueText(li, sub, rowKey);
     if (subsMessages[rowKey]) {
       var note = document.createElement("p");
       note.className = subsMessages[rowKey].ok ? "job-note" : "job-error";
@@ -950,6 +1099,9 @@
     settings.textContent = t("subs.settings");
     settings.addEventListener("click", function () { openSettings(sub, settings.id); });
     buttons.appendChild(poll);
+    if (sub.kind !== "podcast") {
+      catalogueButtons(sub, rowKey, busy).forEach(function (button) { buttons.appendChild(button); });
+    }
     buttons.appendChild(settings);
     buttons.appendChild(remove);
     if (auth && auth.isAdmin() && others > 0) {   // ends it for the others too

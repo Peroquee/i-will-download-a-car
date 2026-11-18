@@ -316,6 +316,7 @@ def test_the_scheduler_runs_with_the_app_and_stops_with_it(tmp_path):
                 "podcast-poll",
                 "podcast-backlog",
                 "alert-monitor",
+                "backcatalog",  # #137
             ]
         )
         assert client.get("/health").json()["checks"]["scheduler"] == "ok"

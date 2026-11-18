@@ -218,6 +218,37 @@ The Settings Channel Row
     [Documentation]    The row of the Settings Channel on the subscriptions page.
     RETURN    xpath=//*[@id='subs-youtube-list']/li[contains(.,'Settings Channel')]
 
+The Channel Row
+    [Documentation]    The row of a channel on the subscriptions page, found by its exact name (the back
+    ...    catalogue cases, #137).
+    [Arguments]    ${name}
+    RETURN    xpath=//*[@id='subs-youtube-list']/li[.//*[contains(@class,'job-name')][normalize-space(.)='${name}']]
+
+Ask To Load The Whole Channel
+    [Documentation]    Press "Load whole channel" on a channel's row and wait for the question with its count.
+    [Arguments]    ${name}
+    ${row}=    The Channel Row    ${name}
+    Wait Until Element Is Visible    ${row}//button[normalize-space(.)='Load whole channel']    timeout=15s
+    Click Button    ${row}//button[normalize-space(.)='Load whole channel']
+    Wait Until Keyword Succeeds    30s    0.5s    Element Should Contain    ${row}    videos are not downloaded yet
+
+Start The Back Catalogue Of
+    [Documentation]    Ask, then press Start; the row then shows the run's line.
+    [Arguments]    ${name}
+    Ask To Load The Whole Channel    ${name}
+    ${row}=    The Channel Row    ${name}
+    Click Button    ${row}//button[normalize-space(.)='Start']
+    Wait Until Keyword Succeeds    20s    0.5s    Element Should Contain    ${row}    \u00b7 running
+
+Cancel The Back Catalogue Of
+    [Documentation]    The two clicks of "Cancel back catalogue"; the run ends and its waiting videos go.
+    [Arguments]    ${name}
+    ${row}=    The Channel Row    ${name}
+    Click Button    ${row}//button[normalize-space(.)='Cancel back catalogue']
+    Wait Until Element Is Visible    ${row}//button[normalize-space(.)='Really cancel?']
+    Click Button    ${row}//button[normalize-space(.)='Really cancel?']
+    Wait Until Keyword Succeeds    20s    0.5s    Element Should Contain    ${row}    \u00b7 cancelled
+
 Set The Settings Channel
     [Documentation]    Give the Settings Channel its own values through the API (the case's arrangement).
     [Arguments]    ${values}

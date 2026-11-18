@@ -2,8 +2,8 @@
 
 GET /api/jobs?limit=50&status=failed
     {"jobs": [{"id", "type", "kind", "label", "status", "error", "note", "progress",
-               "can_retry", "can_cancel", "shared", "dismissed", "high_priority", "created_at",
-               "updated_at"}, ...],
+               "can_retry", "can_cancel", "shared", "dismissed", "high_priority", "backcatalog",
+               "created_at", "updated_at"}, ...],
      "counts": {"queued": n, "downloading": n, "organizing": n, "done": n, "failed": n,
                 "cancelled": n, "dismissed": n}}
 
@@ -11,9 +11,10 @@ GET /api/jobs?limit=50&status=failed
     readable name made from the stored metadata, `progress` 0-100 or null when unknown (queued,
     failed, or qBittorrent cannot be asked right now). `note` is a short line about a finished
     job (e.g. files the organizer skipped, #69), null when there is nothing to say. The magnet
-    link is never part of the answer. `counts.failed` leaves out the failed jobs the asking
-    account dismissed (that is the number the input page shows in red); `counts.dismissed` is
-    how many those are.
+    link is never part of the answer. `backcatalog` (#137) is true for a video that a
+    back-catalogue run queued: the list says so in a plain note, nothing more. `counts.failed`
+    leaves out the failed jobs the asking account dismissed (that is the number the input page
+    shows in red); `counts.dismissed` is how many those are.
 
 POST /api/jobs/{id}/retry
     Only for a `failed` or `cancelled` job: it goes back to `queued` and is handed over again (a
@@ -248,6 +249,7 @@ def summarize(
         "shared": shared,
         "dismissed": dismissed,
         "high_priority": job.priority > 0,
+        "backcatalog": job.backcatalog_run_id is not None or bool(job.metadata.get("backcatalog")),
         "queue_position": queue_position,
         "created_at": job.created_at,
         "updated_at": job.updated_at,

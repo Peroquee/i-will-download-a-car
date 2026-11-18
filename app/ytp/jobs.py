@@ -30,6 +30,17 @@ RESTARTABLE = ("failed", "cancelled")
 CANCELLABLE = ("queued", "downloading")
 
 
+# The order of the waiting queue (#85, #137): priority, then everything a person or a subscription
+# queued before the jobs of a back-catalogue run (which only fill the gaps), then the manual
+# position, then age. `{t}` is the table alias ("" or "jobs.").
+QUEUE_ORDER = (
+    "{t}priority DESC, {t}backcatalog_run_id IS NOT NULL, {t}queue_position IS NULL, "
+    "{t}queue_position, {t}id"
+)
+QUEUE_ORDER_SQL = QUEUE_ORDER.format(t="")
+QUEUE_ORDER_JOBS_SQL = QUEUE_ORDER.format(t="jobs.")
+
+
 @dataclass(frozen=True)
 class Job:
     id: int
@@ -46,6 +57,7 @@ class Job:
     note: str | None = None  # a short line about a finished job (#69), e.g. skipped files
     queue_position: int | None = None  # place in the waiting queue (#85); NULL = unordered
     failure_kind: str | None = None  # youtube: the classify() kind of a failed job (#131)
+    backcatalog_run_id: int | None = None  # set: queued by a back-catalogue run (#137)
 
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> Job:
@@ -64,6 +76,7 @@ class Job:
             note=row["note"],
             queue_position=row["queue_position"],
             failure_kind=row["failure_kind"],
+            backcatalog_run_id=row["backcatalog_run_id"],
         )
 
 
@@ -89,6 +102,7 @@ def submit_job(
     *,
     retry_failed: bool = True,
     priority: int = 0,
+    backcatalog_run_id: int | None = None,
 ) -> tuple[Job, Outcome]:
     """Create the job for a thing (`job_type`: one of `db.JOB_TYPES`), or find the existing one.
 
@@ -100,6 +114,8 @@ def submit_job(
 
     `priority` (1 = high, #51) is stored for a NEW job only; a queued or downloading job can
     change its priority later with `set_priority` (#85). A retried failed job keeps its priority.
+    `backcatalog_run_id` (#137) marks a job of a back-catalogue run; like the priority it is
+    stored for a NEW job only, and a requeued job keeps it (so a retry stays throttled).
 
     * "created": a new row with status `queued`.
     * "requeued": it was there with status `failed` or `cancelled` (`RESTARTABLE`); it is queued
@@ -115,11 +131,11 @@ def submit_job(
     stored_priority = 1 if priority else 0
     with db.transaction() as conn:
         cursor = conn.execute(
-            "INSERT INTO jobs (type, external_id, metadata, source, priority, queue_position) "
-            "VALUES (?, ?, ?, ?, ?, "
+            "INSERT INTO jobs (type, external_id, metadata, source, priority, backcatalog_run_id, "
+            "queue_position) VALUES (?, ?, ?, ?, ?, ?, "
             " (SELECT COALESCE(MAX(queue_position), 0) + 1 FROM jobs WHERE status = 'queued')) "
             "ON CONFLICT (type, external_id) DO NOTHING",
-            (job_type, external_id, metadata_json, source, stored_priority),
+            (job_type, external_id, metadata_json, source, stored_priority, backcatalog_run_id),
         )
         outcome: Outcome = "created" if cursor.rowcount == 1 else "duplicate"
         row = conn.execute(
@@ -171,7 +187,11 @@ def claim_next_queued(db: Database, job_type: str) -> Job | None:
             "AND (priority > 0 OR NOT EXISTS ("
             " SELECT 1 FROM jobs hi WHERE hi.status = 'downloading' AND hi.priority > 0 "
             " AND (hi.type <> 'magnet' OR ?))) "
-            "ORDER BY priority DESC, queue_position IS NULL, queue_position, id LIMIT 1",
+            # a paused or stopped back-catalogue run keeps its waiting jobs back (#137); a job
+            # of a finished run (retried by hand) or of a deleted one is an ordinary waiting job
+            "AND NOT EXISTS (SELECT 1 FROM backcatalog_runs r "
+            " WHERE r.id = jobs.backcatalog_run_id AND r.status = 'paused') "
+            f"ORDER BY {QUEUE_ORDER_SQL} LIMIT 1",
             (job_type, holds),
         ).fetchone()
         if row is None:
@@ -191,7 +211,7 @@ def queue_order(db: Database, owner_id: int | None = None) -> list[Job]:
     join, params = _visible(owner_id)
     rows = db.query(
         f"SELECT jobs.* FROM jobs{join} WHERE jobs.status = 'queued' "
-        "ORDER BY jobs.priority DESC, jobs.queue_position IS NULL, jobs.queue_position, jobs.id",
+        f"ORDER BY {QUEUE_ORDER_JOBS_SQL}",
         params,
     )
     return [Job.from_row(row) for row in rows]
@@ -228,8 +248,7 @@ def move_in_queue(
             row["id"]
             for row in conn.execute(
                 f"SELECT jobs.id FROM jobs{join} WHERE jobs.status = 'queued' "
-                "ORDER BY jobs.priority DESC, jobs.queue_position IS NULL, "
-                "jobs.queue_position, jobs.id",
+                f"ORDER BY {QUEUE_ORDER_JOBS_SQL}",
                 params,
             )
         ]
@@ -240,8 +259,7 @@ def move_in_queue(
         ordered = [
             row["id"]
             for row in conn.execute(
-                "SELECT id FROM jobs WHERE status = 'queued' "
-                "ORDER BY priority DESC, queue_position IS NULL, queue_position, id"
+                f"SELECT id FROM jobs WHERE status = 'queued' ORDER BY {QUEUE_ORDER_SQL}"
             )
         ]
         if owner_id is not None:
@@ -377,7 +395,7 @@ def active_jobs(db: Database, owner_id: int | None = None) -> list[Job]:
         f"SELECT jobs.* FROM jobs{join} "
         "WHERE jobs.status IN ('queued', 'downloading', 'organizing') "
         "ORDER BY CASE jobs.status WHEN 'downloading' THEN 0 WHEN 'organizing' THEN 1 ELSE 2 END, "
-        "jobs.priority DESC, jobs.queue_position IS NULL, jobs.queue_position, jobs.id",
+        f"{QUEUE_ORDER_JOBS_SQL}",
         params,
     )
     return [Job.from_row(row) for row in rows]

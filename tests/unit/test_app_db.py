@@ -165,6 +165,7 @@ def test_a_new_database_gets_the_initial_schema(database):
         "note",
         "queue_position",
         "failure_kind",  # #131
+        "backcatalog_run_id",  # #137
     ]
     assert list(columns(conn, "subscriptions")) == [
         "id",

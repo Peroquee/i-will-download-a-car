@@ -69,6 +69,7 @@ ENV_SETTINGS = (
     "SEARCH_DIRECT_MAX_GB",
     "PODCASTINDEX_API_KEY",
     "PODCASTINDEX_API_SECRET",
+    "BACKCATALOG_RATE_LIMIT",
 )
 # Development/test-only names: compose never passes them (docs/configuration.md says so).
 ENV_DEV_ONLY = frozenset({"APP_HOST", "APP_PORT", "CONFIG_DIR"})
@@ -80,6 +81,21 @@ class ConfigError(Exception):
     def __init__(self, problems: list[str]):
         self.problems = problems
         super().__init__("invalid configuration:\n  " + "\n  ".join(problems))
+
+
+MIN_RATE_LIMIT = 10 * 1024  # slower than this and no video would ever finish
+_RATE_LIMIT = re.compile(r"(\d{1,6})([KMG]?)", re.IGNORECASE)
+
+
+def parse_rate_limit(raw: str) -> int | None:
+    """`1M`, `500K`, `2G` or a plain number of bytes -> bytes per second (1024 based); None for
+    anything else and for a speed below `MIN_RATE_LIMIT`. Whole numbers only: no `1.5M`."""
+    match = _RATE_LIMIT.fullmatch(raw.strip())
+    if match is None:
+        return None
+    unit = {"": 1, "K": 1024, "M": 1024**2, "G": 1024**3}[match.group(2).upper()]
+    value = int(match.group(1)) * unit
+    return value if value >= MIN_RATE_LIMIT else None
 
 
 def _bounded_int(
@@ -156,6 +172,9 @@ class Settings:
     search_sources: tuple[str, ...] = ()
     # The biggest file a direct download from a search result may be, in GB (#86, #91).
     search_direct_max_gb: int = 90
+    # The speed limit of every back-catalogue download (#137), in bytes per second. The env value
+    # is written like yt-dlp's `--limit-rate`: a number with K, M or G (1024 based), e.g. `1M`.
+    backcatalog_rate_limit: int = 1024**2
     # The Podcast Index API (#136), registered by the owner and set in .env only. Without both the
     # source is listed as unavailable ("API key missing"); the app starts normally. Never in a
     # repr, a log line, a message or a test: `repr=False`, and `summary()` only says whether
@@ -227,6 +246,7 @@ class Settings:
             "admin_bootstrap": bool(self.admin_password_hash),
             "search_sources": list(self.search_sources) or "default",
             "search_direct_max_gb": self.search_direct_max_gb,
+            "backcatalog_rate_limit": self.backcatalog_rate_limit,
             "podcastindex": "configured" if self.podcastindex_configured else "no key",
         }
 
@@ -431,6 +451,15 @@ class Settings:
             message="SEARCH_DIRECT_MAX_GB must be a number of GB between 1 and 2000",
         )
 
+        raw_rate = text("BACKCATALOG_RATE_LIMIT", "1M")
+        rate_limit = parse_rate_limit(raw_rate)
+        if rate_limit is None:
+            rate_limit = 1024**2
+            problems.append(
+                "BACKCATALOG_RATE_LIMIT must be a speed like 1M or 500K (K, M or G per second, "
+                f"at least {MIN_RATE_LIMIT // 1024}K), got {raw_rate!r}"
+            )
+
         # The Podcast Index credentials (#136): usable only as a pair, printable without spaces, at
         # most 200 characters (they go into HTTP headers). Anything else counts as "not set" and
         # is reported by name at start; it never stops the app.
@@ -485,6 +514,7 @@ class Settings:
             fetch_blocked_networks=tuple(blocked),
             search_sources=tuple(search_sources),
             search_direct_max_gb=direct_max_gb,
+            backcatalog_rate_limit=rate_limit,
         )
 
 

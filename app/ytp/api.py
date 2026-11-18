@@ -45,6 +45,7 @@ from pydantic_core import PydanticCustomError
 
 from . import (
     alerts_api,
+    backcatalog_api,
     dashboard_api,
     jobs,
     jobs_api,
@@ -378,6 +379,7 @@ def register(app: FastAPI) -> None:
     alerts_api.register(app)
     dashboard_api.register(app)
     subscriptions_api.register(app)
+    backcatalog_api.register(app)
     podcasts_api.register(app)
     youtube_cookies_api.register(app)
     settings_api.register(app)

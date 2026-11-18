@@ -14,6 +14,7 @@ Reports: `reports/robot/output.xml`, `log.html`, `report.html`, `junit.xml` (CI 
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -49,6 +50,7 @@ from tests.helpers.images import png
 from tests.helpers.net import free_port
 from ytp import accounts, alertlog, logos, subscriptions
 from ytp import jobs as job_store
+from ytp.channel_videos import CatalogueEntry
 from ytp.channels import Channel, ChannelResolver
 from ytp.config import Settings
 from ytp.main import create_app
@@ -59,6 +61,7 @@ from ytp.safefetch import Fetched
 from ytp.search.base import DownloadPlan
 from ytp.search.service import SearchService
 from ytp.thumbs import ThumbCache, ThumbService
+from ytp.video_filter import VideoTraits
 from ytp.youtube import VideoInfo
 
 pytestmark = [
@@ -114,7 +117,34 @@ class StandInChannels(ChannelResolver):
 
 class NoDownload:
     def download(self, *args, **kwargs):
+        if kwargs.get("rate_limit"):
+            # A back-catalogue video (#137) "downloads" for a few seconds, so the run shows a
+            # running download beside its waiting ones; a cancel of the job ends it at once.
+            token = kwargs.get("cancel")
+            deadline = time.monotonic() + 6
+            while time.monotonic() < deadline and not (token is not None and token.cancelled):
+                time.sleep(0.1)
         raise RuntimeError("the UI test downloads nothing")
+
+
+class StandInCatalogue:
+    """The whole video list of a channel (#137): twelve videos to load, a Short and a live stream
+    that are left out, no network."""
+
+    def list_catalogue(self, channel_id, limit=5000):
+        # the video ids depend on the channel, so two channels never share a video
+        prefix = hashlib.sha1(channel_id.encode()).hexdigest()[:8]
+        entries = [
+            CatalogueEntry(
+                f"{prefix}{number:03d}", f"Old video {number}", 900, VideoTraits(duration=900)
+            )
+            for number in range(1, 13)
+        ]
+        short = VideoTraits(duration=40, media_type="short")
+        live = VideoTraits(live_status="was_live")
+        entries.append(CatalogueEntry(f"{prefix}s01", "A Short", 40, short))
+        entries.append(CatalogueEntry(f"{prefix}l01", "A live stream", 0, live))
+        return entries
 
 
 VIDEO_URL = "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
@@ -346,6 +376,7 @@ def base_url(tmp_path_factory: pytest.TempPathFactory):
     app.state.youtube = StandInProbe()
     app.state.channels = StandInChannels(app.state.youtube)
     app.state.youtube_worker.downloader = NoDownload()
+    app.state.backcatalog.lister = StandInCatalogue()
     app.state.search = search_service(app)
     app.state.thumbs = ThumbService(
         app.state.search,
@@ -396,6 +427,10 @@ def base_url(tmp_path_factory: pytest.TempPathFactory):
     # through the API before each case; no other case touches it).
     settings_channel, _ = subscriptions.add(db, "UC-SETTINGS", "Settings Channel")
     accounts.follow(db, "channel", settings_channel.id, admin.id)
+    # The channel whose back catalogue the subscription cases load (#137).
+    for name in ("Catalogue Channel", "Guard Catalogue Channel"):
+        catalogue_channel, _ = subscriptions.add(db, "UC-" + name.replace(" ", "-").upper(), name)
+        accounts.follow(db, "channel", catalogue_channel.id, admin.id)
     podcast, _ = add_podcast_subscription(db, "https://example.org/seed.xml", "Seeded Podcast")
     accounts.follow(db, "podcast", podcast.id, admin.id)
     for number in range(1, 13):

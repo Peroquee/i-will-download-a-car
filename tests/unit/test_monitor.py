@@ -332,6 +332,30 @@ def test_an_age_restricted_youtube_failure_is_still_announced(db):
     assert kinds(db) == ["job_failed"]
 
 
+@pytest.mark.parametrize(
+    ("kind", "alerts"),
+    [("private", []), ("age", []), ("bot_check", []), ("network", []), (None, ["job_failed"])],
+)
+def test_a_back_catalogue_video_that_fails_for_a_known_reason_raises_no_alert(db, kind, alerts):
+    """#137: over hundreds of old videos some are private, gone or blocked; the run shows its pause
+    and its failed count on the subscription. An unknown failure still alerts."""
+    m = monitor(db)
+    m.run_once()
+    job = fail_job(
+        db,
+        "catvid00001",
+        "the video is private",
+        stamp(1),
+        job_type="youtube",
+        metadata='{"type": "youtube", "video_id": "catvid00001", "channel": "C", "title": "T"}',
+        failure_kind=kind,
+    )
+    with db.transaction() as conn:
+        conn.execute("UPDATE jobs SET backcatalog_run_id = 4 WHERE id = ?", (job.id,))
+    m.run_once()
+    assert kinds(db) == alerts
+
+
 def test_youtube_and_podcast_failures_are_announced_too(db):
     m = monitor(db)
     m.run_once()

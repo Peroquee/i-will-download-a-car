@@ -118,7 +118,8 @@ so the id is looked up **once**, when subscribing, and stored.
 - `backfill` (0-15, default **0**) is how many of the channel's existing videos the first poll
   should also fetch. The default means: **only videos published after subscribing; the back
   catalogue is never downloaded.** 15 is the size of a channel's RSS feed (the list from yt-dlp
-  is longer, but the limit stays).
+  is longer, but the limit stays). A person can load the whole back catalogue on purpose and
+  slowly: see [Loading a channel's whole back catalogue](#loading-a-channels-whole-back-catalogue-137).
 - `max_height` (#65) is the resolution cap for the channel's new videos: `0` (best) or one of
   2160, 1440, 1080, 720, 480, 360; missing/null = `YOUTUBE_MAX_HEIGHT`. It is set on `POST` and
   changed with `PATCH /api/subscriptions/{id} {"max_height": ...}`; both need the account's
@@ -198,7 +199,8 @@ after that is the normal download path: job list, retry, filing, Jellyfin refres
   instead.
 - **First subscribe:** only videos published **after** subscribing are downloaded; the back
   catalogue never is. `backfill` (see Subscriptions above) is the exception, for the first poll
-  only. A video published before the subscription never counts, however late it shows up.
+  only, and so is a back-catalogue run that a person starts (#137, below): the poller itself
+  never takes an old video. A video published before the subscription never counts, however late it shows up.
 - **Which videos are "seen":** the ones the queue already has a job for, in any state. The unique
   index of `jobs` decides, so a video you downloaded by hand, or that two channels both list, is
   fetched once; and a video that **failed is not queued again** by every poll: it sits in the job
@@ -214,6 +216,58 @@ after that is the normal download path: job list, retry, filing, Jellyfin refres
 - **One Jellyfin refresh per batch:** the poller wakes the download worker once at the end; the
   library refresh is debounced by `LibraryRefresher` (a batch of videos finishing together causes
   one refresh per library after things have been quiet for a while).
+
+### Loading a channel's whole back catalogue (#137)
+
+`backfill` stops at 15 because the poller works from the RSS feed. yt-dlp can list every video of
+a channel, so a person can ask for all of them, **slowly**, with "Load whole channel" on the
+subscription (YouTube channels only; the choice is not in the subscribe dialogs, on purpose: it
+needs the count and the confirmation first). It is never automatic, and nothing in it works around
+YouTube's bot check: when YouTube asks for a check, the run **pauses**.
+
+- **Start:** `POST /api/subscriptions/{id}/backcatalog/preview` lists the channel (the same flat
+  yt-dlp listing of the `/videos` tab, same proxy and restricted yt-dlp as the poller, nothing is
+  downloaded, no video is looked at one by one; at most 5000 videos) and answers what a run would
+  take. The page shows it as a question: "840 videos are not downloaded yet, about 310 GB
+  (estimate)", with Start and Not now. The count leaves out what the poller leaves out (live
+  streams, premieres, Shorts: `video_filter.skip_reason`, judged from the listing's own fields)
+  and every video the queue knows, **in any job state**. The estimate is the sum of the durations
+  times a typical bit rate for the channel's resolution cap (audio only: 128 kbit/s); "at least"
+  when some videos have no length. `POST /api/subscriptions/{id}/backcatalog` starts it with the
+  list of the preview (a fresh listing if the preview is older than 10 minutes). The channel's
+  target, audio-only setting and resolution cap apply, like for new videos.
+- **Pacing:** the run does not queue everything. A scheduled job (every 30 s,
+  `ytp.backcatalog.BackcatalogManager`) keeps at most **3** jobs of the run waiting and adds the
+  next ones as they finish. One run per channel (a finished or cancelled one is replaced).
+- **Lowest priority:** back-catalogue jobs sort **after every other job** (`jobs.QUEUE_ORDER`),
+  also after videos queued earlier; a person can still make one high priority. **A running download
+  is never interrupted** (one worker serves the YouTube queue): a new video or a link pasted by
+  hand waits, at most, until the video that is downloading has finished. At 1 MB/s a 2 GB file
+  takes about 35 minutes. The start question says so.
+- **Bandwidth:** every back-catalogue download is limited with yt-dlp's `ratelimit`, default
+  **1 MB/s**, setting `BACKCATALOG_RATE_LIMIT` (`1M`, `500K`, ...; [configuration.md](configuration.md)).
+  The limit belongs to the job (`jobs.backcatalog_run_id` and `"backcatalog": true` in its data), so
+  it also holds when a job is retried from the job list or the same video is sent again from the
+  input page. Normal downloads are not limited. The job list shows "Backkatalog" in the meta line.
+- **A bot check or YouTube trouble pauses the whole run:** a `bot_check` at once, `network`
+  failures after two in a row, for **6 hours**; then it continues by itself. The video that hit
+  the check is queued afresh (a video gives up after 3 such tries and shows as failed). Nothing
+  retries in a loop and nothing changes the cookies or the address. The subscription shows the
+  pause and its reason ("paused, YouTube asks for a check; continues 18:40"). Waiting jobs of a
+  paused run are held back, they are not claimed.
+- **Disk:** with less than 4 GiB free (twice the downloader's own 2 GiB guard) the run stops with
+  the reason "disk" and stays stopped until a person presses Continue.
+- **Visibility and control:** the subscription shows "Backkatalog: 120 / 840 · running" (and
+  ", 3 failed"), with **Pause / Continue** and **Cancel back catalogue** (two clicks).
+  `POST .../backcatalog/pause|continue|cancel`. Cancelling deletes the run's waiting jobs; the
+  download that is running finishes and finished files stay. A run is shared like the
+  subscription: everybody who follows the channel sees and controls it, and the jobs belong to
+  all of them.
+- **Restart-safe:** the run, its list and the end of a pause live in the database
+  (`backcatalog_runs`, `backcatalog_videos`, migration 0026). After a restart or an update the
+  manager just continues; a download that was running goes back to the queue as always.
+- **Not covered:** playlists; rotating addresses or cookies; a limit for normal downloads; stopping
+  a running download to let a new video go first (if the owner wants that, it is a follow-up).
 
 ### Lives, premieres and Shorts are skipped (issue #39)
 

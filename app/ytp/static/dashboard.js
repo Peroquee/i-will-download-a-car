@@ -161,6 +161,7 @@
       if (job.status === "queued" && job.queue_position != null) {
         meta.push(t("jobs.queue_position", { n: job.queue_position }));
       }
+      if (job.backcatalog) meta.push(t("jobs.backcatalog"));
       li.appendChild(el("div", "job-meta", meta.join(" · ")));
       if (job.progress != null) {
         var bar = el("progress");
@@ -628,6 +629,7 @@
       var meta = [t("jobs.id", { id: job.id })];
       var kind = L.kindKey(job.kind);
       if (kind) meta.push(t(kind));
+      if (job.backcatalog) meta.push(t("jobs.backcatalog"));
       var when = ctx.timeText(job.updated_at);
       if (when) meta.push(when);
       li.appendChild(el("div", "job-meta", meta.join(" · ")));

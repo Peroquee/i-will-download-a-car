@@ -96,6 +96,9 @@ class YoutubeJobMetadata(BaseModel):
     # A job queued by the channel poller, not by a person (#131): a members-only failure of such
     # a job is dismissed right away. Absent (false) for manual submissions and older jobs.
     from_subscription: bool = False
+    # A video of a back-catalogue run (#137): its download is throttled (BACKCATALOG_RATE_LIMIT).
+    # Together with the job's `backcatalog_run_id` (a hand-made retry keeps one of the two).
+    backcatalog: bool = False
 
     @field_validator("max_height")
     @classmethod
@@ -126,6 +129,8 @@ class YoutubeJobMetadata(BaseModel):
             data["from_subscription"] = True
         else:
             data.pop("from_subscription", None)
+        if not self.backcatalog:
+            data.pop("backcatalog", None)
         return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
 
     @model_validator(mode="after")
@@ -200,6 +205,7 @@ class YoutubeWorker(QueueWorker):
                     None if meta.audio_only or meta.target == "podcast" else meta.max_height
                 ),
                 cancel=self._token(job),  # a cancel stops yt-dlp and its ffmpeg (#128)
+                **self._throttle(job, meta),
             )
             if not jobs.transition(self.db, job.id, "organizing", expected=("downloading",)):
                 return  # someone else changed the job; leave it alone
@@ -213,6 +219,14 @@ class YoutubeWorker(QueueWorker):
                 jobs.dismiss_for_owners(self.db, job.id)
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
+
+    def _throttle(self, job: Job, meta: YoutubeJobMetadata) -> dict[str, int]:
+        """The speed limit of a back-catalogue download (#137), whoever queued it. The job row's
+        run id survives a resubmit and the metadata flag survives a retry, so either one keeps a
+        download throttled. Nothing for every other job: normal downloads are not limited."""
+        if meta.backcatalog or job.backcatalog_run_id is not None:
+            return {"rate_limit": self.settings.backcatalog_rate_limit}
+        return {}
 
     def _file(
         self,
