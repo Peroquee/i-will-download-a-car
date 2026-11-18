@@ -230,6 +230,8 @@ Open Every Question And Window
     Audit The Screen    ${kind}    search-podcast-subscribe-editor
     Scroll Element Into The Middle    ${show}//button[contains(@class,'search-subscribe-button')]
     Click Button    ${show}//button[contains(@class,'search-subscribe-button')]
+    Wait Until Element Is Not Visible    ${show}//div[contains(@class,'search-subscribe-editor')]
+    Sleep    0.3s
     Scroll Element Into The Middle    ${show}//button[contains(@class,'search-episodes-toggle')]
     Click Button    ${show}//button[contains(@class,'search-episodes-toggle')]
     Wait Until Keyword Succeeds    10s    0.5s    Element Count Should Be    ${show}//li[contains(@class,'search-episode')]    5

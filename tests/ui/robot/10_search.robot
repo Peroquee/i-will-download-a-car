@@ -252,7 +252,8 @@ The UI Asks For Missing Details Per Hit
     Input Text    id:search-bulk-field-title    Shared Show
     Click Button    id:search-bulk-download
     Wait Until Element Is Visible    ${hostile}//div[contains(@class,'search-hit-editor')]
-    Element Should Contain    ${hostile}//button[contains(@class,'search-confirm')]    Apply
+    Wait Until Keyword Succeeds    2s    0.1s
+    ...    Element Should Contain    ${hostile}//button[contains(@class,'search-confirm')]    Apply
     Click Button    ${hostile}//button[contains(@class,'search-cancel')]
     Wait Until Keyword Succeeds    5s    0.5s    Element Should Be Enabled    id:search-bulk-download
     ${jobs}=    Get Element Count
@@ -293,8 +294,10 @@ Mediathek Episodes Without Numbers Are Numbered Before They Are Sent
     ...    Element Should Contain    id:search-bulk-result    Numbered 3 episodes (4 to 6)
     FOR    ${title}    IN    Der Anfang    Die Mitte    Das Finale
         ${row}=    The Row Of A Hit    ${title}
-        Element Should Be Visible    ${row}//div[contains(@class,'search-hit-editor')]
-        Element Text Should Be    ${row}//div[contains(@class,'search-hit-editor')]//label[3]    Episode (number)
+        Wait Until Keyword Succeeds    2s    0.1s
+        ...    Element Should Be Visible    ${row}//div[contains(@class,'search-hit-editor')]
+        Wait Until Keyword Succeeds    2s    0.1s
+        ...    Element Text Should Be    ${row}//div[contains(@class,'search-hit-editor')]//label[3]    Episode (number)
     END
     Episode Field Of A Hit Should Be    Der Anfang    4
     Episode Field Of A Hit Should Be    Die Mitte    5
@@ -1085,8 +1088,12 @@ On A Phone The Show Row Fits And The Podcast Actions Are Touch Targets
     Page Should Not Scroll Sideways    The subscribe editor    360    strict=${TRUE}
     Scroll Element Into The Middle    ${row}//button[contains(@class,'search-subscribe-button')]
     Click Button    ${row}//button[contains(@class,'search-subscribe-button')]
+    Wait Until Element Is Not Visible    ${row}//div[contains(@class,'search-subscribe-editor')]
+    Sleep    0.3s
     Scroll Element Into The Middle    ${row}//button[contains(@class,'search-episodes-toggle')]
     Click Button    ${row}//button[contains(@class,'search-episodes-toggle')]
+    Wait Until Keyword Succeeds    5s    0.2s    Element Attribute Value Should Be
+    ...    ${row}//button[contains(@class,'search-episodes-toggle')]    aria-expanded    true
     Wait Until Keyword Succeeds    10s    0.5s    Element Count Should Be    ${row}//li[contains(@class,'search-episode')]    5
     Wait Until Keyword Succeeds    10s    0.5s    The Pictures Of The Results Have Arrived
     ${icon}=    Set Variable    ${row}//li[contains(@class,'search-episode')][1]//button[contains(@class,'search-thumb-download')]
