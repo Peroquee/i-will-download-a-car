@@ -459,6 +459,7 @@ def test_no_translation_is_empty_and_german_differs_from_english():
         "vpn.details",
         "login.user",  # "Name"
         "accounts.name",
+        "search.sub_name",  # "Name" (#136)
         "role.admin",  # "Administrator"
         "dash.vpn",
         "dash.vpn_tab",
