@@ -30,6 +30,7 @@
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 * { box-sizing: border-box; }
+html { scroll-padding-top: 64px; }  /* a sticky source header must not cover the focused hit (#139) */
 html, body {
   margin: 0;
   min-height: 100%;
@@ -582,7 +583,7 @@ body.nav-open { overflow: hidden; }
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
-  transition: transform 0.15s ease;
+  transition: transform 180ms ease-out;
 }
 .nav-toggle[aria-expanded="true"] .nav-chevron { transform: rotate(180deg); }
 .nav-sub { display: grid; gap: 2px; padding: 0 0 4px 18px; }
@@ -727,6 +728,10 @@ body:not([data-auth="in"]) .page-head { display: none; }
    on a phone). */
 .search { max-width: 100%; min-width: 0; }
 .search form { margin-top: 4px; }
+/* The hit count and the "Search" button share one line: no row of its own (#139). On a phone the
+   line may wrap, but neither part runs past the screen. */
+.search-submit-line { align-items: center; justify-content: flex-end; }
+.search-submit-line .search-status { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .search-options { display: grid; gap: 6px; margin: 0; }
 .search-options-toggle { display: inline-flex; align-items: center; gap: 8px; justify-self: start; }
 /* The arrow is drawn (two borders), not a character: no font has to have it. It points right while
@@ -737,7 +742,7 @@ body:not([data-auth="in"]) .page-head { display: none; }
   transform: rotate(-45deg); }
 .search-options-toggle[aria-expanded="true"] .search-options-arrow::before { transform: translate(1px, -2px) rotate(45deg); }
 @media (prefers-reduced-motion: no-preference) {
-  .search-options-arrow::before { transition: transform 0.15s ease; }
+  .search-options-arrow::before { transition: transform 180ms ease-out; }
 }
 .search-options-summary { font-size: 13px; color: var(--muted); }
 .search-options.open .search-options-summary { display: none; }
@@ -747,14 +752,20 @@ body:not([data-auth="in"]) .page-head { display: none; }
 .search-source-off { margin-left: 6px; font-size: 12px; color: var(--muted); }
 .search-source-disabled, .search-source-disabled .search-source-label { opacity: 0.6; }
 .search-results { margin: 14px 0 0; display: grid; gap: 16px; }
-.search-group { display: grid; min-width: 0; border-top: 1px solid var(--line); }
+/* Block, not grid: a grid item's sticky header is confined to its own grid row (#139). */
+.search-group { display: block; min-width: 0; border-top: 1px solid var(--line); }
 /* The header is one line (#130): the name (the toggle) gives way first, with an ellipsis; the counter and
-   "Select all of this source" keep their size. */
-.search-group-head { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px 12px;
-  padding: 8px 0; }
+   "Select all of this source" keep their size. It stays at the top edge while its section scrolls (#139);
+   its own opaque background keeps the hits from showing through. */
+.search-group-head { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: nowrap;
+  align-items: center; gap: 4px 12px; padding: 8px 0; background: var(--bg); }
 /* The heading only holds the toggle button, so it takes the body's type (the button inherits it). */
 .search-group-title { margin: 0; font: inherit; flex: 1 1 auto; min-width: 0; }
-.search-group-toggle { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; }
+/* The name is clickable text, not a button-looking control (#139): no frame, no fill. It stays a
+   real button (keyboard, focus ring, aria-expanded). Its own variant is in design_rules.json. */
+.search-group-toggle { display: inline-flex; align-items: center; gap: 8px; max-width: 100%;
+  min-height: 32px; padding: 0; border: 0; border-radius: 10px; background: transparent;
+  color: var(--ink); cursor: pointer; }
 .search-group-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .search-group-toggle[aria-expanded="true"] .search-options-arrow::before { transform: translate(1px, -2px) rotate(45deg); }
 .search-group-counter { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; font-size: 13px;
@@ -764,6 +775,12 @@ body:not([data-auth="in"]) .page-head { display: none; }
 @media (max-width: 520px) {
   .search-group-progress { display: none; }
   .search-group-head { gap: 4px 8px; }
+  /* The header's text button is a real touch target, like every other button (#139). */
+  .search-group-toggle { min-height: 44px; }
+  /* The hit count may wrap on a phone; it stays left of Search and nothing runs past the screen (#139). */
+  .search-submit-line { flex-wrap: wrap; justify-content: flex-end; }
+  .search-submit-line .search-status { flex: 0 1 auto; }
+  .search-submit-line button { flex: 0 0 auto; }
 }
 .search-group-body[hidden] { display: none; }
 .search-group-progress { width: 72px; height: 5px; accent-color: var(--gold); }
@@ -774,11 +791,12 @@ body:not([data-auth="in"]) .page-head { display: none; }
 .search-group-warning { margin: 8px 0 0; padding: 10px 14px; border-left: 3px solid var(--warn);
   background: rgba(232, 145, 58, 0.12); color: var(--ink); font-size: 14px;
   overflow-wrap: anywhere; }
-.search-group-hits { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+.search-group-hits { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+/* Only the source sections are separated by a line (#139); inside a source the hits are separated by
+   spacing, never by a line. */
 .search-group-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px;
-  padding: 8px 0; border-top: 1px solid var(--line); }
-.search-hit { border-bottom: 1px solid var(--line); display: grid; min-width: 0; }
-.search-hit:last-child { border-bottom: 0; }
+  padding: 10px 0 8px; }
+.search-hit { display: grid; min-width: 0; }
 .search-hit-row { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 32px; }
 .search-hit-select { position: relative; display: inline-flex; align-items: center;
   justify-content: center; flex: 0 0 auto; width: 24px; height: 24px; }
@@ -812,13 +830,16 @@ body:not([data-auth="in"]) .page-head { display: none; }
 .search-thumb-missing img { visibility: hidden; }
 .search-thumb-duration { position: absolute; right: 0; bottom: 0; padding: 1px 6px; font-size: 12px;
   line-height: 1.5; background: var(--scrim); color: var(--ink); font-variant-numeric: tabular-nums; }
-/* The icon: a round button on the picture. It shows on hover and on keyboard focus (it stays in the
-   tab order, only transparent); where there is no hover it is always there. */
-.search-thumb .search-thumb-download { position: absolute; top: 6px; right: 6px; z-index: 2;
+/* The icon: a round button in the middle of the picture, clearly bigger than before (#139). It
+   shows on hover and on keyboard focus (it stays in the tab order, only transparent); where there
+   is no hover it is always there. The duration badge keeps the bottom right corner. */
+.search-thumb .search-thumb-download { position: absolute; top: 50%; left: 50%; z-index: 2;
+  transform: translate(-50%, -50%);
   display: inline-flex; align-items: center; justify-content: center;
-  width: 32px; height: 32px; min-height: 32px; min-width: 32px; padding: 0; border: 0;
+  width: 48px; height: 48px; min-height: 48px; min-width: 48px; padding: 0; border: 0;
   border-radius: 50%; background: var(--scrim); color: var(--ink); cursor: pointer; opacity: 0;
   transition: opacity 0.12s; }
+.search-thumb .search-thumb-download svg { width: 24px; height: 24px; }
 .search-thumb:hover .search-thumb-download, .search-thumb-download:focus-visible,
 .search-thumb-download[aria-expanded="true"] { opacity: 1; }
 .search-thumb-download:disabled { cursor: wait; }
@@ -846,12 +867,12 @@ body:not([data-auth="in"]) .page-head { display: none; }
 .search-subscribed::before { content: "\2713"; margin-right: 6px; color: var(--good); }
 .search-subscribe-editor { max-width: 34em; }
 .search-subscribe-editor .narrow { max-width: 6em; }
-/* The episodes of a podcast: a section under the hit, separated by a line, rows like a hit's. */
-.search-episodes { border-top: 1px solid var(--line); margin-left: 28px; }
+/* The episodes of a podcast: a nested list under the hit, separated by indentation and spacing,
+   not by a line; the episodes themselves have the spacing of every other hit (#139). */
+.search-episodes { margin: 6px 0 0 28px; }
 @media (max-width: 520px) { .search-episodes { margin-left: 12px; } }
-.search-episode-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
-.search-episode { border-bottom: 1px solid var(--line); display: grid; min-width: 0; }
-.search-episode:last-child { border-bottom: 0; }
+.search-episode-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.search-episode { display: grid; min-width: 0; }
 .search-episode .search-hit-result { margin: 0 0 8px; }
 .search-episodes-status:empty { display: none; }
 .search-episodes-status { margin: 8px 0; }
@@ -859,8 +880,9 @@ body:not([data-auth="in"]) .page-head { display: none; }
 
 .search-hit-with-thumb .search-hit-result, .search-episode .search-hit-result { margin-left: 0; }
 @media (max-width: 520px), (pointer: coarse) {
-  .search-thumb .search-thumb-download { width: 44px; height: 44px; min-height: 44px; min-width: 44px;
-    top: 4px; right: 4px; opacity: 1; }
+  .search-thumb .search-thumb-download { width: 54px; height: 54px; min-height: 54px; min-width: 54px;
+    opacity: 1; }
+  .search-thumb .search-thumb-download svg { width: 26px; height: 26px; }
 }
 @media (max-width: 520px) {
   .search-thumb { width: 128px; }
@@ -900,6 +922,10 @@ body:not([data-auth="in"]) .page-head { display: none; }
   /* A result with a thumbnail (#135): the 44 px checkbox and the title share a centre line. */
   .search-hit-head { align-items: center; }
   .search-hit-head .search-hit-select { margin-top: 0; }
+}
+@media (pointer: coarse) {
+  /* A source header's text toggle is a real touch target, like every other button (#139). */
+  .search-group-toggle { min-height: 44px; }
 }
 
 /* Phones: the parts stack, the navigation scrolls and everything stays touchable. */

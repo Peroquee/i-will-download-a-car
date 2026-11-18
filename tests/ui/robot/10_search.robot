@@ -150,6 +150,20 @@ The Search Shows Three Hits And Warns About The Failing Source
     ${images}=    Get Element Count    xpath=//*[@id='search-results']//img
     Should Be Equal As Integers    ${images}    0
 
+# #139: the hit count is not a row of its own: it sits on the Search button's line, left of it.
+The Hit Count Shares The Search Button's Line
+    [Tags]    c43
+    Search For Bunny
+    Element Should Contain    id:search-status    hits
+    ${status}=    Bounding Box    id:search-status
+    ${button}=    Bounding Box    id:search-submit
+    ${status_mid}=    Evaluate    ${status}[y] + ${status}[height] / 2
+    ${button_mid}=    Evaluate    ${button}[y] + ${button}[height] / 2
+    Should Be True    abs(${status_mid} - ${button_mid}) < 4
+    ...    msg=The hit count is not on the Search button's line: ${status} ${button}
+    Should Be True    ${status}[x] + ${status}[width] <= ${button}[x] + 1
+    ...    msg=The hit count does not sit left of Search: ${status} ${button}
+
 A Hit On A Disallowed Host Has No Link
     [Tags]    c43
     Search For Bunny
@@ -494,6 +508,11 @@ On A Phone A Hit Row Keeps 44px Targets And Does Not Scroll Sideways
     Open A Phone    390    844
     Open Search Page
     Search For Bunny
+    # #139: the hit count may wrap on a phone, but neither it nor Search runs past the screen.
+    ${status}=    Bounding Box    id:search-status
+    ${search}=    Bounding Box    id:search-submit
+    Should Be True    ${status}[x] + ${status}[width] <= 390    msg=The hit count runs past the screen: ${status}
+    Should Be True    ${search}[x] + ${search}[width] <= 390    msg=Search runs past the screen: ${search}
     FOR    ${index}    IN RANGE    1    4
         ${row}=    Set Variable    xpath=(//li[contains(@class,'search-hit')])[${index}]
         ${select}=    Bounding Box    ${row}//*[contains(@class,'search-hit-select')]
@@ -639,6 +658,47 @@ On A Phone The Collapsed Header Is One Line Inside The Screen
     Page Should Not Scroll Sideways    The collapsed header    360    strict=${TRUE}
 
 
+# #139: a source's header sticks to the top edge while its section scrolls, on an opaque background; the
+# page reserves room for it so a focused row is not hidden under it.
+A Source Header Sticks To The Top While Its Section Scrolls
+    [Tags]    c43
+    Input Text    id:search-query    viele
+    Open The Search Options
+    Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='archive']
+    Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='slow']
+    Press Key    id:search-query    \13
+    Wait Until Keyword Succeeds    20s    0.5s    Group Should Hold Hits    many    50
+    Execute Javascript
+    ...    document.getElementById('search-group-many-hits').children[10].scrollIntoView({block: 'center'})
+    Sleep    0.3s
+    ${header}=    Bounding Box    id:search-group-many-head
+    Should Be True    abs(${header}[y]) <= 1    msg=The header is not stuck to the top: ${header}
+    ${background}=    Execute Javascript
+    ...    return getComputedStyle(document.getElementById('search-group-many-head')).backgroundColor;
+    Should Not Contain    ${background}    rgba    msg=The sticky header is not opaque: ${background}
+    ${padding}=    Execute Javascript    return getComputedStyle(document.documentElement).scrollPaddingTop;
+    Should Be Equal    ${padding}    64px    msg=No room for the sticky header when focusing a row.
+    Element Should Be Visible    id:search-group-many-count
+    Element Should Be Visible    id:search-group-many-select
+
+# #139: inside a source the hits are separated by spacing, not by a line. Only the source sections have
+# their line. The same holds for the episodes under a podcast show.
+There Are No Separator Lines Between Hits
+    [Tags]    c43
+    Search For Bunny
+    ${borders}=    Execute Javascript
+    ...    return Array.from(document.querySelectorAll('#search-results .search-hit')).map(function (hit) { return getComputedStyle(hit).borderTopWidth + '/' + getComputedStyle(hit).borderBottomWidth; });
+    ${any}=    Evaluate    any(border != '0px/0px' for border in $borders)
+    Should Not Be True    ${any}    msg=A hit still draws a separator: ${borders}
+    Search For Podcasts
+    ${show}=    The Show Row    The Fake Hour
+    Click Button    ${show}//button[contains(@class,'search-episodes-toggle')]
+    Wait Until Keyword Succeeds    10s    0.5s    Element Count Should Be    ${show}//li[contains(@class,'search-episode')]    5
+    ${borders}=    Execute Javascript
+    ...    return Array.from(document.querySelectorAll('#search-results .search-episode')).map(function (episode) { return getComputedStyle(episode).borderTopWidth + '/' + getComputedStyle(episode).borderBottomWidth; });
+    ${any}=    Evaluate    any(border != '0px/0px' for border in $borders)
+    Should Not Be True    ${any}    msg=An episode still draws a separator: ${borders}
+
 # #135: a source with thumbnails (the fake "Pictures" answers the query "bilder"; the Archive answers it too, so the
 # results mix both). A hit with a picture is a taller row: the 16:9 picture on the left with the duration badge and the
 # download icon on it, the text on the right. Hits of a source without pictures stay as they are.
@@ -669,6 +729,15 @@ A Source With Thumbnails Shows Picture Rows Beside Their Text
     ${badge}=    Bounding Box    ${row}//span[contains(@class,'search-thumb-duration')]
     Should Be True    abs(${thumb}[x] + ${thumb}[width] - ${badge}[x] - ${badge}[width]) <= 1
     Should Be True    abs(${thumb}[y] + ${thumb}[height] - ${badge}[y] - ${badge}[height]) <= 1
+    # #139: the download icon is clearly bigger and sits in the middle of the picture.
+    ${icon}=    Bounding Box    ${row}//button[contains(@class,'search-thumb-download')]
+    Should Be True    46 <= ${icon}[width] <= 50    msg=The icon is ${icon}[width] px wide.
+    ${icon_mid_x}=    Evaluate    ${icon}[x] + ${icon}[width] / 2
+    ${thumb_mid_x}=    Evaluate    ${thumb}[x] + ${thumb}[width] / 2
+    ${icon_mid_y}=    Evaluate    ${icon}[y] + ${icon}[height] / 2
+    ${thumb_mid_y}=    Evaluate    ${thumb}[y] + ${thumb}[height] / 2
+    Should Be True    abs(${icon_mid_x} - ${thumb_mid_x}) <= 1    msg=The icon is not centred: ${icon} ${thumb}
+    Should Be True    abs(${icon_mid_y} - ${thumb_mid_y}) <= 1    msg=The icon is not centred: ${icon} ${thumb}
     # The text sits to the right of the picture: title, the small line, the description.
     ${title}=    Bounding Box    ${row}//*[contains(@class,'search-hit-title')]
     Should Be True    ${title}[x] >= ${thumb}[x] + ${thumb}[width]
@@ -791,8 +860,15 @@ On A Phone The Picture Row Is Smaller And The Icon Is Always There
     Wait Until Keyword Succeeds    3s    0.2s    The Icon Is Shown    ${row}
     Element Should Be Visible    ${row}//button[contains(@class,'search-thumb-download')]
     ${icon}=    Bounding Box    ${row}//button[contains(@class,'search-thumb-download')]
-    Should Be True    ${icon}[width] >= 44 and ${icon}[height] >= 44    msg=The icon is ${icon}[width] x ${icon}[height] px.
+    Should Be True    52 <= ${icon}[width] <= 56    msg=The icon is ${icon}[width] px wide.
+    Should Be True    52 <= ${icon}[height] <= 56    msg=The icon is ${icon}[height] px high.
     Should Be True    ${icon}[x] >= ${thumb}[x] and ${icon}[x] + ${icon}[width] <= ${thumb}[x] + ${thumb}[width]
+    ${icon_mid_x}=    Evaluate    ${icon}[x] + ${icon}[width] / 2
+    ${thumb_mid_x}=    Evaluate    ${thumb}[x] + ${thumb}[width] / 2
+    ${icon_mid_y}=    Evaluate    ${icon}[y] + ${icon}[height] / 2
+    ${thumb_mid_y}=    Evaluate    ${thumb}[y] + ${thumb}[height] / 2
+    Should Be True    abs(${icon_mid_x} - ${thumb_mid_x}) <= 1    msg=The icon is not centred: ${icon} ${thumb}
+    Should Be True    abs(${icon_mid_y} - ${thumb_mid_y}) <= 1    msg=The icon is not centred: ${icon} ${thumb}
     FOR    ${long}    IN    A very long title    never arrives    No duration
         ${long_row}=    The Picture Row Of    ${long}
         ${box}=    Bounding Box    ${long_row}
@@ -834,6 +910,8 @@ A Podcast Hit Is A Picture Row With Subscribe And Episodes And No Download
     # The Archive's rows are as before; its YouTube-like video also offers its channel.
     Element Should Be Visible    //*[@id='search-group-archive-hits']//button[contains(@class,'primary')]
     ${video}=    The Row Of A Hit    Blender Open Movie
+    # #139: the YouTube hit names its channel in the meta line.
+    Element Should Contain    ${video}//p[contains(@class,'search-hit-meta')]    Blender
     Element Should Be Visible    ${video}//button[contains(@class,'search-subscribe-button')]
     Element Text Should Be    ${video}//button[contains(@class,'search-subscribe-button')]    Subscribe to channel
     # The source without its API key is listed, greyed out, with the hint, and never asked.

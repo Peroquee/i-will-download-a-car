@@ -44,7 +44,8 @@ A button gets exactly one of these class sets. The guard computes the look of ev
 | `ghost small` | **every action inside a row or a list**: Cancel, Yes, No, Dismiss, Try again, Check now, Settings, Stop, Mark as read | outlined, 12 px, **32 px high with a mouse, 44 px on a touch screen**, on every page |
 | `ghost small danger` | the destructive action in a row (Remove, Delete, "Yes, cancel") | crimson fill, same size as `ghost small` |
 | `ghost small queue-handle`, `ghost small priority-toggle`, `ghost small alert-dismiss` | the drag handle and the Prio switch of a waiting download, the "x" on an alert chip | exactly `ghost small`; on a touch screen they are also 44 px wide (they are dragged and tapped, #85). With a mouse they are as high as every other small button. |
-| `search-thumb-download` | the download icon over the picture of a search result with a thumbnail (#135) | a round icon on `--scrim`, 32 px on a computer, 44 px on a phone and on touch; only that button |
+| `search-thumb-download` | the download icon in the middle of the picture of a search result with a thumbnail (#135, #139) | a round icon on `--scrim`, 48 px on a computer, 54 px on a phone and on touch; only that button |
+| `search-group-toggle` | the name of a source in its sticky search header (#139) | plain clickable text with a chevron: no frame, no fill, ink; 32 px high on a computer, 44 px on a phone; only that button |
 | `nav-toggle`, `nav-howto`, `nav-menu` | the navigation's own buttons (sub-menu toggle, how-to entry, the phone's menu button) | as in `app.css`; only the navigation uses them |
 
 Rules for buttons:
@@ -93,18 +94,38 @@ segment is the "Auswahl" look above. The guard counts the switch as a `ghost` bu
 ## Collapsible sections (the search results, #130)
 
 A section that can be closed (the options of the search, every source of the results) has **one
-toggle**: a real `ghost` button with the drawn arrow of "Search options" (`.search-options-arrow`,
-pointing right when closed, down when open), `aria-expanded` and `aria-controls`. The name of the
-section is the button's label (in a source it sits inside the heading), so a click on the name or the
-arrow toggles. Rules:
+toggle**: a real button with the drawn arrow of "Search options" (`.search-options-arrow`, pointing
+right when closed, down when open), `aria-expanded` and `aria-controls`. "Search options" is a
+`ghost` button; a source's name is the plain `search-group-toggle` text variant below (#139). The
+name of the section is the button's label (in a source it sits inside the heading), so a click on
+the name or the arrow toggles. Rules:
 
 - The header of a closed section stays **one line**, also on a phone (the guard checks
   `.search-group-head`): toggle, count, "n selected" (only while closed) and the section's action.
   Where there is no room, the name is cut with an ellipsis first; on a phone the action says "Select
   all" (its accessible name keeps "Select all of this source").
-- The hidden part is `hidden` (a body element), nothing is removed: a selection inside stays and
-  counts. A new search opens everything again; the state is not remembered.
+- A source's header **sticks to the top edge** while its section scrolls (#139): `position: sticky;
+  top: 0`, an opaque `--bg` background and a `z-index` above the hits. It stays one line, and the
+  count and "Select all of this source" stay on it. `html { scroll-padding-top: 64px }` keeps the
+  sticky header from covering a row the script or the keyboard focuses.
+- A source header's name is **clickable text, not a button-looking control (#139)**: no border and
+  no fill, just the chevron and the name. It is still a real `<button>` with `aria-expanded`, the
+  normal focus ring and Enter/Space. This is the `search-group-toggle` variant above, only for this
+  button. The "Search options" toggle is not a source header and stays a `ghost` button.
+- The hidden part is `hidden` (and `inert` after the closing animation) and nothing is removed: a
+  selection inside stays and counts. A new search opens everything again; the state is not
+  remembered.
 - No frame and no card: the section is separated by a line above it (`border-top`), as before.
+
+**Every disclosure animates the same way (#139).** "Search options", a source section, the
+episodes of a podcast, a hit's editor, the subscribe editor and the navigation's sub-menu all use
+one helper (`app/ytp/static/collapse.js`): the panel's height and opacity change over 180 ms
+ease-out, and its chevron rotates over the same time. A single implementation, not one copy per
+section. `prefers-reduced-motion: reduce` turns the animation off completely (the CSS transitions
+and the helper's timer); the panel then opens and closes at once. After closing it is `hidden` and
+`inert`, so a screen reader and the keyboard cannot reach it; focus that was inside goes back to
+the toggle. The reason for the short animation is orientation: the eye keeps the panel it just
+opened, without the app feeling slow.
 
 ## A result with a thumbnail (the search, #135)
 
@@ -126,16 +147,18 @@ without pictures (MediathekView, Pirate Bay) keeps the compact one-line row and 
   only where the source sent one. The checkbox, the target list, the "already queued" result and the
   errors are as in every row; the open editor and the result sit under the whole row.
 - **The download icon** replaces the Download button for these hits: a real `<button>`
-  (`.search-thumb-download`) over the top right corner of the picture, with the arrow drawn in
-  the page, `aria-label` "Download: <title>" (and as a tooltip) and the normal focus ring. It is the
-  same button as before (it opens the same editor, `aria-expanded`), so nothing else changes. On a
-  computer it is transparent until the pointer is over the picture or the keyboard focus is on the
-  icon (it stays in the tab order, only invisible), and it stays visible while its editor is open;
-  on a phone, and wherever there is no hover (`pointer: coarse`), it is always visible.
+  (`.search-thumb-download`) **in the middle of the picture**, horizontally and vertically, with the
+  arrow drawn in the page, `aria-label` "Download: <title>" (and as a tooltip) and the normal focus
+  ring (#139). It is the same button as before (it opens the same editor, `aria-expanded`), so
+  nothing else changes. On a computer it is transparent until the pointer is over the picture or the
+  keyboard focus is on the icon (it stays in the tab order, only invisible), and it stays visible
+  while its editor is open; on a phone, and wherever there is no hover (`pointer: coarse`), it is
+  always visible. The duration badge stays in the bottom right corner, away from the centred icon.
 - **A new button variant, with its reason.** The icon is round, sits on a picture and has no text, so
-  none of the variants above fits: it is a 32 px circle on `--scrim` with the ink colour on a
-  computer, 44 px on a phone and on a touch screen (the same touch rule as every control). The guard
-  lists it as its own variant, reserved for `button.search-thumb-download`.
+  none of the variants above fits: it is a **48 px** circle on `--scrim` with the ink colour on a
+  computer and **54 px** on a phone and on a touch screen (within the owner's 52–56 px), with a
+  24/26 px arrow. The guard lists it as its own variant, reserved for
+  `button.search-thumb-download`.
 
 ## Podcasts in the search (#136)
 
@@ -150,7 +173,7 @@ number of episodes, last update, the link to the source), a description, and a l
   as high as the button it replaces). The result line under the row says what happened, with the
   texts of the subscription pages.
 - **Episodes** (`ghost small`, the arrow of "Search options") opens the list of the newest 5
-  episodes under the show, indented, separated by a line; **+20 more** (`ghost small`) adds 20 per
+  episodes under the show, indented and separated by spacing (no line, #139); **+20 more** (`ghost small`) adds 20 per
   click until the list ends. An episode is a picture row like a hit's: its own picture or the show's,
   the duration badge, the **download icon** (the `search-thumb-download` variant, no new one) and a
   result line; no checkbox, no editor (one click queues it, the row says "queued as job #N" or that
@@ -165,6 +188,21 @@ No new button variant, frame or size: every action is an existing `ghost small` 
 episode icon is the #135 variant. The guard checks a show with its actions, the open subscribe
 editor, the open episode list (on a computer also with the pointer on an episode) and the video's
 channel editor, on a computer and on a phone.
+
+## The search page's lines, count and channel (#139)
+
+- **The hit count shares the Search button's line.** "3 hits" sits on the same line, immediately
+  left of "Search"; it has no row of its own. On a phone the line may wrap, but nothing runs past
+  the screen. The same status element still carries a search error or "Searching …", so its focus
+  and `aria-live` behaviour is unchanged (see Focus).
+- **A YouTube hit shows its channel** in the small meta line, like the other sources show a
+  creator or author. The channel is the `channel` (or `uploader`) field of the flat search entry,
+  cleaned on the server and set with `textContent` like every other untrusted field; when the entry
+  has none, the line stays as it is.
+- **No separator lines between hits.** The hits of a source are separated by spacing (a 6 px grid
+  gap), not by a line. Only the source sections are separated, by their `border-top`. The "load
+  more" row and the podcast episode list have no line of their own either; the episode list is
+  indented under its show. The guard checks that a hit draws no border (`separator`).
 
 ## Surfaces (#134)
 
@@ -259,6 +297,10 @@ its subscribe editor, its open episodes and the channel editor of a video):
 - **focusring**: the focused element is no control but shows a focus ring;
 - **surface**: a visible navigation surface (`.sidebar`, the phone's open `.topnav`) is not lighter
   than the page's background;
+- **sticky**: a source header (`.search-group-head`) is not `position: sticky` at `top: 0`, or has
+  no opaque background of its own (#139);
+- **separator**: a hit (`#search-results .search-hit`, `.search-episode`) still draws a border of
+  its own (#139);
 - **oneline**: the buttons of a download row (`#dash-active-list`, `#dash-recent-list`) or of the
   header of a search source (`.search-group-head`) are not in one line. (The rows of the subscriptions and the users may wrap on a narrow phone; they have
   four buttons.)

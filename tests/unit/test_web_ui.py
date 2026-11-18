@@ -28,6 +28,7 @@ CSS = (STATIC_DIR / "app.css").read_text(encoding="utf-8")
 APP_JS = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
 AUTH_JS = (STATIC_DIR / "auth.js").read_text(encoding="utf-8")
 LOGIC_JS = (STATIC_DIR / "logic.js").read_text(encoding="utf-8")
+COLLAPSE_JS = (STATIC_DIR / "collapse.js").read_text(encoding="utf-8")
 SEARCH_JS = (STATIC_DIR / "search.js").read_text(encoding="utf-8")
 MAGNET = "magnet:?xt=urn:btih:" + "a" * 40
 
@@ -55,7 +56,16 @@ def test_the_form_is_served_at_the_root(client):
 
 
 @pytest.mark.parametrize(
-    "name", ["app.css", "app.js", "logic.js", "search.js", "favicon.svg", "favicon-alert.svg"]
+    "name",
+    [
+        "app.css",
+        "app.js",
+        "logic.js",
+        "collapse.js",
+        "search.js",
+        "favicon.svg",
+        "favicon-alert.svg",
+    ],
 )
 def test_the_static_files_are_served(client, name):
     response = client.get(f"/static/{name}")
@@ -230,7 +240,12 @@ def test_cross_site_decision_table(headers, expected):
 @pytest.mark.security
 def test_nothing_is_loaded_from_another_site():
     for name, text in {
-        "html": HTML, "css": CSS, "app.js": APP_JS, "logic.js": LOGIC_JS, "search.js": SEARCH_JS,
+        "html": HTML,
+        "css": CSS,
+        "app.js": APP_JS,
+        "logic.js": LOGIC_JS,
+        "collapse.js": COLLAPSE_JS,
+        "search.js": SEARCH_JS,
     }.items():  # fmt: skip
         assert not re.search(r"""(?:src|href)\s*=\s*["']?(?:https?:)?//""", text), name
         assert "@import" not in text, name
@@ -1761,6 +1776,10 @@ def test_the_search_section_is_a_view_with_the_required_parts():
     assert 'maxlength="120"' in field.group(0)
     assert 'id="search-status"' in section
     assert 'aria-live="polite"' in section
+    line = re.search(r'<div class="actions search-submit-line">(.*?)</div>', section, re.S)
+    assert line, "the hit count and Search share a line (#139)"
+    assert 'id="search-status"' in line.group(1)
+    assert 'id="search-submit"' in line.group(1)
     assert re.search(r'<div id="search-results"[^>]*aria-busy="false"', section), "results list"
     assert 'id="search-warnings"' not in section, "a source's warning is shown in its group (#102)"
     assert 'id="search-sources"' in section
@@ -1820,6 +1839,7 @@ def test_a_group_is_a_section_with_its_own_heading_and_hits_are_one_level_below(
 def test_the_search_script_is_served_and_follows_the_same_rules(client):
     assert client.get("/static/search.js").status_code == 200
     assert 'src="/static/search.js"' in HTML
+    assert HTML.index("collapse.js") < HTML.index("dashboard.js")
     assert HTML.index("search.js") < HTML.index("/static/app.js")
     assert HTML.index("dashboard.js") < HTML.index("search.js")
     assert "innerHTML" not in SEARCH_JS, "server text is always set with textContent"
@@ -2746,8 +2766,19 @@ def test_a_source_is_a_plain_section_with_its_load_buttons_at_the_end():
     assert "border: " not in group, "no surrounding frame"
     assert "border-radius" not in group
     assert "background" not in group, "no card fill"
-    assert "border-top" in css_rule(".search-group-foot"), "a divider above the last row"
-    assert "border-bottom" not in css_rule(".search-group-head")
+    # #139: no line inside a source, neither above the last row nor between the hits; the header
+    # sticks to the top edge on an opaque page background.
+    assert "border-top" not in css_rule(".search-group-foot")
+    assert "border-bottom" not in css_rule(".search-hit")
+    assert "gap: 6px" in css_rule(".search-group-hits"), "hits are separated by spacing"
+    head = css_rule(".search-group-head")
+    assert "position: sticky" in head
+    assert "top: 0" in head
+    assert "background: var(--bg)" in head, "the sticky header is opaque"
+    assert "border-bottom" not in head
+    toggle = css_rule(".search-group-toggle")
+    for part in ("border: 0", "background: transparent", "padding: 0"):
+        assert part in toggle, part
     build = SEARCH_JS[
         SEARCH_JS.index("function buildGroup") : SEARCH_JS.index("function selectGroup")
     ]
@@ -2877,12 +2908,18 @@ def test_the_download_icon_is_transparent_until_hover_or_focus_and_always_there_
         CSS,
     )
     assert shown, "hover, keyboard focus and an open editor show it"
+    # #139: clearly bigger and centred on the picture.
+    assert "width: 48px; height: 48px; min-height: 48px; min-width: 48px" in icon
+    assert "top: 50%; left: 50%" in icon
+    assert "translate(-50%, -50%)" in icon
     touch = re.search(
         r"@media \(max-width: 520px\), \(pointer: coarse\) \{\n(.*?)\n\}\n", CSS, re.S
     )
     assert touch, "the phone and touch rule of the icon"
     assert "opacity: 1" in touch.group(1)
-    assert "min-height: 44px" in touch.group(1)
+    assert "min-height: 54px" in touch.group(1)
+    assert "left: 50%" not in touch.group(1)
+    assert "top: 50%" not in touch.group(1)
     assert "outline: none" not in CSS[CSS.index(".search-thumb .search-thumb-download") :][:600], (
         "the normal focus ring stays"
     )
@@ -2929,13 +2966,14 @@ def test_the_podcast_actions_are_existing_row_buttons_and_no_new_size_or_frame()
             assert own not in body, (rule, own)
 
 
-def test_the_episode_list_is_a_line_separated_section_without_a_frame():
+def test_the_episode_list_is_indented_without_a_frame_or_separator_lines():
     episodes = css_rule(".search-episodes")
-    assert "border-top: 1px solid var(--line)" in episodes
+    assert "border-top" not in episodes, "the list is separated by indentation, not a line (#139)"
     assert "border: " not in episodes
     assert "border-radius" not in episodes
     assert "background" not in episodes
-    assert "border-bottom: 1px solid var(--line)" in css_rule(".search-episode")
+    assert "border-bottom" not in css_rule(".search-episode")
+    assert "gap: 6px" in css_rule(".search-episode-list")
     assert 'aria-expanded="true"' in CSS[CSS.index(".search-episodes-toggle[") :][:200]
 
 

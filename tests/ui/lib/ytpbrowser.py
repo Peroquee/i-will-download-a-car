@@ -500,6 +500,8 @@ class YtpBrowser:
             "selection": rules["selection"],
             "heightLike": rules.get("heightLike", []),
             "surfaces": rules.get("surfaces"),
+            "stickyHeaders": rules.get("stickyHeaders", []),
+            "noSeparators": rules.get("noSeparators", []),
             "variants": rules["variants"][kind],
         }
         script = (
