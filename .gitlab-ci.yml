@@ -215,13 +215,19 @@ test:unit:
     - *venv-test
     - pip install -q -r requirements-app.txt
   script:
-    - pytest tests/unit $PYTEST_COMMON
+    # Two processes (#143): the file is the unit of distribution, so the tests of one file
+    # still share their module state and fixtures as they always did. The slow part of the old
+    # job was a shutdown wait, not the tests; see docs/testing.md "Pipeline speed".
+    - pytest tests/unit $PYTEST_COMMON -n 2 --dist loadfile
     # Add --cov=app and a coverage report here once app/ exists (#8).
 
 test:ui:
   stage: ui
   extends: [.python, .reports, .not-nightly]
-  needs: [test:unit]
+  # Starts with the unit job, not after it (#143): the browser tests do not use its result, and a
+  # merge request needs the slowest of the jobs, not their sum. A failing unit job still fails
+  # the pipeline.
+  needs: []
   timeout: 30m
   # A real UI without a Docker daemon: the browser is the pinned Selenium service above, the app
   # runs in the pytest process (tests/ui/test_c60_ui_robot.py) with stand-ins for YouTube and
@@ -275,7 +281,7 @@ test:nightly-network:
 test:integration:
   stage: integration
   extends: [.compose-cli, .not-nightly]
-  needs: [test:unit]
+  needs: []  # in parallel with the unit job (#143)
   script:
     - pytest tests/integration $PYTEST_COMMON
 

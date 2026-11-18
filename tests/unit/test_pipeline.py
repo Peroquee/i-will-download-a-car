@@ -71,6 +71,18 @@ def test_job_stage_exists(name):
     assert resolved(JOBS[name])["stage"] in CI["stages"]
 
 
+@pytest.mark.parametrize("level", ["ui", "integration"])
+def test_the_ui_and_integration_jobs_do_not_wait_for_the_unit_job(level):
+    """#143: a merge request takes the slowest job, not the sum: these start with the unit job."""
+    assert resolved(JOBS[f"test:{level}"]).get("needs") == []
+
+
+def test_the_unit_job_runs_on_two_processes_by_file():
+    script = script_text(resolved(JOBS["test:unit"]))
+    assert "-n 2" in script
+    assert "--dist loadfile" in script, "a file stays on one process (its tests share module state)"
+
+
 @pytest.mark.parametrize("name", sorted(JOBS))
 def test_needs_reference_real_jobs(name):
     for need in resolved(JOBS[name]).get("needs", []):

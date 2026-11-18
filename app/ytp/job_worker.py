@@ -82,7 +82,9 @@ class QueueWorker:
             tokens = list(self._tokens.values())
         for token in tokens:
             token.cancel(reason)
-        self.wake()
+        # The event itself, not `self.wake()`: a test counts wake-ups by replacing `wake` on the
+        # instance, and the stop must end the idle wait whatever `wake` has become (#143).
+        self._wake.set()
         return len(tokens)
 
     def cancel(self, job_id: int) -> bool:
