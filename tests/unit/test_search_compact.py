@@ -22,6 +22,7 @@ from tests.unit.test_page_scripts import (
     release,
     search_posts,
     sent_bodies,
+    slice_posts,
     sources_of,
 )
 from tests.unit.test_web_ui import run_node
@@ -632,7 +633,8 @@ def test_every_source_has_its_own_load_more_and_each_loads_only_its_own_hits():
     )  # fmt: skip
     assert out["counts"]["#search-group-alpha-foot .search-group-more"] == 1
     assert out["counts"]["#search-group-beta-foot .search-group-more"] == 1
-    assert search_posts(out)[1]["sources"] == ["beta"]
+    assert slice_posts(out)[0]["sources"] == ["beta"]
+    assert slice_posts(out)[0]["offset"] == 50
     assert out["reads"]["#search-group-beta-count"]["text"] == "60"
     assert out["reads"]["#search-group-alpha-count"]["text"] == "50 of 300"
 

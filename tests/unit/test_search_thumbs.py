@@ -301,6 +301,7 @@ def test_the_warmer_waits_for_the_browser_request(tmp_path):
     hits = [hit("a"), hit("b")]
     fetcher = FakeFetcher(delay=0.3)
     search, thumbs, *_ = make(tmp_path, *hits, fetcher=fetcher, wait_seconds=30.0)
+    find(search)  # list a and b, so their addresses are known
     search.set_thumb_prewarm(thumbs.prewarm)
     foreground = threading.Thread(target=thumbs.get, args=("pics", "a"))
     foreground.start()

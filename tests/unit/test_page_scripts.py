@@ -633,6 +633,10 @@ def search_posts(out):
     return sent_bodies(out, "POST", "/api/search")
 
 
+def slice_posts(out):
+    return sent_bodies(out, "POST", "/api/search/slice")
+
+
 def release(answer):
     return {"release": "POST /api/search", "answer": answer}
 
@@ -808,7 +812,7 @@ def test_cancel_stops_load_all_after_the_running_page_and_keeps_what_was_loaded(
         "big",
     )
     assert out["errors"] == [], out["errors"]
-    assert len(search_posts(out)) == 2, "no third request after the cancel"
+    assert len(slice_posts(out)) == 1, "no third request after the cancel"
     reads = out["reads"]
     assert reads["#search-group-big-hits"]["children"] == 100
     assert reads["#search-group-big-status"]["text"] == "Stopped at 100 hits."
@@ -857,7 +861,7 @@ def test_a_failed_page_is_the_groups_warning_and_keeps_the_hits_and_the_buttons(
     assert "a search of this account is running" in reads["#search-group-big-warning"]["text"]
     assert reads["#search-group-big-more"]["disabled"] is False
     assert reads["#search-submit"]["disabled"] is False
-    assert [post.get("page") for post in search_posts(out)] == [None, {"big": 2}, {"big": 2}]
+    assert [post.get("offset") for post in slice_posts(out)] == [50, 50]
 
 
 @needs_node
@@ -878,7 +882,7 @@ def test_a_source_warning_on_a_later_page_keeps_the_page_number_for_a_retry():
         "big",
     )
     assert out["errors"] == [], out["errors"]
-    assert [post.get("page") for post in search_posts(out)] == [None, {"big": 2}, {"big": 2}]
+    assert [post.get("offset") for post in slice_posts(out)] == [50, 50]
     assert out["reads"]["#search-group-big-hits"]["children"] == 100
     assert out["reads"]["#search-group-big-warning"]["text"] == "", "a good page clears the warning"
 
@@ -1008,7 +1012,7 @@ def test_loading_more_asks_for_the_query_of_the_search_not_for_what_is_typed_now
         FIRST_FIFTY,
         "big",
     )
-    assert search_posts(out)[1]["query"] == "sendung"
+    assert slice_posts(out)[0]["query"] == "sendung"
 
 
 @needs_node
