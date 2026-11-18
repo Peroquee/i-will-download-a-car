@@ -465,12 +465,14 @@ class SearchStream:
         return json.dumps(event, ensure_ascii=False) + "\n"
 
     async def events(self) -> AsyncIterator[str]:
-        yield self._line({
-            "type": "start",
-            "sources": self._names,
-            "offset": self._offset,
-            "limit": self._limit,
-        })
+        yield self._line(
+            {
+                "type": "start",
+                "sources": self._names,
+                "offset": self._offset,
+                "limit": self._limit,
+            }
+        )
         tasks = [
             asyncio.create_task(
                 self._service._ask_slice(
@@ -915,9 +917,7 @@ class SearchService:
         sources: Iterable[str] | None = None,
     ) -> SearchStream:
         """Validate and reserve the account's search slot; the route then streams the events."""
-        text, names, offset, limit = self._prepare_slice(
-            query, sources, 0, FIRST_SLICE
-        )
+        text, names, offset, limit = self._prepare_slice(query, sources, 0, FIRST_SLICE)
         key = self._acquire_batch(account_id, text, initial=True)
         return SearchStream(
             self,
@@ -944,10 +944,7 @@ class SearchService:
         started = self._clock()
         try:
             answers = await asyncio.gather(
-                *(
-                    self._ask_slice(name, text, offset, limit, account_id)
-                    for name in names
-                )
+                *(self._ask_slice(name, text, offset, limit, account_id) for name in names)
             )
         finally:
             self._release_batch(account_id, key)
