@@ -589,7 +589,7 @@ A Source Section Collapses To Its Header And Opens Again
     Search For Bunny
     Element Attribute Value Should Be    id:search-group-archive-toggle    aria-expanded    true
     Element Attribute Value Should Be    id:search-group-slow-toggle    aria-expanded    true
-    Element Should Be Visible    id:search-group-slow-warning
+    Wait Until Keyword Succeeds    10s    0.5s    Element Should Be Visible    id:search-group-slow-warning
     Click Button    id:search-group-archive-toggle
     Element Attribute Value Should Be    id:search-group-archive-toggle    aria-expanded    false
     Wait Until Element Is Not Visible    id:search-group-archive-hits
