@@ -34,11 +34,13 @@ from tests.helpers.fake_qbittorrent import PASSWORD as QBIT_PASSWORD
 from tests.helpers.fake_qbittorrent import USER as QBIT_USER
 from tests.helpers.fake_qbittorrent import FakeQbittorrent
 from tests.helpers.fake_search import (
+    BROKEN_PICTURE,
     FakeAdapter,
     context,
     fake_registry,
     many_adapter,
     mediathek_adapter,
+    pictures_adapter,
     result,
     spec_for,
 )
@@ -55,6 +57,7 @@ from ytp.reconciler import Reconciler
 from ytp.safefetch import Fetched
 from ytp.search.base import DownloadPlan
 from ytp.search.service import SearchService
+from ytp.thumbs import ThumbCache, ThumbService
 from ytp.youtube import VideoInfo
 
 pytestmark = [
@@ -176,12 +179,27 @@ def search_service(app) -> SearchService:
     slow = FakeAdapter(spec_for("slow", label="Slow"), delay=5.0)
     off = FakeAdapter(spec_for("off", label="Off", enabled_by_default=False))
     return SearchService(
-        fake_registry(archive, slow, off, mediathek_adapter(), many_adapter()),
+        fake_registry(archive, slow, off, mediathek_adapter(), many_adapter(), pictures_adapter()),
         app.state.settings,
         lambda: app.state.db,
         context(),
         source_timeout=0.8,
     )
+
+
+class StandInPictures:
+    """The thumbnails' fetcher (#135): a solid-colour 16:9 picture per hit, and an HTML page for
+    the one whose picture is meant to be broken. Nothing touches the network."""
+
+    COLOURS = ((201, 162, 39), (79, 179, 191), (181, 139, 214), (232, 145, 58))
+
+    def fetch_bytes(self, url, **options):
+        name = str(url).rsplit("/", 1)[-1].split(".")[0].split("?")[0]
+        if name == BROKEN_PICTURE:
+            body = b"<!doctype html><title>not a picture</title>"
+        else:
+            body = png(160, 90, self.COLOURS[sum(map(ord, name)) % len(self.COLOURS)])
+        return Fetched(str(url), "image/png", body, len(body))
 
 
 def _now() -> str:
@@ -300,6 +318,11 @@ def base_url(tmp_path_factory: pytest.TempPathFactory):
     app.state.channels = ChannelResolver(app.state.youtube)
     app.state.youtube_worker.downloader = NoDownload()
     app.state.search = search_service(app)
+    app.state.thumbs = ThumbService(
+        app.state.search,
+        ThumbCache(app.state.settings.thumb_dir),
+        default_fetcher=StandInPictures(),
+    )
     # The fake Mediathek episodes are queued but never fetched (#101).
     app.state.direct_worker.run_one = lambda: False
     use_watchdog(app, OkWatchdog())

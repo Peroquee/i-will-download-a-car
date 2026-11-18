@@ -156,7 +156,7 @@ const document = {
   activeElement: null, visibilityState: "visible", documentElement: new El("html"), body: tree,
   getElementById: (id) => queryAll(tree, "#" + id)[0] || null,
   querySelector: (s) => queryAll(tree, s)[0] || null, querySelectorAll: (s) => queryAll(tree, s),
-  createElement: (t) => new El(t), createTextNode: (t) => new TextNode(t),
+  createElement: (t) => new El(t), createElementNS: (ns, t) => new El(t), createTextNode: (t) => new TextNode(t),
   addEventListener(t, f) { (this.l = this.l || {}); (this.l[t] = this.l[t] || []).push(f); },
 };
 function fireEvent(el, type, extra = {}) {

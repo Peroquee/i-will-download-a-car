@@ -181,6 +181,45 @@ from the hit's `suggested_metadata`; confirming sends
 download address. Changes to `static/search.js` keep the CSP (`script-src 'self'`, no inline
 code) as it is.
 
+## Thumbnails (issue #135)
+
+A hit of a source with pictures (YouTube, Internet Archive, Wikimedia Commons, LibriVox) is shown
+with a 16:9 thumbnail, the duration as a badge on it, a download icon over it and a description
+of at most two lines; the other sources look as before (layout: [design.md](design.md)). How it
+works, and why it is safe:
+
+* The adapter sets `SearchResult.thumbnail_url` (server only; plus `description`, plain text of at
+  most 300 characters, markup stripped by `clean_description`). The page is only told
+  `thumb: true`. YouTube: `https://i.ytimg.com/vi/<id>/mqdefault.jpg`, rebuilt from the validated
+  video id (the extractor's own URLs are never used). Internet Archive and LibriVox (through the
+  Archive identifier of the book): `https://archive.org/services/img/<identifier>`. Wikimedia
+  Commons: the API's `thumburl` (`iiurlwidth=240`; a sound file has none). MediathekView and The
+  Pirate Bay have no thumbnails; no page is ever scraped for an image.
+* Each spec lists its own `thumbnail_hosts` (a host and its subdomains, like `allowed_hosts`:
+  `i.ytimg.com`, `archive.org` because its image service redirects to a numbered server,
+  `upload.wikimedia.org`). An address off that list, not https or with a login in it is dropped
+  when the hit is listed, and every redirect hop of the fetch is checked again.
+* The browser loads only `GET /api/search/thumb?source=&item_id=` (signed-in accounts, like the
+  search). The server looks the address up in the index of the hits of recent searches
+  (`ThumbIndex`, 5000 entries, one hour); a hit it did not list lately, an unknown source, a
+  refused host and a broken or unusable picture are all a `404` (the page shows a placeholder of
+  the same size with the icon; the reason is logged at INFO with the source, never the address's
+  query string or any search term); too many fetches at once is a `503`. The CSP stays as it is.
+* The fetch goes through `SafeFetcher` with the source's own User-Agent and over the egress of
+  that source's search (YouTube through `YTDLP_PROXY`; with a socks5 proxy, which `SafeFetcher`
+  cannot use, YouTube simply has no thumbnails). At most **512 KB**; PNG, JPEG or WebP decided by
+  the first bytes (the check of the subscription logos, `ytp.logos.sniff_image`), never by the
+  server's Content-Type; the answer carries `X-Content-Type-Options: nosniff` and
+  `Cache-Control: private, max-age=86400`.
+* **Load.** `loading="lazy"` on every picture, at most **4 fetches at the same time**
+  server-wide, and a token bucket of its own per source (`thumb_rate_limit_per_second`, 4 per
+  second, Internet Archive and LibriVox 2) that is not the search's bucket: a page of pictures
+  never delays a search. A request waits at most 10 seconds for a slot or a token, then `503`.
+* **Disk cache** under `/config/cache/thumbs/` (never `/tmp`: that is a tmpfs inside the
+  container's memory limit): one file per hit, named by a SHA-256 of source and item id, 24 hours,
+  at most 200 MB in total, the oldest first out; written atomically, removed when expired,
+  checked again when read. A folder that cannot be written only means no cache.
+
 ## How a search runs
 
 1. `POST /api/search {query, sources?, page?}`: the query is 2 to 120 printable characters.
@@ -219,6 +258,10 @@ persisted. The browser sends the query only in the POST body to this app, never 
 page loads no third-party script. The query does go to the source APIs that are asked; that is
 what searching them means.
 
+A thumbnail is loaded from this app too: the browser asks `/api/search/thumb` with the same
+`{source, item_id}` and never loads a picture from a source's own host. The log of a thumbnail has
+the source and the reason, never the address's query string and never a search term.
+
 The browser never sends a download address. It sends `{source, item_id}`; the server resolves the
 address through the adapter and checks it against the source's `allowed_hosts` before anything is
 fetched. A direct job stores that resolved address, but the DirectWorker checks it again with the
@@ -232,7 +275,8 @@ current registry before the fetch — a stored address is not trusted for being 
   grace); a source that misses it becomes a warning, the other sources' hits are returned.
 * Every source is asked at the rate in its `SourceSpec` (currently one request per second, burst
   one); the same bucket is taken for a download's `resolve()`, so a page cannot bypass it.
-* Answers are cached for 10 minutes, at most 200 (source, query) pairs.
+* Answers are cached for 10 minutes, at most 200 (source, query) pairs. Thumbnails: 512 KB per
+  picture, 4 fetches at the same time, 24 hours and 200 MB on disk (see "Thumbnails").
 * One search per account runs at a time; a second one answers `429`. At most two download
   resolves run at a time for one account; a third answers `429`.
 * A direct download is at most **`SEARCH_DIRECT_MAX_GB` = 90 GB** by default (1 to 2000 GB, set
@@ -249,7 +293,10 @@ current registry before the fetch — a stored address is not trusted for being 
    default target) and a class with `search(query, limit, deadline)` and
    `resolve(item_id, deadline)` (`ytp.search.base.SourceAdapter`). `resolve()` validates the
    `item_id` again and returns a `DownloadPlan` whose address the server checks against
-   `allowed_hosts`. All HTTP goes through the `SafeFetcher` the adapter is given.
+   `allowed_hosts`. All HTTP goes through the `SafeFetcher` the adapter is given. A source with
+   pictures also sets `thumbnail_hosts` (and `thumbnail_url` on its results, built from the
+   validated id or taken from an answer field that is checked against those hosts); without
+   `thumbnail_hosts` it has none.
 3. Register it in `ytp.search.REGISTRY`.
 4. Record real answers **once** with a small script under `scripts/dev/` into
    `tests/fixtures/search/<name>/`, including a hostile one (see below). CI never uses the
@@ -284,6 +331,8 @@ Every merge request that adds or changes a source answers each point, in the des
 - [ ] The `User-Agent` is honest: it names this project and a way to reach the owner.
 - [ ] The rate limit is implemented through the service's token bucket and tested.
 - [ ] `allowed_hosts` is minimal: only the hosts downloads really come from.
+- [ ] If the source has thumbnails: `thumbnail_hosts` is minimal and exact, the address is built
+      from the validated id or checked against it, and no page is scraped for an image.
 - [ ] Fixtures are recorded with a script under `scripts/dev/`; no test uses the network.
 - [ ] No credentials, no bypassing of access controls (no login, no cookie tricks, no paywall).
 - [ ] The adapter pages through the source's own API (`offset` of a whole page) and says in

@@ -45,6 +45,7 @@ from ..base import (
     SearchResult,
     SourceError,
     SourceSpec,
+    clean_description,
     validate_item_id,
 )
 from . import _fields
@@ -96,6 +97,9 @@ SPEC = SourceSpec(
     kinds=("torrent", "direct"),
     default_target="audiobooks",
     burst=1,
+    # The cover is the Archive item's picture (#135); the Archive redirects to a numbered server.
+    thumbnail_hosts=("archive.org",),
+    thumb_rate_limit_per_second=2.0,
 )
 
 
@@ -246,7 +250,20 @@ def _result(book: object) -> SearchResult | None:
         kind="torrent",  # the Archive BitTorrent is the preferred download for every hit
         suggested_target="audiobooks",
         suggested_metadata=metadata,
+        thumbnail_url=_thumbnail_url(book),
+        description=_description(book.get("description")),
     )
+
+
+def _thumbnail_url(book: dict[str, Any]) -> str:
+    """The Archive item's picture, built from the validated identifier ("" without one)."""
+    identifier = _ia_identifier(book)
+    return f"https://archive.org/services/img/{identifier}" if identifier else ""
+
+
+def _description(value: object) -> str:
+    """The book's description (HTML in the API) as one line of plain text."""
+    return clean_description(value[:20000]) if isinstance(value, str) else ""
 
 
 def _books(payload: object) -> list[Any]:

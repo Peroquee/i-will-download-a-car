@@ -178,6 +178,12 @@ class Settings:
         return self.config_dir / "logos"
 
     @property
+    def thumb_dir(self) -> Path:
+        """The cached search thumbnails (#135): in the /config bind mount, never in /tmp (a tmpfs
+        counted against the container's memory limit since #113)."""
+        return self.config_dir / "cache" / "thumbs"
+
+    @property
     def downloads_dir(self) -> Path:
         return self.data_root / "downloads"
 

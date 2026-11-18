@@ -2834,3 +2834,62 @@ def test_the_form_limits_are_the_servers_limits():
         ("MAX_PODCAST_BACKFILL", MAX_PODCAST_BACKFILL),
     ]:
         assert run_node(f"L.{name}") == expected, name
+
+
+# --- a search result with a thumbnail (#135) -----------------------------------------------------
+
+
+def test_a_thumbnail_is_16_by_9_a_little_smaller_on_a_phone_and_keeps_its_box_when_it_fails():
+    thumb = css_rule(".search-thumb")
+    assert "aspect-ratio: 16 / 9" in thumb
+    assert "width: 220px" in thumb  # 200 to 240 on a computer
+    assert "overflow: hidden" in thumb
+    assert "var(--panel)" in thumb, "a picture that fails or is still loading is a neutral box"
+    assert "object-fit: cover" in css_rule(".search-thumb img")
+    phone = re.search(
+        r"@media \(max-width: 520px\) \{\n  \.search-thumb \{ width: (\d+)px; \}", CSS
+    )
+    assert phone, "the phone's own width"
+    assert 120 <= int(phone.group(1)) <= 140
+    assert "visibility: hidden" in css_rule(".search-thumb-missing img")
+
+
+def test_the_download_icon_is_transparent_until_hover_or_focus_and_always_there_on_touch():
+    icon = re.search(r"\.search-thumb \.search-thumb-download \{[^}]*\}", CSS).group(0)
+    assert "opacity: 0" in icon, "hidden on a computer until the pointer or the focus is there"
+    assert "display: none" not in icon, "it stays in the tab order"
+    assert "visibility" not in icon
+    shown = re.search(
+        r"\.search-thumb:hover \.search-thumb-download, \.search-thumb-download:focus-visible,\n"
+        r"\.search-thumb-download\[aria-expanded=\"true\"\] \{ opacity: 1; \}",
+        CSS,
+    )
+    assert shown, "hover, keyboard focus and an open editor show it"
+    touch = re.search(
+        r"@media \(max-width: 520px\), \(pointer: coarse\) \{\n(.*?)\n\}\n", CSS, re.S
+    )
+    assert touch, "the phone and touch rule of the icon"
+    assert "opacity: 1" in touch.group(1)
+    assert "min-height: 44px" in touch.group(1)
+    assert "outline: none" not in CSS[CSS.index(".search-thumb .search-thumb-download") :][:600], (
+        "the normal focus ring stays"
+    )
+
+
+def test_the_thumbnail_row_uses_the_apps_route_and_never_an_address_of_the_source():
+    build = SEARCH_JS[
+        SEARCH_JS.index("function buildThumb") : SEARCH_JS.index("function downloadIcon")
+    ]
+    assert '"/api/search/thumb?source="' in build
+    assert 'setAttribute("loading", "lazy")' in build
+    assert 'setAttribute("alt", "")' in build
+    for foreign in ("http://", "https://", "ytimg", "archive.org", "wikimedia"):
+        assert foreign not in build, foreign
+    assert "innerHTML" not in SEARCH_JS, "a description and a title are text, never markup"
+    assert "hit.thumbnail_url" not in SEARCH_JS, "the page never gets the address"
+
+
+def test_the_csp_still_allows_only_the_apps_own_pictures(client):
+    policy = client.get("/").headers["content-security-policy"]
+    assert "img-src 'self';" in policy
+    assert "img-src 'self' " not in policy

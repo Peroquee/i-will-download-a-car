@@ -544,6 +544,48 @@
       });
     }
 
+    /* The picture of a hit with a thumbnail: the app's own route (the browser never sees an address
+       of the source), loaded lazily; a picture that fails leaves the box, with the download icon
+       still on it, so the row does not jump (#135). The duration is a badge on the picture. */
+    function buildThumb(hit, button) {
+      var box = el("div", "search-thumb");
+      var image = el("img");
+      image.setAttribute("alt", "");
+      image.setAttribute("loading", "lazy");
+      image.setAttribute("decoding", "async");
+      image.addEventListener("error", function () { box.classList.add("search-thumb-missing"); });
+      image.setAttribute(
+        "src",
+        "/api/search/thumb?source=" + encodeURIComponent(hit.source) +
+          "&item_id=" + encodeURIComponent(hit.item_id)
+      );
+      box.appendChild(image);
+      var duration = L.searchDuration(hit.duration_s);
+      if (duration) box.appendChild(el("span", "search-thumb-duration", duration));
+      box.appendChild(button);
+      return box;
+    }
+
+    /* A downward arrow into a tray, drawn here (no file to load, nothing the CSP has to allow). */
+    function downloadIcon() {
+      var ns = "http://www.w3.org/2000/svg";
+      var svg = document.createElementNS(ns, "svg");
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("width", "18");
+      svg.setAttribute("height", "18");
+      svg.setAttribute("aria-hidden", "true");
+      svg.setAttribute("focusable", "false");
+      var path = document.createElementNS(ns, "path");
+      path.setAttribute("d", "M12 4v10m0 0l-4-4m4 4l4-4M5 19h14");
+      path.setAttribute("fill", "none");
+      path.setAttribute("stroke", "currentColor");
+      path.setAttribute("stroke-width", "2");
+      path.setAttribute("stroke-linecap", "round");
+      path.setAttribute("stroke-linejoin", "round");
+      svg.appendChild(path);
+      return svg;
+    }
+
     /* One hit is one line: checkbox, title (cut with an ellipsis), the small meta, the link to
        the source and "Download". The target list and the metadata fields are not on the page
        until "Download" is clicked; then they open under the row (#104). */
@@ -551,7 +593,11 @@
       serial += 1;
       var hitId = serial;
       var key = hitKey(hit);
-      var item = el("li", "search-hit");
+      /* A hit with a thumbnail (#135) is a taller row: the picture on the left with the download
+         icon over it, the text on the right. The server says so (`thumb`); the picture is always
+         the app's own `/api/search/thumb`, never an address of the source. */
+      var withThumb = hit.thumb === true;
+      var item = el("li", "search-hit" + (withThumb ? " search-hit-with-thumb" : ""));
       var row = el("div", "search-hit-row");
 
       var selectLabel = el("label", "search-hit-select");
@@ -566,14 +612,21 @@
         onSelectionChange();
       });
       selectLabel.appendChild(checkbox);
-      row.appendChild(selectLabel);
+      if (!withThumb) row.appendChild(selectLabel);   // with a thumbnail it heads the text column
 
       /* The source is the group's heading; the licence is not shown (#102). */
       var main = el("div", "search-hit-main");
       var title = el("h3", "search-hit-title", hit.title);
       title.id = "search-hit-title-" + hitId;
       title.title = hit.title;   // the whole title, for the one that was cut
-      main.appendChild(title);
+      if (withThumb) {
+        var head = el("div", "search-hit-head");
+        head.appendChild(selectLabel);
+        head.appendChild(title);
+        main.appendChild(head);
+      } else {
+        main.appendChild(title);
+      }
       /* The small line: size, duration and date, then the link to the source. */
       var sub = el("div", "search-hit-sub");
       if (hit.kind === "torrent" && typeof hit.seeders === "number"
@@ -588,7 +641,11 @@
         seeders.setAttribute("aria-label", t("search.seeders_tip", { n: count }));
         sub.appendChild(seeders);
       }
-      var extra = L.searchMeta(hit, ctx.lang());
+      var extra = L.searchMeta(hit, ctx.lang(), { noDuration: withThumb });
+      if (withThumb) {
+        var who = hit.suggested_metadata && (hit.suggested_metadata.channel || hit.suggested_metadata.author);
+        if (typeof who === "string" && who) extra = extra ? who + " \u00b7 " + extra : who;
+      }
       if (extra) sub.appendChild(el("p", "search-hit-meta", extra));
 
       /* Only a page address on the source's own, allowed hosts becomes a link. */
@@ -601,23 +658,39 @@
         sub.appendChild(link);
       }
       if (sub.firstChild) main.appendChild(sub);
+      if (withThumb && nonEmpty(hit.description) && typeof hit.description === "string") {
+        main.appendChild(el("p", "search-hit-description", hit.description));   // textContent only
+      }
       row.appendChild(main);
 
       var targets = L.searchTargets(hit.kind);
       var chosen = targets.indexOf(hit.suggested_target) >= 0 ? hit.suggested_target : targets[0];
-      var button = el("button", "primary search-download", t("search.download"));
+      var button = el(
+        "button",
+        withThumb ? "search-download search-thumb-download" : "primary search-download",
+        withThumb ? "" : t("search.download")
+      );
       button.type = "button";
       button.id = "search-download-" + hitId;
-      button.setAttribute("aria-describedby", title.id);
       button.setAttribute("aria-expanded", "false");
-      /* The button's wrapper carries the larger hit area (CSS, ::before); a click on that area,
-         outside the button itself, is a click on the button. */
-      var hitArea = el("span", "search-download-hit");
-      hitArea.appendChild(button);
-      hitArea.addEventListener("click", function (event) {
-        if (event.target === hitArea) button.click();
-      });
-      row.appendChild(hitArea);
+      if (withThumb) {
+        /* An icon has no text: its name is "Download: <title>", and the same as a tooltip. */
+        var label = t("search.download_title", { title: hit.title });
+        button.setAttribute("aria-label", label);
+        button.title = label;
+        button.appendChild(downloadIcon());
+        row.insertBefore(buildThumb(hit, button), row.firstChild);
+      } else {
+        button.setAttribute("aria-describedby", title.id);
+        /* The button's wrapper carries the larger hit area (CSS, ::before); a click on that area,
+           outside the button itself, is a click on the button. */
+        var hitArea = el("span", "search-download-hit");
+        hitArea.appendChild(button);
+        hitArea.addEventListener("click", function (event) {
+          if (event.target === hitArea) button.click();
+        });
+        row.appendChild(hitArea);
+      }
       item.appendChild(row);
 
       var editor = el("div", "search-hit-editor");

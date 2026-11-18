@@ -291,3 +291,18 @@ Page Should Not Scroll Sideways
     IF    ${strict}
         Should Be Empty    ${report}[wide]    msg=${where}: elements run past the screen: ${report}[wide]
     END
+
+The Pictures Of The Results Have Arrived
+    [Documentation]    Every picture of the results with thumbnails (#135) has finished loading, or has failed: the
+    ...    boxes are final and a screenshot shows the picture, not the grey box.
+    ${done}=    Execute Javascript
+    ...    return Array.from(document.querySelectorAll('#search-results img')).every(function (i) { return i.complete; });
+    Should Be True    ${done}
+
+Search For Pictures
+    [Documentation]    The query that the pictures source (tests/helpers/fake_search.py) answers; the Archive answers it too, so the
+    ...    results mix a source with thumbnails and one without (#135).
+    Input Text    id:search-query    bilder
+    Press Key    id:search-query    \\13
+    Wait Until Keyword Succeeds    20s    0.5s    Element Should Be Visible    css:#search-group-pics-hits li.search-hit
+    Wait Until Keyword Succeeds    10s    0.5s    The Pictures Of The Results Have Arrived

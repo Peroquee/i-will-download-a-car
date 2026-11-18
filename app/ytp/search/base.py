@@ -13,9 +13,11 @@ through `SafeFetcher` (public addresses only, through the VPN proxy).
 
 from __future__ import annotations
 
+import html
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from html.parser import HTMLParser
 from typing import Any, Protocol, runtime_checkable
 
 from ..targets import TARGETS
@@ -25,6 +27,7 @@ from ..targets import TARGETS
 KINDS = ("torrent", "direct", "youtube")
 
 QUERY_MIN, QUERY_MAX = 2, 120
+MAX_DESCRIPTION = 300  # characters of a hit's description (#135)
 _ITEM_ID = re.compile(r"[A-Za-z0-9._~:/@=+-]{1,200}")
 
 
@@ -59,6 +62,55 @@ def validate_query(text: object) -> str:
     return query
 
 
+class _TextOnly(HTMLParser):
+    """The text of a snippet of HTML: tags and the content of script/style are dropped, line
+    breaks and paragraphs become spaces."""
+
+    _BREAKS = frozenset({"br", "p", "div", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6"})
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self._skip = 0
+
+    def handle_starttag(self, tag: str, attrs: Any) -> None:
+        if tag in ("script", "style"):
+            self._skip += 1
+        elif tag in self._BREAKS:
+            self.parts.append(" ")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in ("script", "style"):
+            self._skip = max(0, self._skip - 1)
+        elif tag in self._BREAKS:
+            self.parts.append(" ")
+
+    def handle_data(self, data: str) -> None:
+        if not self._skip:
+            self.parts.append(data)
+
+
+def clean_description(value: object, limit: int = MAX_DESCRIPTION) -> str:
+    """A source's description as plain text for the result row (#135): markup removed, entities
+    decoded, control characters and runs of white space turned into single spaces, cut to `limit`
+    characters (with an ellipsis). "" for anything that is not text or has no text left. The page
+    shows it with textContent only; this is the second line of defence, not the first."""
+    if not isinstance(value, str) or not value.strip():
+        return ""
+    parser = _TextOnly()
+    try:
+        parser.feed(value)
+        parser.close()
+    except Exception:  # a hostile snippet must not take the search down
+        return ""
+    text = html.unescape("".join(parser.parts))
+    text = "".join(" " if not (char.isprintable()) else char for char in text)
+    text = " ".join(text.split())
+    if len(text) > limit:
+        text = text[: limit - 1].rstrip() + "…"
+    return text
+
+
 def validate_item_id(value: object) -> str:
     """The common shape of an item id (every adapter checks its own, stricter, shape again)."""
     if not isinstance(value, str) or not _ITEM_ID.fullmatch(value) or ".." in value:
@@ -85,6 +137,11 @@ class SourceSpec:
     enabled_by_default: bool = True  # YouTube is off until an admin turns it on (#86, Q3)
     burst: int = 2  # how many requests may go out at once before the rate limit bites
     max_hits: int = 500  # the most hits of one search the page may load from this source (#102)
+    # Where a result's thumbnail may be fetched from (#135), like `allowed_hosts` (a host and its
+    # subdomains), and how often this app may ask for one. Empty = the source has no thumbnails.
+    # Thumbnails have their own token bucket: a page of 50 pictures must not hold up a search.
+    thumbnail_hosts: tuple[str, ...] = ()
+    thumb_rate_limit_per_second: float = 4.0
 
     def __post_init__(self) -> None:
         if not re.fullmatch(r"[a-z0-9_]+", self.name):
@@ -98,9 +155,11 @@ class SourceSpec:
             raise ValueError(f"{self.name}: rate_limit_per_second must be positive")
         if not 1 <= self.max_hits <= 500:
             raise ValueError(f"{self.name}: max_hits must be 1 to 500")
-        for host in self.allowed_hosts:
+        if self.thumb_rate_limit_per_second <= 0:
+            raise ValueError(f"{self.name}: thumb_rate_limit_per_second must be positive")
+        for host in (*self.allowed_hosts, *self.thumbnail_hosts):
             if not host or host != host.lower().strip(".") or "/" in host or ":" in host:
-                raise ValueError(f"{self.name}: allowed host {host!r} is not a bare host name")
+                raise ValueError(f"{self.name}: host {host!r} is not a bare host name")
 
     def allows_host(self, host: str) -> bool:
         """Is this host one of `allowed_hosts` or a subdomain of one?"""
@@ -108,6 +167,12 @@ class SourceSpec:
         return any(
             host == allowed or host.endswith("." + allowed) for allowed in self.allowed_hosts
         )
+
+    def allows_thumbnail_host(self, host: str) -> bool:
+        """Is this host one of `thumbnail_hosts` or a subdomain of one? (The Archive's image
+        service redirects to a numbered server of archive.org.)"""
+        host = host.lower().rstrip(".")
+        return any(host == hosted or host.endswith("." + hosted) for hosted in self.thumbnail_hosts)
 
     def public_view(self, enabled: bool) -> dict[str, Any]:
         """What the page may know about the source (no secrets, nothing internal)."""
@@ -142,6 +207,11 @@ class SearchResult:
     # a dead torrent. Anything else odd (negative, bool, text) becomes None, never a warning.
     seeders: int | None = None
     leechers: int | None = None
+    # The picture of the hit at the source (#135). Server-side only: `as_dict()` tells the page
+    # that there is one (`thumb`), never where; the browser asks `/api/search/thumb` and the
+    # server looks the address up here again. Must be https on one of the spec's thumbnail_hosts.
+    thumbnail_url: str = ""
+    description: str = ""  # plain text (`clean_description`), at most MAX_DESCRIPTION characters
 
     def __post_init__(self) -> None:
         if self.kind not in KINDS:
@@ -171,6 +241,10 @@ class SearchResult:
             data["seeders"] = self.seeders
         if self.leechers is not None:
             data["leechers"] = self.leechers
+        if self.thumbnail_url:
+            data["thumb"] = True
+        if self.description:
+            data["description"] = self.description
         return data
 
 

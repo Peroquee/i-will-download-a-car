@@ -44,6 +44,7 @@ A button gets exactly one of these class sets. The guard computes the look of ev
 | `ghost small` | **every action inside a row or a list**: Cancel, Yes, No, Dismiss, Try again, Check now, Settings, Stop, Mark as read | outlined, 12 px, **32 px high with a mouse, 44 px on a touch screen**, on every page |
 | `ghost small danger` | the destructive action in a row (Remove, Delete, "Yes, cancel") | crimson fill, same size as `ghost small` |
 | `ghost small queue-handle`, `ghost small priority-toggle`, `ghost small alert-dismiss` | the drag handle and the Prio switch of a waiting download, the "x" on an alert chip | exactly `ghost small`; on a touch screen they are also 44 px wide (they are dragged and tapped, #85). With a mouse they are as high as every other small button. |
+| `search-thumb-download` | the download icon over the picture of a search result with a thumbnail (#135) | a round icon on `--scrim`, 32 px on a computer, 44 px on a phone and on touch; only that button |
 | `nav-toggle`, `nav-howto`, `nav-menu` | the navigation's own buttons (sub-menu toggle, how-to entry, the phone's menu button) | as in `app.css`; only the navigation uses them |
 
 Rules for buttons:
@@ -105,6 +106,37 @@ arrow toggles. Rules:
   counts. A new search opens everything again; the state is not remembered.
 - No frame and no card: the section is separated by a line above it (`border-top`), as before.
 
+## A result with a thumbnail (the search, #135)
+
+A hit of a source that has pictures (YouTube, Internet Archive, Wikimedia Commons, LibriVox) is a
+taller row (`.search-hit-with-thumb`): the picture on the left, the text on the right. A source
+without pictures (MediathekView, Pirate Bay) keeps the compact one-line row and its ordinary
+`primary` Download button, unchanged.
+
+- **The picture** (`.search-thumb`) is 16:9, 220 px wide on a computer and 128 px on a phone
+  (never more than 140), `border-radius: 8px`, `object-fit: cover`, on `--panel` so a picture that
+  is still loading or has failed takes the same box and the row does not jump. It is one of the
+  elements that may have rounded corners and a background (`framed` in `design_rules.json`), like
+  the subscription logo, not a frame around a section. The image comes only from the app's own
+  `/api/search/thumb` (lazy, no text alternative: the title is next to it).
+- **The duration** is a small badge in the bottom right corner of the picture
+  (`.search-thumb-duration`, 12 px on `--scrim`, square corners); it is not repeated in the meta line.
+- **The text column**: the checkbox and the title (at most two lines), the small line (channel or
+  creator, size, date, the link to the source), a description of at most two lines in muted 13 px,
+  only where the source sent one. The checkbox, the target list, the "already queued" result and the
+  errors are as in every row; the open editor and the result sit under the whole row.
+- **The download icon** replaces the Download button for these hits: a real `<button>`
+  (`.search-thumb-download`) over the top right corner of the picture, with the arrow drawn in
+  the page, `aria-label` "Download: <title>" (and as a tooltip) and the normal focus ring. It is the
+  same button as before (it opens the same editor, `aria-expanded`), so nothing else changes. On a
+  computer it is transparent until the pointer is over the picture or the keyboard focus is on the
+  icon (it stays in the tab order, only invisible), and it stays visible while its editor is open;
+  on a phone, and wherever there is no hover (`pointer: coarse`), it is always visible.
+- **A new button variant, with its reason.** The icon is round, sits on a picture and has no text, so
+  none of the variants above fits: it is a 32 px circle on `--scrim` with the ink colour on a
+  computer, 44 px on a phone and on a touch screen (the same touch rule as every control). The guard
+  lists it as its own variant, reserved for `button.search-thumb-download`.
+
 ## Surfaces (#134)
 
 The page sits on `--bg`, a little darker than before. The navigation — the computer's `.sidebar`
@@ -139,7 +171,8 @@ below), not a frame around a section.
 
 These may have a frame or rounded corners, and nothing else: form controls (`button`, `input`,
 `select`, `textarea`, `.segmented`), the logo and account chip, the subscription logo
-(`.sub-logo`, the picture and its fallback circle), the status dots and the VPN dot, the
+(`.sub-logo`, the picture and its fallback circle), the thumbnail of a search result
+(`.search-thumb`, #135), the status dots and the VPN dot, the
 navigation highlight (`.nav-item`, `.nav-sub-item`), the storage bar with its swatches, the priority
 badge, windows (`dialog`) and the code chip inside the how-to window. The list is `framed` in
 `design_rules.json`; adding to it is a design decision.
@@ -166,7 +199,8 @@ when the focused element of a screen is no control and has an outline or a shado
 
 On a computer (default window) and on a phone (360 px), for every page and tab, the sign-in page,
 and the open states (the cancel question, the two-step remove, the subscription Settings window and
-the how-to window):
+the how-to window), and for the search results with pictures (mixed with a source without, the
+second one with the pointer on a picture so the icon shows):
 
 - **frame**: a visible element that is not on the `framed` list has a border on three or more sides,
   or rounded corners together with a border or a background;

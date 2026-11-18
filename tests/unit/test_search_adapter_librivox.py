@@ -169,7 +169,16 @@ def test_the_recorded_search_gives_exactly_the_expected_results():
     results = adapter_for(FixtureFetcher(SEARCH_FIXTURE)).search(
         "Adventures of Sherlock Holmes", 25, deadline()
     )
-    assert [result.as_dict() for result in results] == EXPECTED
+    # A hit's picture and description (#135): test_search_thumb_extraction.py.
+    plain = [
+        {
+            key: value
+            for key, value in result.as_dict().items()
+            if key not in ("thumb", "description")
+        }
+        for result in results
+    ]
+    assert plain == EXPECTED
 
 
 def test_the_search_uses_the_documented_api_parameters():

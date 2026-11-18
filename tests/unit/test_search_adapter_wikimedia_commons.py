@@ -124,7 +124,7 @@ def test_the_search_url_is_the_documented_api_call():
     assert wc.search_url("Big Buck Bunny") == (
         "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6"
         "&gsrsearch=Big+Buck+Bunny+filetype%3Avideo%7Caudio&gsrlimit=50&gsroffset=0"
-        "&gsrinfo=totalhits&prop=imageinfo&iiprop=url%7Csize%7Cmime&format=json"
+        "&gsrinfo=totalhits&prop=imageinfo&iiprop=url%7Csize%7Cmime&iiurlwidth=240&format=json"
     )
 
 

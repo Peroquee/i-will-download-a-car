@@ -723,10 +723,11 @@
   }
 
   /* The small line of a hit row: size, duration and date, each only when the source gave it. */
-  function searchMeta(hit, lang) {
+  function searchMeta(hit, lang, options) {
     var parts = [];
     var size = typeof hit.size_bytes === "number" ? formatBytes(hit.size_bytes, lang) : null;
-    var duration = searchDuration(hit.duration_s);
+    /* A result with a thumbnail shows the duration as a badge on the picture (#135). */
+    var duration = options && options.noDuration ? null : searchDuration(hit.duration_s);
     var date = searchDate(hit.published, lang);
     if (size) parts.push(size);
     if (duration) parts.push(duration);
