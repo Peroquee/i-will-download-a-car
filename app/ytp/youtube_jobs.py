@@ -47,6 +47,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError, field_validator, mo
 
 from . import jobs
 from .audiotags import Tags, embed_tags
+from .channel_images import ChannelImageService
 from .clients.jellyfin import LibraryRefresher
 from .config import Settings
 from .db import Database
@@ -165,9 +166,12 @@ class YoutubeWorker(QueueWorker):
         *,
         idle_seconds: float = 5.0,
         on_done: Callable[[], None] | None = None,
+        channel_images: ChannelImageService | None = None,
     ):
         super().__init__(db, settings, refresher, idle_seconds=idle_seconds, on_done=on_done)
         self.downloader = downloader
+        # The channel's avatar and banner for Jellyfin (#148); None: no such upkeep.
+        self.channel_images = channel_images
 
     # ------------------------------------------------------------------ one job
 
@@ -252,8 +256,24 @@ class YoutubeWorker(QueueWorker):
                 self.settings.library_dirs[LIBRARY_KEYS[meta.target]],
                 immediate=job.priority > 0,  # a high-priority job skips the debounce once (#51)
             )
+            if meta.target == "video":
+                self._request_channel_images(meta, downloaded)
             if self._on_done is not None:
                 self._on_done()
+
+    def _request_channel_images(self, meta: YoutubeJobMetadata, downloaded: Downloaded) -> None:
+        """Note the channel folder for its avatar and banner (#148), for a subscription's video
+        and a single one alike. One database insert; whatever goes wrong is only logged, the job
+        is done already."""
+        if self.channel_images is None:
+            return
+        try:
+            channel_id = downloaded.info.get("channel_id")
+            self.channel_images.request(
+                meta.channel, channel_id if isinstance(channel_id, str) else ""
+            )
+        except Exception:
+            logger.warning("channel images not requested", exc_info=True)
 
     def _file_music(
         self, ref: VideoRef, meta: YoutubeJobMetadata, downloaded: Downloaded, library: Path

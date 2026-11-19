@@ -17,6 +17,7 @@ ALERTS_JOBS_CURSOR = "alerts.jobs_cursor"
 ALERTS_FEED_ERRORS = "alerts.feed_errors"
 ALERTS_DISK = "alerts.disk"
 AUTH_ADMIN_HASH_APPLIED = "auth.admin_hash_applied"
+CHANNEL_IMAGES_DISCOVERED = "channel_images.discovered"
 PRIORITY_MAGNET_TRANSFERRING = "priority.magnet_transferring"
 RECONCILER_LAST_OK = "reconciler.last_ok"
 SCHEDULER_LAST_HEARTBEAT = "scheduler.last_heartbeat"
@@ -31,6 +32,7 @@ STATE_KEYS = frozenset(
         ALERTS_FEED_ERRORS,
         ALERTS_DISK,
         AUTH_ADMIN_HASH_APPLIED,
+        CHANNEL_IMAGES_DISCOVERED,
         PRIORITY_MAGNET_TRANSFERRING,
         RECONCILER_LAST_OK,
         SCHEDULER_LAST_HEARTBEAT,

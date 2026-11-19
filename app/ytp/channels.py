@@ -76,6 +76,7 @@ class Channel:
     channel_id: str
     name: str
     avatar_url: str | None = None  # yt-dlp's channel avatar (#133), if the answer had one
+    banner_url: str | None = None  # yt-dlp's channel banner (#148), if the answer had one
 
 
 def _channel_text(text: object) -> str:
@@ -195,6 +196,32 @@ def _avatar_url(info: dict[str, Any]) -> str | None:
     return max(squares, key=lambda thumbnail: thumbnail["width"])["url"]
 
 
+def _banner_url(info: dict[str, Any]) -> str | None:
+    """The channel banner from yt-dlp's channel info (#148): the uncropped one when it is there,
+    else the widest https thumbnail that is clearly wider than high (the square sizes are the
+    avatar). None when the answer has neither."""
+    thumbnails = [item for item in info.get("thumbnails") or [] if isinstance(item, dict)]
+    for thumbnail in thumbnails:
+        url = _https_url(thumbnail.get("url"))
+        if thumbnail.get("id") == "banner_uncropped" and url is not None:
+            return url
+    wide = [
+        thumbnail
+        for thumbnail in thumbnails
+        if _https_url(thumbnail.get("url")) is not None
+        and _is_size(thumbnail.get("width"))
+        and _is_size(thumbnail.get("height"))
+        and thumbnail["width"] >= 2 * thumbnail["height"]
+    ]
+    if not wide:
+        return None
+    return max(wide, key=lambda thumbnail: thumbnail["width"])["url"]
+
+
+def _is_size(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
 def _channel_from_info(info: dict[str, Any], expected_id: str | None = None) -> Channel:
     """Pull id, name and avatar out of yt-dlp's answer for a channel page; ProbeError when
     unusable."""
@@ -204,7 +231,7 @@ def _channel_from_info(info: dict[str, Any], expected_id: str | None = None) -> 
     if expected_id is not None and channel_id != expected_id:
         raise ProbeError("unknown", "YouTube answered with a different channel than asked for.")
     name = _clean(info.get("channel") or info.get("uploader") or info.get("title"))
-    return Channel(channel_id, name or channel_id, _avatar_url(info))
+    return Channel(channel_id, name or channel_id, _avatar_url(info), _banner_url(info))
 
 
 class ChannelResolver:

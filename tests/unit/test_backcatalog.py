@@ -730,7 +730,7 @@ def test_migration_0026_adds_without_touching_existing_data(tmp_path):
     """Run it over a database that has jobs, subscriptions and followers from before: every row
     stays as it was, the new column is empty and the new tables exist."""
     conn = dbmod.connect(tmp_path / "app.db")
-    migrations = dbmod.load_migrations()
+    migrations = [m for m in dbmod.load_migrations() if m.version <= 26]
     dbmod.migrate(conn, [m for m in migrations if m.version < 26])
     conn.execute("BEGIN IMMEDIATE")
     conn.execute(

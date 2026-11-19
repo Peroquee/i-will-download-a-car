@@ -23,6 +23,8 @@ from .auth import AuthMiddleware, LoginLimiter
 from .backcatalog import TICK_SECONDS as BACKCATALOG_TICK_SECONDS
 from .backcatalog import Backcatalog, BackcatalogManager
 from .bodylimit import BodyLimitMiddleware
+from .channel_images import LOOKUP_INTERVAL_SECONDS as CHANNEL_IMAGES_SECONDS
+from .channel_images import ChannelImageService
 from .channel_videos import ChannelLister
 from .channels import ChannelResolver
 from .clients.jellyfin import JellyfinClient, LibraryRefresher
@@ -93,6 +95,7 @@ class AppState:
     podcast_feeds: PodcastFeedClient | None = None
     fetcher: SafeFetcher | None = None
     logos: LogoService | None = None
+    channel_images: ChannelImageService | None = None
     thumbs: ThumbService | None = None
     search: SearchService | None = None
     podcast_worker: PodcastWorker | None = None
@@ -224,6 +227,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # Remove pictures of subscriptions that a crash ended without their delete route
         # running (#133).
         await asyncio.to_thread(state.logos.prune_orphans)
+        # Channel avatar and banner as folder.jpg / backdrop.jpg for Jellyfin (#148).
+        if "youtube" in settings.library_dirs:
+            state.channel_images = ChannelImageService(
+                state.db,
+                settings.library_path("youtube"),
+                settings.library_dirs["youtube"],
+                logos=state.logos,
+                resolver=state.channels,
+                refresher=state.jellyfin,
+            )
     # The optional TMDb poster lookup (#145): constructed only with the owner's read token, so
     # without it the Pirate Bay source keeps its compact rows and no TMDb call is made.
     tmdb = TmdbResolver(settings.tmdb_read_token, fetcher) if settings.tmdb_configured else None
@@ -301,6 +314,7 @@ def _start_workers(state: AppState, settings: Settings) -> None:
         ),
         state.jellyfin,
         on_done=on_done,
+        channel_images=state.channel_images,
     )
     state.youtube_worker_thread = _start_thread(state.youtube_worker, stop, "youtube")
     # Direct downloads from the search page (#91): the same kind of queue and worker thread.
@@ -394,6 +408,11 @@ def _start_scheduler(state: AppState, settings: Settings) -> None:
         job_id="backcatalog",
         seconds=BACKCATALOG_TICK_SECONDS,
     )
+    if state.channel_images is not None:
+        # One channel lookup per minute at most, never in a download's thread (#148).
+        state.scheduler.add_interval_job(
+            state.channel_images.tick, job_id="channel-images", seconds=CHANNEL_IMAGES_SECONDS
+        )
     # New videos of subscribed channels go into the YouTube queue (#20). The feeds are
     # fetched through the same proxy as yt-dlp. The job always runs: which channels are due
     # is decided per subscription (#79), and an admin can switch polling on later.
