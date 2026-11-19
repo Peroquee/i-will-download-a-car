@@ -104,8 +104,9 @@ so the id is looked up **once**, when subscribing, and stored.
   `youtube.com/c/name` / `youtube.com/user/name` address (optionally with a tab like `/videos`),
   or the address of **one video** (which is how a video's "Subscribe to the channel" tick works:
   the channel is read from the video). The input page also takes a channel address itself (#140):
-  it opens the subscribe dialog, which offers "Load whole channel" (never a single video's dialog; for a
-  channel that is already subscribed the subscriptions page offers it). All of them end in the same stored `UC...` id (`tests/system/test_c20_channel_listing.py`
+  it opens the subscribe dialog, which offers "Load whole channel". A single video's dialog offers it
+  too, next to its subscription tick, and for a channel that is already followed instead of the tick
+  (#144; the subscriptions page offers it as well). All of them end in the same stored `UC...` id (`tests/system/test_c20_channel_listing.py`
   checks `@mkbhd`, `/c/mkbhd`, `/user/marquesbrownlee`, `/channel/UC...` against real YouTube).
   Everything else is refused with a message, the same way as for videos (other sites, ports,
   logins, playlists), and what yt-dlp gets is rebuilt from the parsed value. The lookup uses the same proxy and
@@ -223,8 +224,8 @@ after that is the normal download path: job list, retry, filing, Jellyfin refres
 
 `backfill` stops at 15 because the poller works from the RSS feed. yt-dlp can list every video of
 a channel, so a person can ask for all of them, **slowly**, with "Load whole channel" on the
-subscription (YouTube channels only; the choice is not in the subscribe dialogs, on purpose: it
-needs the count and the confirmation first). It is never automatic, and nothing in it works around
+subscription (YouTube channels only; the choice is in the subscribe dialogs, and in a video's dialog next to its subscription tick (#144),
+but it never starts by itself: it needs the count and the confirmation first). It is never automatic, and nothing in it works around
 YouTube's bot check: when YouTube asks for a check, the run **pauses**.
 
 - **Start:** `POST /api/subscriptions/{id}/backcatalog/preview` lists the channel (the same flat

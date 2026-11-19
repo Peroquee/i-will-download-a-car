@@ -99,6 +99,7 @@
       dialog.setLookup("", false);
       dialog.setCancelLabel(t("btn.cancel"));
       var body = $("dl-search-body");
+      unmountBlock();
       body.textContent = "";
       body.appendChild(el("p", "note", t("search.dialog_episode_of", { show: show.title })));
       dialog.setSubmit(t("search.download"), false);
@@ -181,6 +182,8 @@
     }
 
     function renderSection(section, index) {
+      section.subscribeBlock = false;   // decided again for every build (the target may have changed)
+      section.subscribeHost = null;
       var box = el("section", "search-dialog-section");
       box.dataset.sectionKind = section.kind;
       section.node = box;
@@ -230,6 +233,13 @@
           input.dataset.field = spec[0];
           section.inputs[spec[0]] = input;
         });
+        // A single YouTube video, alone in the dialog: its channel can be followed in the same dialog, the whole
+        // channel too (#144). Not a video among other hits of a selection.
+        if (ctx.subscribeBlock && state.count === 1 && section.kind === "youtube" && section.target === "video" && hit.subscribe === "channel") {
+          section.subscribeHost = el("div", "search-dialog-subscribe");
+          box.appendChild(section.subscribeHost);
+          section.subscribeBlock = true;   // mounted by render(), once the section is in the page
+        }
       } else {
         // a selection: what is shared by every hit of the section, once
         section.inputs = {};
@@ -371,15 +381,25 @@
 
     function render() {
       var holder = $("dl-search-body");
+      unmountBlock();   // the video dialog's subscription block must not be emptied away with the body
       holder.textContent = "";
       state.sections.forEach(function (section, index) { holder.appendChild(renderSection(section, index)); });
+      // the block's ids are looked up in the page: it moves in only when its place is part of it
+      state.sections.forEach(function (section) {
+        if (section.subscribeBlock) ctx.subscribeBlock.mount(section.subscribeHost, section.hits[0]);
+      });
       updateSubmit();
     }
 
     /* ------------------------------------------------------------ sending */
 
     function showResult(hit, text, kind) {
+      if (state) state.lead = text;   // the video's own line: the subscription's is added after it (#144)
       if (typeof ctx.onHitResult === "function") ctx.onHitResult(hit, text, kind);
+    }
+
+    function unmountBlock() {
+      if (ctx.subscribeBlock) ctx.subscribeBlock.unmount();
     }
 
     function submit() {
@@ -403,8 +423,40 @@
           }
         }
       }
+      var follow = subscriptionWanted();
+      if (follow === false) return;   // its "older videos" field is wrong: the block says so
+      state.follow = follow;
       var requests = L.searchDialogRequests(state.sections);
       run(requests);
+    }
+
+    /* What the video dialog's subscription block asks for (#144): null (nothing), false (a wrong value,
+       shown at the field) or {hit, name, values}. Only one hit has the block, and only then. */
+    function subscriptionWanted() {
+      var block = ctx.subscribeBlock;
+      var section = state.sections.filter(function (item) { return item.subscribeBlock; })[0];
+      if (!block || !section) return null;
+      var values = block.values();
+      var wanted = values.followed ? values.whole && !L.backcatalogActive(values.followed.run) : values.subscribe;
+      if (!wanted) return null;
+      if (!values.followed) {
+        var problem = L.subscribeErrors(values.backfill);
+        if (problem.backfill) { block.showError(problem.backfill); return false; }
+      }
+      var hit = section.hits[0];
+      return { hit: hit, name: valuesOf(section, hit).channel, values: values };
+    }
+
+    /* The video is queued (or left as it is): now the subscription, and with "Load whole channel" the
+       question of #137 in this same dialog. Without a subscription the dialog just closes. */
+    function proceed(mine) {
+      var follow = mine.follow;
+      if (!follow || !ctx.subscribeAfter || state !== mine) { dialog.close(); return; }
+      mine.follow = null;
+      ctx.subscribeAfter(follow, mine.lead || "", function (text, ok, subscriptionId) {
+        showResult(follow.hit, text, ok ? "ok" : "bad");
+        if (ok && subscriptionId && typeof ctx.onFollowed === "function") ctx.onFollowed(follow.hit, subscriptionId);
+      });
     }
 
     /* The batch belongs to the dialog it was started in (`mine`). Esc may close that dialog while
@@ -475,7 +527,7 @@
         progress.hidden = true;
         if (asked.length) { offerAgain(mine, asked, counts); return; }
         if (!counts.failed) {
-          dialog.close();
+          proceed(mine);
           return;
         }
         // something failed: stay open with the summary and the failed ones, so nothing is lost
@@ -501,7 +553,7 @@
       dialog.onCancel(function () {
         dialog.onCancel(null);
         mine.again = null;
-        dialog.close();
+        proceed(mine);   // No to the download: a ticked subscription is still made
       });
     }
 
@@ -525,6 +577,7 @@
 
     function closed() {
       state = null;
+      unmountBlock();
       $("dl-search-body").textContent = "";
       $("dl-search-failed").textContent = "";
       $("dl-search-failed").hidden = true;
@@ -538,7 +591,10 @@
       node.className = "result";
     }
 
-    return { open: open, openEpisode: openEpisode, submit: submit, closed: closed, isMine: isMine };
+    /* The dialog goes on as another one (the question of #137): it is no longer the search's. */
+    function release() { state = null; }
+
+    return { open: open, openEpisode: openEpisode, submit: submit, closed: closed, isMine: isMine, release: release };
   }
 
   root.SearchDialog = { create: create };

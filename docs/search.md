@@ -105,6 +105,14 @@ navigation) and needs the same login as everything else.
    is the same for every kind: torrents, files, YouTube videos and podcast episodes. See
    [docs/app.md](app.md#download-again-issue-138) for what the server does, and for the file and
    torrent rules.
+   **A single YouTube video** also offers its channel (#144): the dialog has the checkbox "Subscribe to
+   the channel" with its options and "Load whole channel", or says "Channel already followed" (with the
+   run of the back catalogue, or the whole-channel choice when there is none). The order is the video
+   first, then the subscription, then the question of #137 in the same dialog; the page names the
+   hit, never the channel (the hit view carries `subscription_id` for a followed channel, not its id).
+   If the subscription fails after the video was queued, the video stays and the hit's line says both
+   ("queued (job #N) Subscribing did not work. <reason>"). A selection of several videos has no
+   subscription; the row's own "Subscribe to channel" action stays as it was.
 5. The rest runs like every other download: a torrent goes to qBittorrent behind the killswitch, a
    YouTube video to yt-dlp, a direct file to the DirectWorker. The job list shows progress and a
    failure shows its reason. The result is filed into the normal Jellyfin library.
