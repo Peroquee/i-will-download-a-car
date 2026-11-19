@@ -412,6 +412,73 @@ def test_a_selection_of_videos_a_music_track_and_other_kinds_have_no_block():
 
 
 @needs_node
+def test_a_video_among_other_hits_of_a_selection_has_no_block_and_sends_as_before():
+    torrent = mix("torrent", 1, "movies", title="Big Movie", year=1999)
+    out = search_page(
+        [torrent, video_hit()],
+        [
+            {"click": "#search-select-all"},
+            {"click": "#search-float-download"},
+            {"count": "#dl-search #yt-subscribe-row"},
+            {"submit": "#dl-form"},
+            {"tick": 1},
+            *reads("#download-dialog"),
+        ],
+    )
+    assert out["counts"]["#dl-search #yt-subscribe-row"] == 0
+    assert [b["item_id"] for b in sent_bodies(out, "POST", "/api/search/download")] == [
+        "torrent1",
+        "youtube1",
+    ]
+    assert posts(out, "/api/search/subscribe") == []
+
+
+@needs_node
+def test_the_block_follows_the_target_of_the_hit_away_and_back():
+    both = mix("youtube", 1, "video", title="Video 1", channel="Blender", album="An Album")
+    both.update({"subscribe": "channel", "subscribed": False})
+    out = search_page(
+        [both],
+        [
+            {"click": "#search-download-1"},
+            {"count": "#dl-search #yt-subscribe-row"},
+            {"set": "#sd0-target", "value": "music"},
+            {"fire": "#sd0-target", "type": "change"},
+            {"count": "#dl-search #yt-subscribe-row"},
+            {"count": "#dl-video #yt-subscribe-row"},
+            {"submit": "#dl-form"},
+            {"tick": 1},
+            *reads("#download-dialog"),
+        ],
+    )
+    assert out["errors"] == [], out["errors"]
+    assert out["counts"]["#dl-search #yt-subscribe-row"] == 0, (
+        "a music track has no channel to follow (second count)"
+    )
+    assert out["counts"]["#dl-video #yt-subscribe-row"] == 1
+    assert posts(out, "/api/search/subscribe") == []
+    back = search_page(
+        [both],
+        [
+            {"click": "#search-download-1"},
+            {"set": "#sd0-target", "value": "music"},
+            {"fire": "#sd0-target", "type": "change"},
+            {"set": "#sd0-target", "value": "video"},
+            {"fire": "#sd0-target", "type": "change"},
+            {"count": "#dl-search #yt-subscribe-row"},
+            {"check": "#subscribe", "value": True},
+            {"fire": "#subscribe", "type": "change"},
+            {"submit": "#dl-form"},
+            {"tick": 1},
+        ],
+        **{"POST /api/search/subscribe": SEARCH_SUBSCRIBED},
+    )
+    assert back["errors"] == [], back["errors"]
+    assert back["counts"]["#dl-search #yt-subscribe-row"] == 1
+    assert len(posts(back, "/api/search/subscribe")) == 1
+
+
+@needs_node
 def test_the_download_body_is_the_same_with_and_without_the_subscription():
     plain = search_page(
         [video_hit()], [{"click": "#search-download-1"}, {"submit": "#dl-form"}, {"tick": 1}]

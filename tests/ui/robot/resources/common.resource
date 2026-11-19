@@ -113,6 +113,23 @@ Open The Dialog
     Wait Until Element Is Visible    id:download-dialog    timeout=15s
     Wait Until Element Is Visible    id:dl-${kind}    timeout=15s
 
+Tick The Subscription If It Is Offered
+    [Documentation]    The video dialog's "Subscribe to the channel" (#144): a channel the account follows already says so
+    ...    instead of offering the checkbox, and the suites share one app, so a case that only needs the dialog
+    ...    long (the geometry cases) ticks it when it is there.
+    ${offered}=    Run Keyword And Return Status    Element Should Be Visible    id:subscribe
+    IF    ${offered}
+        Select Checkbox    id:subscribe
+        Wait Until Element Is Visible    id:yt-backfill-row
+    ELSE
+        Wait Until Element Is Visible    id:yt-followed
+    END
+
+The Video Channel Is Not Followed
+    [Documentation]    Arrangement of the cases that need the video dialog's checkbox: the channel of the test app's video
+    ...    ("Blender Foundation") may be followed already by an earlier suite (04 subscribes to it and 05 lists it).
+    Unsubscribe By Name    channel    Blender Foundation
+
 Wait For The Collapse
     [Documentation]    A panel that opens or closes carries data-animating while its 180 ms run (collapse.js, #139):
     ...    wait for it to go instead of sleeping a fixed time.

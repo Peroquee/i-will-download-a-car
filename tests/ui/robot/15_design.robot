@@ -89,6 +89,9 @@ Screen Follows The Design
 
 Every Download Dialog Follows The Design
     [Arguments]    ${kind}
+    # No channel is followed for this part (the shared app may follow the video's already): the dialog then offers
+    # the checkbox. The followed state has its own screen further down, with a staged list.
+    Stage Answer    /api/subscriptions    200    {"subscriptions": []}    method=GET
     Go To    ${BASE_URL}/
     Reload Page
     Wait Until Element Is Visible    id:link    timeout=15s
@@ -111,6 +114,7 @@ Every Download Dialog Follows The Design
     Execute Javascript    document.getElementById('yt-subscribe-row').scrollIntoView({block: 'end'})
     Audit The Screen    ${kind}    dialog-video-subscribe-whole
     Close The Dialog
+    Forget Staged Answers
     Stage Answer    /api/subscriptions    200    ${FOLLOWING_RUN}    method=GET
     Reload Page
     Wait Until Element Is Visible    id:link    timeout=15s

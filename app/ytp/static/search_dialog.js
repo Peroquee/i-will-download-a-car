@@ -182,6 +182,8 @@
     }
 
     function renderSection(section, index) {
+      section.subscribeBlock = false;   // decided again for every build (the target may have changed)
+      section.subscribeHost = null;
       var box = el("section", "search-dialog-section");
       box.dataset.sectionKind = section.kind;
       section.node = box;
@@ -231,8 +233,9 @@
           input.dataset.field = spec[0];
           section.inputs[spec[0]] = input;
         });
-        // A single YouTube video: its channel can be followed in the same dialog, the whole channel too (#144).
-        if (ctx.subscribeBlock && section.kind === "youtube" && section.target === "video" && hit.subscribe === "channel") {
+        // A single YouTube video, alone in the dialog: its channel can be followed in the same dialog, the whole
+        // channel too (#144). Not a video among other hits of a selection.
+        if (ctx.subscribeBlock && state.count === 1 && section.kind === "youtube" && section.target === "video" && hit.subscribe === "channel") {
           section.subscribeHost = el("div", "search-dialog-subscribe");
           box.appendChild(section.subscribeHost);
           section.subscribeBlock = true;   // mounted by render(), once the section is in the page

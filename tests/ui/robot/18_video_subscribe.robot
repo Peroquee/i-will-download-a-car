@@ -83,6 +83,7 @@ A Followed Hit Shows The Run And Offers The Whole Channel Again After It Ends
 The Input Page Follows And Loads The Whole Channel In The Video Dialog
     [Documentation]    The same on the input page for a pasted video address, and the followed state afterwards.
     Set Suite Variable    ${FOLLOWED_NAME}    ${INPUT_FOLLOW}
+    The Video Channel Is Not Followed
     Open Input Page
     Open The Dialog    ${VIDEO}    video
     Wait Until Keyword Succeeds    20s    0.5s    Textfield Value Should Be    id:f-yt-title    Big Buck Bunny
@@ -112,6 +113,7 @@ The Input Page Follows And Loads The Whole Channel In The Video Dialog
 The Subscription Block Works With The Keyboard
     [Documentation]    Tab reaches the checkbox, Space ticks it, the options and the whole channel follow in the tab
     ...    order and Space ticks the last one too. Nothing is sent.
+    The Video Channel Is Not Followed
     Open Input Page
     Open The Dialog    ${VIDEO}    video
     Wait Until Keyword Succeeds    20s    0.5s    Textfield Value Should Be    id:f-yt-title    Big Buck Bunny

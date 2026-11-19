@@ -93,8 +93,7 @@ A Channel Address Opens The Subscribe Dialog And Only It Offers The Whole Channe
     Close The Dialog
     Open The Dialog    ${VIDEO}    video
     Element Should Not Be Visible    id:ch-whole
-    Select Checkbox    id:subscribe
-    Wait Until Element Is Visible    id:yt-backfill-row
+    Tick The Subscription If It Is Offered
     Element Should Not Be Visible    id:ch-whole
 
 Subscribing To A Channel Can Ask About The Whole Back Catalogue In The Dialog
@@ -137,8 +136,7 @@ On A Phone The Dialog Is A Centred Card With Touch Targets And No Sideways Scrol
     [Teardown]    Close The Phone
     Open The Dialog    ${VIDEO}    video
     Wait Until Keyword Succeeds    20s    0.5s    Textfield Value Should Be    id:f-yt-title    Big Buck Bunny
-    Select Checkbox    id:subscribe
-    Wait Until Element Is Visible    id:yt-backfill-row
+    Tick The Subscription If It Is Offered
     ${look}=    Execute Javascript
     ...    const rect = document.getElementById('download-dialog').getBoundingClientRect();
     ...    const submit = document.getElementById('dl-submit').getBoundingClientRect();
