@@ -921,6 +921,29 @@
     return requests;
   }
 
+  /* ------------------------------------------------ download again (#138) */
+
+  /* The server's answer to a download that is already there and finished: 200, duplicate, and
+     `can_redownload` (the same fields on every route). Then the page asks the person. */
+  function isRedownloadable(reply) {
+    return !!reply && reply.status === 200 && !!reply.data
+      && reply.data.duplicate === true && reply.data.can_redownload === true;
+  }
+
+  /* The same request again, with the person's yes. A copy: the original body stays as it was. */
+  function withRedownload(body) {
+    var copy = {};
+    Object.keys(body || {}).forEach(function (key) { copy[key] = body[key]; });
+    copy.redownload = true;
+    return copy;
+  }
+
+  /* The one question of every place that asks: one download, or "3 of them" for a selection.
+     t(key, vars) is the page's translator. */
+  function redownloadNotice(count, t) {
+    return count === 1 ? t("redownload.one") : t("redownload.many", { n: count });
+  }
+
   /* "2 queued, 1 duplicate(s), 1 failed (reason)": only the counts that happened, then the
      first failure's reason. `format` is the page's translation function. */
   function searchSummary(counts, format) {
@@ -1174,6 +1197,9 @@
     searchCommonTargets: searchCommonTargets,
     searchSharedFields: searchSharedFields,
     searchSummary: searchSummary,
+    isRedownloadable: isRedownloadable,
+    withRedownload: withRedownload,
+    redownloadNotice: redownloadNotice,
     SEARCH_KIND_ORDER: SEARCH_KIND_ORDER,
     searchMetadataValues: searchMetadataValues,
     searchDialogGroups: searchDialogGroups,

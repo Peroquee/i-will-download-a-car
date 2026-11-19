@@ -12,7 +12,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse, Response
 
 from . import accounts, jobs, smart_info
-from .clients.qbittorrent import QbitAuthError, QbitClient, QbitError, QbitUnavailable
+from .clients.qbittorrent import QbitAuthError, QbitClient, QbitError, QbitUnavailable, Torrent
 from .db import Database
 from .jobs import Job
 from .poll_schedule import effective
@@ -153,6 +153,51 @@ async def upload_torrent_file(
             503 if unavailable else 502, f"qBittorrent did not take the torrent: {reason}", job.id
         )
     return None
+
+
+async def restart_torrent(qbit: QbitClient, job: Job, add) -> JSONResponse | None:
+    """Hand a RE-QUEUED torrent job (a retry, a re-submit, a download again, #138) to qBittorrent.
+
+    The reconciler leaves a finished torrent in qBittorrent, so for a job that was `done` (or
+    failed in the organizer) the torrent is usually still there, and adding its magnet again would
+    be refused ("Fails.") and fail the job. So ask first: a torrent that is still there is revived
+    (re-checked when qBittorrent calls it broken or its files are gone, resumed when paused) and
+    the reconciler organizes it again; nothing is downloaded twice, and the organizer hard-links
+    only what is missing from the library (a file that is there is "already there", never a copy).
+    Only when qBittorrent no longer has it is `add` (a coroutine function that adds the magnet or
+    the .torrent file and returns None or an error answer) called: a real new download.
+    """
+    try:
+        existing = await asyncio.to_thread(qbit.list_torrents, hashes=[job.external_id.lower()])
+    except QbitError as exc:
+        logger.warning(
+            "could not ask qBittorrent whether the torrent is still there",
+            extra={"job_id": job.id, "error": str(exc)},
+        )
+        existing = []
+    if existing:
+        await revive_torrent(qbit, existing[0], job.id)
+        return None
+    return await add()
+
+
+async def revive_torrent(qbit: QbitClient, torrent: Torrent, job_id: int) -> None:
+    """Make a torrent that is still in qBittorrent usable for a retried job (#69, #138).
+
+    An error state would make the reconciler fail the job again at its next run, so the torrent
+    is re-checked; a paused one is resumed. A refusal is only logged: the job stays `queued`
+    and the reconciler says what is wrong with the torrent.
+    """
+    try:
+        if torrent.failed:
+            await asyncio.to_thread(qbit.recheck_torrents, [torrent.hash])
+        elif torrent.paused:
+            await asyncio.to_thread(qbit.resume_torrents, [torrent.hash])
+    except QbitError as exc:
+        logger.warning(
+            "could not revive the torrent of a retried job",
+            extra={"job_id": job_id, "infohash": torrent.hash, "error": str(exc)},
+        )
 
 
 # --- who follows what (issue #44): shared by the channel and the podcast subscription routes ---

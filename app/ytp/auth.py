@@ -79,6 +79,7 @@ POLICY: dict[tuple[str, str], str] = {
     ("POST", "/api/youtube/download"): USER,
     ("GET", "/api/jobs"): USER,
     ("POST", "/api/jobs/{job_id}/retry"): USER,
+    ("POST", "/api/jobs/{job_id}/redownload"): USER,
     ("POST", "/api/jobs/{job_id}/cancel"): USER,
     ("PATCH", "/api/jobs/{job_id}/priority"): USER,
     ("PATCH", "/api/jobs/{job_id}/position"): USER,

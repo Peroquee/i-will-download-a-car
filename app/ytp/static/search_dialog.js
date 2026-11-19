@@ -112,10 +112,26 @@
       var episode = mine.episode;
       mine.running = true;
       dialog.setBusy(true);
-      ctx.post("/api/search/episode-download", { source: episode.source, item_id: episode.item_id }).then(function (reply) {
+      var body = { source: episode.source, item_id: episode.item_id };
+      if (mine.askedAgain) body = L.withRedownload(body);
+      ctx.post("/api/search/episode-download", body).then(function (reply) {
         mine.running = false;
         var open = state === mine;
         if (open) dialog.setBusy(false);
+        if (open && L.isRedownloadable(reply)) {
+          // "Already downloaded. Download again?" (#138): the answer of this very dialog
+          mine.askedAgain = true;
+          mine.againId = reply.data.id;
+          dialog.setNotice(L.redownloadNotice(1, t));
+          dialog.setSubmit(t("redownload.yes"), false);
+          dialog.setCancelLabel(t("redownload.no"));
+          dialog.onCancel(function () {
+            dialog.onCancel(null);
+            mine.report(t("redownload.already", { id: mine.againId }), "ok");
+            dialog.close();
+          });
+          return;
+        }
         if (reply.status === 200 || reply.status === 201) {
           var data = reply.data || {};
           var vars = { id: data.id != null ? data.id : "?", status: data.status ? t("status." + data.status) : "?" };
@@ -369,6 +385,7 @@
     function submit() {
       if (!state || state.running) return;
       if (state.mode === "episode") { dialog.setError(""); sendEpisode(); return; }
+      if (state.again) { sendAgain(); return; }
       if (state.finished) { dialog.close(); return; }
       dialog.setError("");
       // every hit must be complete: the first one that is not gets the focus
@@ -393,12 +410,13 @@
     /* The batch belongs to the dialog it was started in (`mine`). Esc may close that dialog while
        requests are still going: they finish in the background (the rows get their lines, the page its
        summary) and must not touch whatever dialog is open by then. */
-    function run(requests) {
+    function run(requests, again) {
       var mine = state;
       mine.running = true;
       dialog.setBusy(true);
       if (typeof ctx.onBatchStart === "function") ctx.onBatchStart();
       var counts = mine.counts;
+      var asked = [];   // the hits the server answered "already downloaded" (#138)
       var index = 0;
       var progress = $("dl-search-progress");
       progress.hidden = false;
@@ -408,14 +426,23 @@
         if (state === mine) progress.textContent = t("search.dialog_progress", { done: index, total: requests.length });
         var request = requests[index];
         index += 1;
-        ctx.post("/api/search/download", request.payload).then(function (reply) {
+        ctx.post("/api/search/download", again ? L.withRedownload(request.payload) : request.payload).then(function (reply) {
           if (reply.status === 200 || reply.status === 201) {
             var id = reply.data && reply.data.id != null ? reply.data.id : "?";
-            if (reply.data && reply.data.duplicate === true) {
+            if (!again && L.isRedownloadable(reply)) {
+              // not skipped silently: asked about once, after the whole run
+              counts.duplicate += 1;
+              asked.push(request);
+              showResult(request.hit, t("redownload.already", { id: id }), "ok");
+            } else if (reply.data && reply.data.duplicate === true) {
               counts.duplicate += 1;
               var stored = reply.data.target ? t(targetKey(reply.data.target)) : "?";
               var status = reply.data.status ? t("status." + reply.data.status) : "?";
               showResult(request.hit, t("search.duplicate", { id: id, target: stored, status: status }), "ok");
+            } else if (again) {
+              counts.queued += 1;
+              counts.duplicate = Math.max(0, counts.duplicate - 1);
+              showResult(request.hit, t("redownload.queued", { id: id }), "ok");
             } else {
               counts.queued += 1;
               showResult(request.hit, t("search.queued", { id: id }), "ok");
@@ -442,10 +469,11 @@
         mine.running = false;
         mine.finished = true;
         if ((counts.queued || counts.duplicate) && typeof ctx.refreshJobs === "function") ctx.refreshJobs();
-        if (typeof ctx.onBatchDone === "function") ctx.onBatchDone(counts, requests.length);
+        if (typeof ctx.onBatchDone === "function") ctx.onBatchDone(counts, again ? mine.count : requests.length);
         if (state !== mine) return;   // the dialog was closed meanwhile
         dialog.setBusy(false);
         progress.hidden = true;
+        if (asked.length) { offerAgain(mine, asked, counts); return; }
         if (!counts.failed) {
           dialog.close();
           return;
@@ -457,6 +485,34 @@
       }
 
       next();
+    }
+
+    /* "3 of them already downloaded: download again?" (#138): one question for the whole run, in the
+       dialog's notice. Yes sends exactly those hits again with `redownload: true` (the new ones are
+       already queued); No (Cancel, Esc, the cross) leaves them as "already downloaded" on their rows. */
+    function offerAgain(mine, asked, counts) {
+      mine.again = asked;
+      mine.finished = false;
+      dialog.setNotice(L.redownloadNotice(asked.length, t));
+      dialog.setSubmit(t("redownload.yes"), false);
+      dialog.setCancelLabel(t("redownload.no"));
+      var line = L.searchSummary(counts, t);
+      setNote(line, counts.failed ? "bad" : "ok");
+      dialog.onCancel(function () {
+        dialog.onCancel(null);
+        mine.again = null;
+        dialog.close();
+      });
+    }
+
+    function sendAgain() {
+      var mine = state;
+      var asked = mine.again;
+      mine.again = null;
+      dialog.onCancel(null);
+      dialog.setNotice("");
+      dialog.setError("");
+      run(asked, true);
     }
 
     function addFailure(owner, hit, reason) {

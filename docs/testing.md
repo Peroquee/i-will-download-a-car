@@ -133,7 +133,7 @@ with its own cookie jar, not a second browser). They live in `tests/ui/lib/ytpbr
 Playwright did with routes becomes browser DevTools commands, which work on a local Chrome and on the remote
 Selenium of the CI job: a script that must not load is `Block Requests` (`Network.setBlockedURLs`); an
 answer that is staged or held back is `Stage Answer` (a `fetch` wrapper injected with
-`Page.addScriptToEvaluateOnNewDocument`; `Release Held Answers` lets a held one through).
+`Page.addScriptToEvaluateOnNewDocument`; `Release Held Answers` lets a held one through; `body_has` narrows a rule to requests whose sent text contains it, so the first and the second submit of one request are answered differently, and `Staged Requests Seen` reads back what the page really sent: `17_download_again`, #138).
 
 **The browser console in every case.** Each case ends with `The Browser Console Is Clean`: it fails when the
 browser logged an error-level line while the case ran (an uncaught script error, a failed request, a refused

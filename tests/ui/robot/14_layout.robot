@@ -205,12 +205,6 @@ Check The Cancel Question
     Click Button    ${row} button[data-action='cancel-no']
     Wait Until Element Is Not Visible    ${row} .job-confirm
 
-Button Is On The Screen
-    [Arguments]    ${locator}    ${screen}
-    ${box}=    Bounding Box    ${locator}
-    Should Be True    ${box}[x] >= 0 and ${box}[x] + ${box}[width] <= ${screen}
-    ...    msg=${locator} runs past the screen: ${box}
-
 A Storage Segment Has Width
     ${boxes}=    Boxes Of Visible Elements    css:#dash-storage-bar .storage-seg
     ${wide}=    Evaluate    [b for b in ${boxes} if b['width'] > 0]

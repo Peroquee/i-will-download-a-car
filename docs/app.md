@@ -113,7 +113,7 @@ link is stripped and validated (`ytp.magnet`); errors are field-level 422s
 | Answer | Meaning |
 |---|---|
 | `201 {"id", "infohash", "type", "status": "queued", "duplicate": false}` | new job, handed to qBittorrent |
-| `200 {... "duplicate": true}` | the infohash is already in the system (any status except `failed`): the existing job is returned, nothing is added again, its metadata is not changed |
+| `200 {... "duplicate": true, "can_redownload": bool}` | the infohash is already in the system (any status except `failed`, `cancelled`): the existing job is returned, nothing is added again, its metadata is not changed. For a `done` job `can_redownload` is true: the same body with `"redownload": true` queues it again (see [Download again](#download-again-issue-138)) |
 | `422` | invalid link or metadata |
 | `503 {"detail", "job_id"}` | qBittorrent unreachable or its login refused (or the database / qBittorrent is not configured; then no job is created) |
 | `502 {"detail", "job_id"}` | qBittorrent answered but would not take the torrent |
@@ -526,7 +526,7 @@ restarts begins again anyway).
 recorded (qBittorrent unreachable or refusing, yt-dlp's classified message, a missing file, ...;
 the reason texts are English, as the logs are). A red banner above the list says how many jobs have
 failed, with a button "Failed only" for when they have scrolled out of the 50. A failed job has a
-**Try again** button.
+**Try again** button, a finished one **Download again** (below).
 
 - `GET /api/jobs?limit=50&status=failed` returns `{"jobs": [...], "counts": {...}}`; `counts` always
   covers all jobs, whatever the filter. `limit` is clamped to 1-200, an unknown `status` is a 422.
@@ -541,6 +541,55 @@ failed, with a button "Failed only" for when they have scrolled out of the 50. A
   if it is not failed, 404 if it is unknown or not theirs), `DELETE` on the same path shows it
   again, `POST /api/jobs/dismiss-failed` dismisses every failed job the account can see. Nothing is
   deleted; a retry clears the dismissal. See docs/dashboard.md.
+
+### Download again (issue #138)
+
+A link that belongs to a **finished** (`done`) download is no longer a dead end: the page asks "Already
+downloaded. Download again?" and **Yes** queues the same job once more, **No** changes nothing.
+Everything that queues a download asks, with one server rule behind it:
+
+- **One path.** `jobs.submit_job(..., redownload=True)` re-queues a `done` job with the UPDATE a retry
+  uses (status, error, note, progress and queue position reset; the new request's metadata and
+  priority are stored) and answers `requeued`. Only `done` is offered (`jobs.REDOWNLOADABLE`,
+  `jobs.can_redownload`); a job that is `queued`, `downloading` or `organizing` stays a plain duplicate
+  with or without the flag. `submit.queue_job` adds the asking account as an owner and removes its
+  dismissal (the person started it again), for every route.
+- **API, the same field on every route.** The first submit of a link that belongs to a done job is
+  answered `200 {"duplicate": true, "status": "done", "can_redownload": true}` (magnet, `.torrent` and
+  YouTube/direct/podcast-episode from the search, the YouTube and podcast-episode requests of the
+  input page); the client repeats the same body with `"redownload": true` and gets `201` with the job.
+  Rights are those of submitting that kind. The job list's action is `POST /api/jobs/{id}/redownload`
+  (a `done` job: 409 otherwise; **404, never 403**, for a job the account may not see, as for retry
+  and cancel). Job rows carry `can_redownload` next to `can_retry`.
+- **Never on its own.** The subscription poller, the podcast poller, the back catalogue of a channel
+  (#137) and of a podcast keep the default `redownload=False`: a finished video or episode stays a
+  duplicate there. Only a person's request re-queues, and it is no longer "back catalogue" work
+  (it takes the request's priority, normal unless the request says high).
+- **The file is still in the library: no second copy.** The filing step decides, per kind, and a re-run
+  never writes "name (1).mp4": a **YouTube** video already filed under its id is left as it is;
+  a **direct** file with the same name and size counts as already there (a different file under the
+  same name makes the job fail with "already exist", it is never overwritten); a **podcast** episode
+  with the same name *and the same size* is the same episode (an episode whose size changed since is
+  filed as "(2)", the one place a second file can appear); a **torrent** is hardlinked file by file, a
+  file that is the same inode is "already there", other content under the same name is a conflict and is
+  never overwritten. If the file was deleted, it is filed again. Detecting a deleted file to hide the
+  question is not done (#138 is out of scope there).
+- **Torrents.** The reconciler never removes a finished torrent, so after `done` it normally still
+  sits in qBittorrent. Adding a magnet that qBittorrent still has is refused ("Fails."), so a re-queued
+  torrent goes through one shared function, `apiutil.restart_torrent` (also used by Try again,
+  `POST /api/magnet` and the search's magnet and `.torrent` routes for a re-queued job): the torrent is
+  **still there** → it is revived (rechecked when it is in `error`/`missingFiles`, resumed when
+  paused) and no second add happens; the reconciler then organizes it again, hardlinking only what is
+  missing; it is **gone** → the magnet (or the `.torrent` from its stored address) is added again, a
+  real new download through the VPN. Both branches are tested against the fake qBittorrent only:
+  **the first real use should be a small torrent** that is deleted from the library first (and a second
+  one that is still in qBittorrent), before anyone offers it for a large one.
+- **Pages.** The question is the dialog's notice (`#dl-notice`), the primary button becomes "Download
+  again" and Cancel becomes "No" (no new look, docs/design.md). In the search one hit asks in the
+  same way; a selection runs as always and then asks **once** ("3 of them already downloaded: download
+  again?"), Yes sends exactly those hits again, No leaves the rows saying "Already downloaded (job #N)".
+  The job list's recent rows of a `done` job get a **Download again** button with the cancel
+  question's row question.
 
 ### Cancelling a download (issue #128)
 

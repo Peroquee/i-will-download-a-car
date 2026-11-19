@@ -98,6 +98,13 @@ navigation) and needs the same login as everything else.
    is never changed, and numbers that other hits of the season hold are skipped. If an episode is
    still missing when sending, the message names the hit and says that Mediathek episodes need a
    number. The job list tells the episodes apart (`Direct - <show> S01E03`).
+   **A hit that was downloaded before** (its job is `done`) is not skipped silently (#138): one hit asks
+   "Already downloaded. Download again?" in the same dialog; a selection is sent as always and then
+   asks **once** for all such hits ("3 of them already downloaded: download again?"). Yes sends exactly
+   those again with `"redownload": true`, No leaves "Already downloaded (job #N)" on their rows. It
+   is the same for every kind: torrents, files, YouTube videos and podcast episodes. See
+   [docs/app.md](app.md#download-again-issue-138) for what the server does, and for the file and
+   torrent rules.
 5. The rest runs like every other download: a torrent goes to qBittorrent behind the killswitch, a
    YouTube video to yt-dlp, a direct file to the DirectWorker. The job list shows progress and a
    failure shows its reason. The result is filed into the normal Jellyfin library.

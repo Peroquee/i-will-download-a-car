@@ -26,10 +26,12 @@ called. Then the job is handed over the way the existing routes do it:
 
 The answer has the shape of the magnet and YouTube routes:
 201 {"id", "type", "kind", "target", "status": "queued", "duplicate": false}, 200 with
-`duplicate: true` (and the target the STORED job uses), 422 for a bad body, an unknown or
-switched-off source, an item id of the wrong shape or metadata that does not fit the target, 429
-when too many downloads of one account are being prepared, 502 when the source or its plan is
-unusable, 503 when the needed downloader is not configured. Every account may call it.
+`duplicate: true` (and the target the STORED job uses) and `can_redownload` (true for a finished
+job: the client asks the person and sends the same body again with `"redownload": true`, #138),
+422 for a bad body, an unknown or switched-off source, an item id of the wrong shape or metadata
+that does not fit the target, 429 when too many downloads of one account are being prepared, 502
+when the source or its plan is unusable, 503 when the needed downloader is not configured. Every
+account may call it.
 `resolve()` acquires the source's token bucket, so a download is as fair to sources as a search.
 """
 
@@ -50,6 +52,7 @@ from .apiutil import (
     fetch_torrent_file,
     hand_to_qbittorrent,
     problem,
+    restart_torrent,
     torrent_source,
     upload_torrent_file,
 )
@@ -61,7 +64,7 @@ from .metadata import metadata_to_json, parse_metadata
 from .safefetch import FetchError
 from .search.base import DownloadPlan, InvalidItemId, SourceError, SourceSpec, validate_item_id
 from .search.service import SearchBusy, SearchService, UnknownSource
-from .submit import queue_job
+from .submit import duplicate_fields, queue_job
 from .targets import DIRECT_TARGETS, TORRENT_TARGETS, YOUTUBE_TARGETS
 from .torrentfile import inspect as inspect_torrent
 from .youtube import InvalidVideoUrl, parse_video_url
@@ -81,6 +84,8 @@ class DownloadRequest(BaseModel):
     target: Literal["movies", "series", "audiobooks", "music", "video", "podcast"]
     metadata: dict[str, Any]
     high_priority: StrictBool = False
+    # The person's answer to "already downloaded, download again?" (#138): only for a finished job.
+    redownload: StrictBool = False
 
 
 class PlanRefused(Exception):
@@ -162,7 +167,7 @@ def _answer(job: jobs.Job, kind: str, target: str, duplicate: bool, **extra: Any
         "kind": kind,
         "target": _stored_target(job, target),
         "status": job.status,
-        "duplicate": duplicate,
+        **(duplicate_fields(job) if duplicate else {"duplicate": False}),
         **extra,
     }
     return JSONResponse(body, status_code=200 if duplicate else 201)
@@ -255,14 +260,27 @@ async def _torrent(
             state.db,
             request.state.account.id,
             lambda: jobs.submit_magnet_job(
-                state.db, infohash, metadata_json, url, priority=priority
+                state.db,
+                infohash,
+                metadata_json,
+                url,
+                redownload=body.redownload,
+                priority=priority,
             ),
             event="search magnet job",
             details={"infohash": infohash, "source": body.source},
         )
         if outcome == "duplicate":
             return _answer(job, "torrent", body.target, True, infohash=infohash)
-        failure = await hand_to_qbittorrent(state.db, state.qbit, job, url, body.target)
+        if outcome == "requeued":
+            # A failed or finished job again: the torrent may still be in qBittorrent (#138).
+            failure = await restart_torrent(
+                state.qbit,
+                job,
+                lambda: hand_to_qbittorrent(state.db, state.qbit, job, url, body.target),
+            )
+        else:
+            failure = await hand_to_qbittorrent(state.db, state.qbit, job, url, body.target)
         return failure or _answer(job, "torrent", body.target, False, infohash=infohash)
 
     # A .torrent file: fetch it first, so the job is keyed by its real infohash.
@@ -288,6 +306,7 @@ async def _torrent(
             info.infohash,
             metadata_json,
             torrent_source(body.source, url),
+            redownload=body.redownload,
             priority=priority,
         ),
         event="search torrent-file job",
@@ -295,7 +314,14 @@ async def _torrent(
     )
     if outcome == "duplicate":
         return _answer(job, "torrent", body.target, True, infohash=info.infohash)
-    failure = await upload_torrent_file(state.db, state.qbit, job, data, body.target)
+    if outcome == "requeued":
+        failure = await restart_torrent(
+            state.qbit,
+            job,
+            lambda: upload_torrent_file(state.db, state.qbit, job, data, body.target),
+        )
+    else:
+        failure = await upload_torrent_file(state.db, state.qbit, job, data, body.target)
     return failure or _answer(job, "torrent", body.target, False, infohash=info.infohash)
 
 
@@ -344,6 +370,7 @@ async def _youtube(
             YOUTUBE_JOB_TYPE,
             job_external_id(ref.video_id, target),
             meta.to_json(),
+            redownload=body.redownload,
             priority=1 if body.high_priority else 0,
         ),
         event="search youtube job",
@@ -391,6 +418,7 @@ async def _direct(
             DIRECT_JOB_TYPE,
             direct_external_id(body.source, item_id),
             meta.to_json(),
+            redownload=body.redownload,
             priority=1 if body.high_priority else 0,
         ),
         event="search direct job",

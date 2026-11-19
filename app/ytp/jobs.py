@@ -25,6 +25,9 @@ Outcome = Literal["created", "requeued", "duplicate"]
 # button, puts such a job back in the queue. One place to switch "cancelled jobs can be
 # restarted" on or off.
 RESTARTABLE = ("failed", "cancelled")
+# What a person may ask to download again (#138): a finished job, whose file may have been deleted
+# since. A job that waits, downloads or is being filed is never run a second time.
+REDOWNLOADABLE = ("done",)
 # What a person may cancel: a job that waits or downloads. One that is `organizing` is already
 # being filed into the library and is let finish.
 CANCELLABLE = ("queued", "downloading")
@@ -101,6 +104,7 @@ def submit_job(
     source: str | None = None,
     *,
     retry_failed: bool = True,
+    redownload: bool = False,
     priority: int = 0,
     backcatalog_run_id: int | None = None,
 ) -> tuple[Job, Outcome]:
@@ -125,6 +129,12 @@ def submit_job(
       the existing job is returned. (With `retry_failed=False`, also when it failed or was
       cancelled: the channel poller must not re-queue a video that failed, or that somebody
       cancelled, over and over; starting one again is the user's decision.)
+
+    `redownload=True` (#138) is a person's answer "yes, download it again" for a job that is
+    `done` (`REDOWNLOADABLE`): it is queued again like a retry, with the new metadata and the new
+    priority, and no longer a back-catalogue job (a person asked for it). Only routes that ask the
+    person pass it; the poller, the subscriptions and the back catalogues never do, so a deleted
+    file stays deleted unless somebody asks. A job that is not `done` ignores it.
     """
     if job_type not in JOB_TYPES:
         raise ValueError(f"unknown job type {job_type!r}; expected one of {JOB_TYPES}")
@@ -141,7 +151,20 @@ def submit_job(
         row = conn.execute(
             "SELECT * FROM jobs WHERE type = ? AND external_id = ?", (job_type, external_id)
         ).fetchone()
-        if outcome == "duplicate" and row["status"] in RESTARTABLE and retry_failed:
+        if outcome == "duplicate" and redownload and row["status"] in REDOWNLOADABLE:
+            conn.execute(
+                "UPDATE jobs SET status = 'queued', error = NULL, note = NULL, "
+                "failure_kind = NULL, metadata = ?, source = COALESCE(?, source), "
+                "priority = ?, backcatalog_run_id = NULL, progress_bytes = NULL, "
+                "progress_at = NULL, "
+                "queue_position = (SELECT COALESCE(MAX(queue_position), 0) + 1 "
+                "                  FROM jobs WHERE status = 'queued') "
+                "WHERE id = ?",
+                (metadata_json, source, stored_priority, row["id"]),
+            )
+            row = conn.execute("SELECT * FROM jobs WHERE id = ?", (row["id"],)).fetchone()
+            outcome = "requeued"
+        elif outcome == "duplicate" and row["status"] in RESTARTABLE and retry_failed:
             conn.execute(
                 "UPDATE jobs SET status = 'queued', error = NULL, note = NULL, "
                 "failure_kind = NULL, metadata = ?, "
@@ -156,16 +179,24 @@ def submit_job(
         return Job.from_row(row), outcome
 
 
+def can_redownload(job: Job) -> bool:
+    """May a person ask to download this job again? (#138; one place for every answer.)"""
+    return job.status in REDOWNLOADABLE
+
+
 def submit_magnet_job(
     db: Database,
     infohash: str,
     metadata_json: str,
     magnet: str | None = None,
     *,
+    redownload: bool = False,
     priority: int = 0,
 ) -> tuple[Job, Outcome]:
     """`submit_job` for a magnet link, keyed by its infohash (the link is kept for a retry)."""
-    return submit_job(db, "magnet", infohash, metadata_json, magnet, priority=priority)
+    return submit_job(
+        db, "magnet", infohash, metadata_json, magnet, redownload=redownload, priority=priority
+    )
 
 
 def claim_next_queued(db: Database, job_type: str) -> Job | None:
