@@ -1002,10 +1002,18 @@
       if (v.target !== "podcast" && !audio) names.push("resolution");
       if (v.target !== "video") names.push("audio");
       if (v.target === "music") names.push("album");
-      if (v.target !== "music") names.push("subscribe");
-      if (v.target !== "music" && v.subscribe) {
-        if (v.target === "video" && v.canChoose !== false) names.push("subResolution");
-        names.push("backfill");
+      if (v.target !== "music") {
+        names.push("subscribe");
+        if (v.followed) {
+          // the channel is followed already (#144): no checkbox; its run, or the whole-channel choice
+          names.push("followed", backcatalogActive(v.followed.run) ? "run" : "whole");
+        } else {
+          names.push("follow");
+          if (v.subscribe) {
+            if (v.target === "video" && v.canChoose !== false) names.push("subResolution");
+            names.push("backfill", "whole");
+          }
+        }
       }
       names.push("priority");
       return names;
@@ -1057,7 +1065,9 @@
      once the video is queued, as the form always did). The bodies are built by the same helpers
      as before the dialog (a test pins every kind and option).
      video:   {link, target, audioOnly, channel, title, album, maxHeight, highPriority, subscribe,
-               backfill, subMaxHeight}
+               backfill, subMaxHeight, whole, followed {id, run}}
+              A followed channel (#144) sends no subscription; with `whole` the question of #137 follows
+              the download (`role: "catalogue"`). `whole` on a subscription request says the same.
      channel: {link, name, target, audioOnly, backfill, subMaxHeight}
      feed:    {link, name, episode, subscribe, backfill, all, highPriority}
      magnet:  {link, mediaType, fields, highPriority} */
@@ -1067,12 +1077,18 @@
         role: "download", path: "/api/youtube/download",
         body: youtubePayload(v.link, v.channel, v.title, v.target, v.audioOnly, v.album, v.maxHeight, v.highPriority),
       }];
-      if (v.subscribe && v.target !== "music") {
+      if (v.followed && v.target !== "music") {
+        if (v.whole && !backcatalogActive(v.followed.run)) {
+          requests.push({ role: "catalogue", id: v.followed.id, after: "download" });
+        }
+      } else if (v.subscribe && v.target !== "music") {
         var older = +(String(v.backfill == null ? "" : v.backfill).trim() || "0");
-        requests.push({
+        var follow = {
           role: "subscribe", path: "/api/subscriptions", after: "download",
           body: subscribePayload(v.link, v.channel, older, v.target, v.audioOnly, v.subMaxHeight),
-        });
+        };
+        if (v.whole) follow.whole = true;
+        requests.push(follow);
       }
       return requests;
     }
@@ -1095,6 +1111,32 @@
       return [{ role: "magnet", path: "/api/magnet", body: magnetPayload(v.link, v.mediaType, v.fields || {}, v.highPriority) }];
     }
     return [];
+  }
+
+  /* The body of `POST /api/search/subscribe` for a hit (a video's channel, #144, or the channel
+     action of a hit, #136): the page names the hit, the server knows the channel. The one builder
+     of the channel dialog and of the video dialog's subscription block.
+     o: {name, backfill (text or number), target, audioOnly, maxHeight (number or null)} */
+  function searchSubscribePayload(hit, o) {
+    var older = String(o.backfill == null ? "" : o.backfill).trim();
+    var body = { source: hit.source, item_id: hit.item_id, backfill: older === "" ? 0 : +older };
+    var name = String(o.name || "").trim();
+    if (name) body.name = name;
+    if (o.target) {
+      body.target = o.target;
+      if (o.audioOnly) body.audio_only = true;
+      if (o.maxHeight != null) body.max_height = o.maxHeight;
+    }
+    return body;
+  }
+
+  /* What is wrong with a channel subscription's "older videos" (the field, as text): {backfill: key}. */
+  function subscribeErrors(backfill) {
+    var older = String(backfill == null ? "" : backfill).trim();
+    if (older !== "" && (!/^\d+$/.test(older) || +older > MAX_CHANNEL_BACKFILL)) {
+      return { backfill: "err.int_out_of_range" };
+    }
+    return {};
   }
 
   /* What a lookup's answer puts into the dialog. video: the probe of /api/youtube/probe; feed: the
@@ -1176,6 +1218,8 @@
     magnetPayload: magnetPayload,
     youtubePayload: youtubePayload,
     subscribePayload: subscribePayload,
+    searchSubscribePayload: searchSubscribePayload,
+    subscribeErrors: subscribeErrors,
     clientErrors: clientErrors,
     serverErrors: serverErrors,
     SEARCH_TARGETS: SEARCH_TARGETS,

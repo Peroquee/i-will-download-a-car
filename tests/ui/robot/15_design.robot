@@ -20,6 +20,7 @@ ${CONSOLE_IGNORE}    /api/search/thumb?source=pics&item_id=broken - Failed to lo
 ${DASHBOARD_PRIO_ON}    {"active": [{"id": 9003, "label": "A download with high priority", "status": "queued", "kind": "youtube", "queue_position": 1, "high_priority": true, "can_cancel": true, "shared": false}], "recent": [], "dismissed": 0, "vpn": {"current": {"state": "ok", "since": "2026-11-02T08:00:00Z"}, "history": []}, "disk": null, "deploy": null, "backlogs": []}
 
 ${JOBS_DONE}    {"jobs": [{"id": 9100, "label": "A finished download", "status": "done", "kind": "youtube", "updated_at": "2026-11-02T08:05:00Z", "dismissed": false, "note": null, "can_retry": false, "can_redownload": true, "high_priority": false}], "counts": {"queued": 0, "downloading": 0, "organizing": 0, "done": 1, "failed": 0, "dismissed": 0}}
+${FOLLOWING_RUN}    {"subscriptions": [{"id": 9200, "channel_id": "UCSMOQeBJ2RAnuFungnQOxLg", "channel_name": "Blender Foundation", "following": true, "backcatalog": {"status": "running", "done": 120, "total": 840, "failed": 0}}]}
 ${ASKED}    {"id": 9100, "type": "youtube", "kind": "youtube", "target": "youtube", "status": "done", "duplicate": true, "can_redownload": true}
 
 *** Test Cases ***
@@ -105,7 +106,23 @@ Every Download Dialog Follows The Design
     Select Checkbox    id:subscribe
     Wait Until Element Is Visible    id:yt-backfill-row
     Audit The Screen    ${kind}    dialog-video-subscribe
+    # The whole channel with it (#144), and the followed channel with its run.
+    Select Checkbox    id:yt-whole
+    Execute Javascript    document.getElementById('yt-subscribe-row').scrollIntoView({block: 'end'})
+    Audit The Screen    ${kind}    dialog-video-subscribe-whole
     Close The Dialog
+    Stage Answer    /api/subscriptions    200    ${FOLLOWING_RUN}    method=GET
+    Reload Page
+    Wait Until Element Is Visible    id:link    timeout=15s
+    Open The Dialog    https://www.youtube.com/watch?v=aqz-KE-bpKQ    video
+    Wait Until Keyword Succeeds    20s    0.5s    Element Should Be Visible    id:yt-run
+    Element Should Contain    id:yt-run    Back catalogue: 120 / 840
+    Execute Javascript    document.getElementById('yt-subscribe-row').scrollIntoView({block: 'end'})
+    Audit The Screen    ${kind}    dialog-video-followed
+    Close The Dialog
+    Forget Staged Answers
+    Reload Page
+    Wait Until Element Is Visible    id:link    timeout=15s
     Open The Dialog    https://www.youtube.com/channel/UCDialogChannelAbCdEfG12    channel
     Select Checkbox    id:ch-whole
     Audit The Screen    ${kind}    dialog-channel
@@ -216,6 +233,16 @@ Open Every Question And Window
     Open The Download Dialog With    ${hit}//button[contains(@class,'search-download')]
     Settle The Page
     Audit The Screen    ${kind}    search-hit-dialog
+    Close The Search Dialog
+    # A single YouTube video: its channel can be followed in the same dialog (#144).
+    ${video}=    Set Variable    xpath=//li[contains(@class,'search-hit')][contains(.,'Blender Open Movie')]
+    Open The Download Dialog With    ${video}//button[contains(@class,'search-download')]
+    Select Checkbox    id:subscribe
+    Wait Until Element Is Visible    id:yt-whole-row
+    Select Checkbox    id:yt-whole
+    Settle The Page
+    Execute Javascript    document.getElementById('yt-subscribe-row').scrollIntoView({block: 'end'})
+    Audit The Screen    ${kind}    search-video-dialog-subscribe
     Close The Search Dialog
     # A selection: the floating button, and the dialog with a section per kind of download (#140).
     Click Button    id:search-select-all

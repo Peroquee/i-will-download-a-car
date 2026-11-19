@@ -71,6 +71,12 @@
       runtime.resultNode.className = "result search-hit-result" + (kind ? " " + kind : "");
     }
 
+    /* A channel was followed from the video's download dialog (#144): the row's own action says so too. */
+    function onFollowed(hit, subscriptionId) {
+      var runtime = hitRuntime[hitKey(hit)];
+      if (runtime && runtime.markFollowed) runtime.markFollowed(subscriptionId);
+    }
+
     function openDownload(hits, opener) {
       if (!sd || bulkRunning) return;
       hits.forEach(function (hit) { onHitResult(hit, "", ""); });
@@ -236,6 +242,7 @@
     sd = window.SearchDialog && ctx.dialog ? window.SearchDialog.create({
       t: t, $: $, dialog: ctx.dialog, post: ctx.post, refreshJobs: ctx.refreshJobs,
       errorText: errorText, onHitResult: onHitResult,
+      subscribeBlock: ctx.subscribeBlock, subscribeAfter: ctx.subscribeAfter, onFollowed: onFollowed,
       onBatchStart: function () { bulkRunning = true; updateGroupControls(); updateBulk(); },
       onBatchDone: function (counts, total) {
         bulkRunning = false;
@@ -419,6 +426,11 @@
       }
 
       render();
+      return function (subscriptionId) {
+        hit.subscribed = true;
+        if (subscriptionId) hit.subscription_id = subscriptionId;
+        render();
+      };
     }
 
     /* The episodes of a podcast hit: a toggle that opens a list, the newest 5 first and then 20
@@ -719,12 +731,13 @@
       /* The download of one hit is the same dialog as the selection's (#140). */
       button.addEventListener("click", function () { openDownload([hit], button); });
       item.appendChild(resultNode);
-      if (channelHost) attachSubscribe(hit, hitId, item, channelHost);
+      var markFollowed = channelHost ? attachSubscribe(hit, hitId, item, channelHost) : null;
       hitRuntime[key] = {
         item: item,
         hitId: hitId,
         checkbox: checkbox,
         resultNode: resultNode,
+        markFollowed: markFollowed,
       };
       return item;
     }
@@ -1378,6 +1391,7 @@
       /* the one download dialog asks the search page for these (app.js) */
       dialogSubmit: function () { if (sd) sd.submit(); },
       dialogClosed: function () { if (sd) sd.closed(); },
+      releaseDialog: function () { if (sd) sd.release(); },
       ownsDialog: function () { return !!sd && sd.isMine(); },
     };
   }

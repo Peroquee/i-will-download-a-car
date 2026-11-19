@@ -207,8 +207,31 @@ def test_following_a_channel_marks_the_video_hit_as_subscribed(tmp_path):
         assert hit["subscribe"] == "channel"
         assert hit["subscribed"] is False
         assert "episodes" not in hit
+        assert "subscription_id" not in hit
+        made = subscribe(boss, "vid1", "youtube")
+        assert made.status_code == 201
+        followed = search(boss, "youtube").json()["results"][0]
+        assert followed["subscribed"] is True
+        # the subscription, so the dialog can show its run (#144); never the channel id
+        assert followed["subscription_id"] == made.json()["id"]
+        assert "channel_id" not in followed
+        assert "channel_id" not in json.dumps(followed)
+
+
+@pytest.mark.real_auth
+def test_only_a_follower_is_told_the_subscription_of_a_video_hit(tmp_path):
+    with auth_running(tmp_path) as base:
+        wire(base, youtube_source())
+        alice = add_account(base, "alice")
+        boss = client_for(base, "boss")
+        other = client_for(base, alice)
+        search(boss, "youtube")
         assert subscribe(boss, "vid1", "youtube").status_code == 201
-        assert search(boss, "youtube").json()["results"][0]["subscribed"] is True
+        mine = search(boss, "youtube").json()["results"][0]
+        theirs = search(other, "youtube").json()["results"][0]  # same cached hit
+        assert mine["subscription_id"] > 0
+        assert theirs["subscribed"] is False
+        assert "subscription_id" not in theirs
 
 
 def test_a_video_without_a_real_channel_id_has_no_subscribe_action(client):
@@ -342,6 +365,11 @@ def test_subscribing_to_a_channel_from_a_video_hit_uses_the_channel_route(client
     assert [s["channel_id"] for s in listed] == [CHANNEL]
     assert listed[0]["target"] == "podcast"
     assert listed[0]["audio_only"] is True
+    # the answer has the shape of POST /api/subscriptions, with the id the page needs (#144)
+    assert made["id"] == listed[0]["id"]
+    for key in ("channel_id", "channel_name", "target", "audio_only", "backfill", "max_height"):
+        assert made[key] == listed[0][key], key
+    assert made["following"] is True
     assert subscribe(client, "vid1", "youtube").status_code == 200  # again: the same one
 
 
@@ -841,4 +869,4 @@ def test_the_account_list_helper_matches_the_follow_tables(tmp_path):
         db = base.app.state.db
         feeds, channels = accounts.followed_refs(db, 1)
         assert feeds == set()
-        assert channels == set()
+        assert channels == {}

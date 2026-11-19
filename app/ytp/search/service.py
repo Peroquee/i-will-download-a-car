@@ -893,7 +893,7 @@ class SearchService:
     def _views(self, results: list[SearchResult], account_id: int) -> list[dict[str, Any]]:
         """The hits as the page gets them. `subscribed` is the asking account's own state (the
         cached hits are shared between accounts), so it is added here, never cached."""
-        followed: tuple[set[str], set[str]] | None = None
+        followed: tuple[set[str], dict[str, int]] | None = None
         views: list[dict[str, Any]] = []
         for result in results:
             view = result.as_dict()
@@ -906,18 +906,21 @@ class SearchService:
                     if kind == "podcast"
                     else (result.channel_id in followed[1])
                 )
+                if kind == "channel" and view["subscribed"]:
+                    # which subscription, so the download dialog can show its run (#144)
+                    view["subscription_id"] = followed[1][result.channel_id]
             views.append(view)
         return views
 
-    def _followed(self, account_id: int) -> tuple[set[str], set[str]]:
+    def _followed(self, account_id: int) -> tuple[set[str], dict[str, int]]:
         db = self._database()
         if db is None:
-            return set(), set()
+            return set(), {}
         try:
             return accounts.followed_refs(db, account_id)
         except Exception:  # the page still shows its hits, just not who follows what
             logger.warning("followed subscriptions not read", exc_info=True)
-            return set(), set()
+            return set(), {}
 
     # -- the first answer source by source, and the slices after it (#142) -------------------
 

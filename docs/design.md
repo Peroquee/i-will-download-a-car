@@ -169,7 +169,9 @@ of the screen, not a sheet.
   every field has a label. Errors stay in the dialog (next to the field, or the line at the top for
   the link itself) and it stays open.
 - **The notice line** under the title of the download dialog is reserved for questions about the
-  download itself: #138's "Already downloaded. Download again?" is there (see "Download again").
+  download itself: #138's "Already downloaded. Download again?" is there (see "Download again"). It
+  has the existing warning accent (`job-note-warn`, no new variant), so it stands out from the plain
+  "Found it. ..." line of the lookup.
 
 ### The search in the dialog (#140)
 
@@ -201,7 +203,7 @@ the link field and a **Continue** button; Continue (or Enter) works out what was
 YouTube video, YouTube channel, podcast feed; anything else is a message under the field, never an
 empty window) and opens the dialog with **only the parts that kind needs**: a magnet first only the
 media type and then that type's fields; a video its target, resolution, channel and title (filled in by
-the server's lookup, editable) and the optional subscription; a channel the subscribe options and, only
+the server's lookup, editable) and the optional subscription (with "Load whole channel", #144); a channel the subscribe options and, only
 there, "Load whole channel" (#137); a feed its folder, episode, subscription and all-episodes choice.
 What shows is one table, `Logic.dialogFields`, applied to the `data-dlg` blocks; what is sent is
 `Logic.dialogRequests`, built by the helpers the form always used (no server change).
@@ -226,6 +228,23 @@ its question is the cancel question's row question (`.job-confirm`: the text, a 
 and No, no frame, no sizes of their own; "No" has the focus). Neither is red: nothing is lost.
 The guard opens both (`dialog-download-again`, `job-download-again`, `job-download-again-question`,
 on a computer and on a phone).
+
+## The subscription block of a video (#144)
+
+The download dialog of **one** YouTube video (the input page's video, a hit's Download in the search;
+never a selection of several, never a music track) holds one block, built once in `index.html`
+(`#yt-subscribe-row`): the checkbox "Subscribe to the channel" and, ticked, its options (resolution,
+older videos) and the checkbox "Load whole channel". The search moves this same node into its dialog
+and puts it back when the dialog closes, so the two cannot drift. Which part shows is the table
+`Logic.dialogFields` (`follow`, `followed`, `run`, `whole`, `subResolution`, `backfill`); the block is
+nothing new: checkboxes, notes and the sub-option indent the input page already had.
+
+A channel the account follows already shows "Channel already followed." in the `job-note` (green)
+accent instead of the checkbox: with no active run the checkbox "Load whole channel" (the question of
+#137 after the download, no second subscription), with a running or paused run the run's own line
+("Back catalogue: 120 / 840 · running") and nothing to tick. The guard opens the block ticked, the
+followed channel with its run, and the search's video dialog (`dialog-video-subscribe-whole`,
+`dialog-video-followed`, `search-video-dialog-subscribe`; computer and phone).
 
 ## A result with a thumbnail (the search, #135)
 

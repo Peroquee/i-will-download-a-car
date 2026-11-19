@@ -17,6 +17,8 @@
   var dlAgain = null;     // set while the dialog asks "Already downloaded. Download again?" (#138)
   var dlSearchHit = null; // set while the dialog subscribes to a hit of the search (#140 step B)
   var dlSearchDone = null;   // what to tell the search row when that subscription is made
+  var dlFollowed = null;  // {id, run}: the channel of the open video dialog is followed already (#144)
+  var subscribeHost = null;  // where the video dialog's subscription block sits while the search holds it
   var feedSerial = 0;
   var dash = null;   // the alert strip and the dashboard (dashboard.js, #38)
   var auth = null;   // sign-in, account menu, accounts page (auth.js, #44)
@@ -285,6 +287,14 @@
         if (!$("f-yt-title").value) $("f-yt-title").value = fill.title;
         showProbe(t("probe.ok"), false);
         $("probe-duration").textContent = fill.duration ? t("probe.duration", { value: fill.duration }) : "";
+        if (reply.data.channel_id) {
+          // is the channel followed already? Then the dialog says so (#144)
+          loadFollowed({ channelId: reply.data.channel_id }).then(function (found) {
+            if (serial !== probeSerial || !found) return;
+            dlFollowed = found;
+            refreshDialog();
+          });
+        }
         return;
       }
       $("probe-duration").textContent = "";
@@ -325,13 +335,15 @@
     }
     return {
       target: ytTarget(), audioOnly: ytAudioOnly(), subscribe: $("subscribe").checked,
-      mediaType: mediaType(), canChoose: ytCanChoose,
+      mediaType: mediaType(), canChoose: ytCanChoose, followed: dlFollowed,
     };
   }
 
   function refreshDialog() {
+    if (subscribeHost) { refreshSubscribeBlock(); return; }
     if (!dlg || !dlKind || dlKind === "catalogue") return;
     dlg.showFields(L.dialogFields(dlKind, fieldState()));
+    if (dlKind === "video") $("yt-run").textContent = followedRunText();
     if (dlKind === "magnet" && !dlBusy && !dlAgain) dlg.setSubmit(t("btn.submit"), mediaType() === "");
   }
 
@@ -439,6 +451,85 @@
     return value === "" ? null : Number(value);
   }
 
+  /* ---------------------------------------------------------------- the subscription block of a video (#144) */
+
+  /* The account's own subscription of a channel, with its back-catalogue run: by the channel id (the
+     input page's lookup knows it) or by the subscription id (the search names it, never the channel).
+     null when it is not followed or the list cannot be read: the dialog then offers the checkbox and the
+     server answers "already subscribed" if it was. */
+  function loadFollowed(match) {
+    return getJson("/api/subscriptions").then(function (data) {
+      var list = (data && data.subscriptions) || [];
+      for (var i = 0; i < list.length; i++) {
+        var sub = list[i];
+        if (sub.following !== true) continue;
+        if ((match.id && sub.id === match.id) || (match.channelId && sub.channel_id === match.channelId)) {
+          return { id: sub.id, run: sub.backcatalog || null };
+        }
+      }
+      return null;
+    }).catch(function () { return null; });
+  }
+
+  function followedRunText() {
+    return dlFollowed && dlFollowed.run && L.backcatalogActive(dlFollowed.run) ? catalogueRunText(dlFollowed.run) : "";
+  }
+
+  /* The block's parts show by the one table of Logic.dialogFields; in the search it sits inside the
+     search dialog and nothing else of the input page's dialog shows. */
+  function refreshSubscribeBlock() {
+    dlg.showFields(L.dialogFields("video", {
+      target: "video", subscribe: $("subscribe").checked, canChoose: ytCanChoose, followed: dlFollowed,
+    }));
+    $("yt-run").textContent = followedRunText();
+  }
+
+  /* The block's values as the video request builder takes them (`subscribe`, `whole`, `backfill`,
+     `subMaxHeight`, `followed`), whichever dialog holds it. */
+  function subscribeValues() {
+    return {
+      subscribe: $("subscribe").checked, whole: $("yt-whole").checked, backfill: $("yt-backfill").value,
+      subMaxHeight: ytSubscriptionMaxHeight(), followed: dlFollowed,
+    };
+  }
+
+  function resetSubscribeBlock() {
+    $("subscribe").checked = false;
+    $("yt-whole").checked = false;
+    $("yt-backfill").value = "0";
+    $("yt-sub-resolution").value = "";
+    $("yt-run").textContent = "";
+    $("yt-backfill-error").textContent = "";
+    dlFollowed = null;
+  }
+
+  /* The search puts the block into the dialog of a single YouTube hit (`host`) and takes it out when the
+     dialog is closed or built again. `hit.subscription_id` says the account follows the channel; the run
+     is read when the dialog opens, so it is current. */
+  function mountSubscribeBlock(host, hit) {
+    unmountSubscribeBlock();
+    host.appendChild($("yt-subscribe-row"));
+    subscribeHost = host;
+    resetSubscribeBlock();
+    if (hit.subscribed === true && hit.subscription_id) {
+      dlFollowed = { id: hit.subscription_id, run: null };
+      var mine = host;
+      loadFollowed({ id: hit.subscription_id }).then(function (found) {
+        if (subscribeHost !== mine || !found) return;
+        dlFollowed = found;
+        refreshSubscribeBlock();
+      });
+    }
+    refreshSubscribeBlock();
+  }
+
+  function unmountSubscribeBlock() {
+    if (!subscribeHost) return;
+    $("dl-video").appendChild($("yt-subscribe-row"));
+    subscribeHost = null;
+    resetSubscribeBlock();
+  }
+
   /* ---------------------------------------------------------------- subscribe (#19) */
   /* Subscribing is offered for a video or a podcast episode, not for music (applyTarget). */
   function wantsSubscription() { return ytTarget() !== "music" && $("subscribe").checked; }
@@ -480,9 +571,7 @@
     $("pack").checked = false;
     $("movie-paket").checked = false;
     $("high-priority").checked = false;
-    $("subscribe").checked = false;
-    $("yt-backfill").value = "0";
-    $("yt-sub-resolution").value = "";
+    resetSubscribeBlock();
     $("yt-target").value = "video";
     shownTarget = "video";
     $("yt-resolution").value = ytDefaultMaxHeight === null ? "0" : String(ytDefaultMaxHeight);
@@ -534,6 +623,7 @@
   /* The dialog was closed (Esc, Cancel, or after success): no lookup or question goes on. */
   function onDialogClosed() {
     if (searchPage) searchPage.dialogClosed();
+    unmountSubscribeBlock();
     dlSearchHit = null;
     dlSearchDone = null;
     probeSerial += 1;
@@ -542,6 +632,7 @@
     dlBusy = false;
     dlCatalogue = null;
     dlAgain = null;
+    dlFollowed = null;
     dlg.onCancel(null);
   }
 
@@ -613,6 +704,7 @@
         channel: $("f-channel").value, title: $("f-yt-title").value, album: $("f-yt-album").value,
         maxHeight: ytMaxHeight(), highPriority: highPriority,
         subscribe: wantsSubscription(), backfill: $("yt-backfill").value, subMaxHeight: ytSubscriptionMaxHeight(),
+        whole: $("yt-whole").checked, followed: dlFollowed,
       };
     }
     if (dlKind === "channel") {
@@ -675,14 +767,10 @@
       showFieldErrors({ backfill: isChannel ? "err.int_out_of_range" : "err.int_out_of_range_20" });
       return;
     }
-    var body = { source: dlSearchHit.source, item_id: dlSearchHit.item_id, backfill: older === "" ? 0 : +older };
     var folder = String(data.name || "").trim();
-    if (folder) body.name = folder;
-    if (isChannel) {
-      body.target = data.target;
-      if (data.audioOnly) body.audio_only = true;
-      if (data.subMaxHeight != null) body.max_height = data.subMaxHeight;
-    }
+    var body = L.searchSubscribePayload(dlSearchHit, isChannel
+      ? { name: folder, backfill: older, target: data.target, audioOnly: data.audioOnly, maxHeight: data.subMaxHeight }
+      : { name: folder, backfill: older });
     setDialogBusy(true);
     post("/api/search/subscribe", body).then(function (reply) {
       setDialogBusy(false);
@@ -730,15 +818,13 @@
         var follow = requests.filter(function (r) { return r.after === "download"; })[0];
         if (L.isRedownloadable(reply)) {
           offerRedownload([{ request: requests[0], index: 0 }], [text], function (lines, queued) {
-            finishDialog(lines.join(" "), true, queued);
             pollJobs();
-            if (follow) subscribeAfterDownload(follow, lines.join(" "));
+            afterVideoDownload(follow, lines.join(" "), queued);
           });
           return;
         }
-        finishDialog(text, true, !reply.data.duplicate);
         pollJobs();
-        if (follow) subscribeAfterDownload(follow, text);
+        afterVideoDownload(follow, text, !reply.data.duplicate);
         return;
       }
       if (reply.status === 422) {
@@ -762,6 +848,83 @@
     if (clearLink) $("link").value = "";
   }
 
+  /* The video is answered (queued, or already there and asked about): the subscription ticked next to
+     it comes next (#19, #65). Without "Load whole channel" the dialog closes and the page says both;
+     with it the dialog stays and goes on to the question of #137 (#144). */
+  function afterVideoDownload(follow, downloadText, clearLink) {
+    if (!follow) { finishDialog(downloadText, true, clearLink); return; }
+    if (!follow.whole && follow.role !== "catalogue") {
+      finishDialog(downloadText, true, clearLink);
+      subscribeAfterDownload(follow, downloadText);
+      return;
+    }
+    if (follow.role === "catalogue") { cataloguePanelFor(follow.id, downloadText, clearLink); return; }
+    setDialogBusy(true);
+    post(follow.path, follow.body).then(function (reply) {
+      setDialogBusy(false);
+      if (reply.status === 201 || reply.status === 200) {
+        channelSubscribed(reply, { whole: true, lead: downloadText, clear: clearLink });
+        return;
+      }
+      finishDialog(downloadText + " " + subscribeFailedText(reply), false, clearLink);
+    }).catch(function () {
+      setDialogBusy(false);
+      finishDialog(downloadText + " " + t("sub.failed") + " " + t("result.network"), false, clearLink);
+    });
+  }
+
+  /* What failed when a subscription was refused, as the page says it after the video's own line. */
+  function subscribeFailedText(reply) {
+    var detail = "";
+    if (reply.status === 422) {
+      var errors = L.serverErrors(reply.data.detail);
+      detail = Object.keys(errors).map(function (field) { return message(errors[field]); }).join(" ");
+    } else if (reply.data && typeof reply.data.detail === "string") {
+      detail = reply.data.detail;
+    }
+    return t("sub.failed") + (detail ? " " + detail : "");
+  }
+
+  /* The subscription of a single YouTube video in the search's download dialog (#144), after the video
+     is queued. `follow` is {hit, name, values} (the block's values); `done(text, ok, subscriptionId)` is
+     the line for the hit's row. Without "Load whole channel" the dialog closes with that line; with it
+     the dialog becomes the question of #137, and the line is said when that is answered. */
+  function subscribeFromSearch(follow, lead, done) {
+    var values = follow.values;
+    if (values.followed) {   // followed already: only the question, no second subscription
+      searchPage.releaseDialog();
+      dlSearchDone = function (text, ok) { done(text, ok); };
+      cataloguePanelFor(values.followed.id, lead, false);
+      return;
+    }
+    var body = L.searchSubscribePayload(follow.hit, {
+      name: follow.name, backfill: values.backfill, target: "video", maxHeight: values.subMaxHeight,
+    });
+    setDialogBusy(true);
+    post("/api/search/subscribe", body).then(function (reply) {
+      setDialogBusy(false);
+      if (reply.status === 201 || reply.status === 200) {
+        loadSubs();
+        var id = reply.data.id;
+        if (values.whole && id) {
+          searchPage.releaseDialog();
+          dlSearchDone = function (text, ok) { done(text, ok, id); };
+          channelSubscribed(reply, { whole: true, lead: lead, clear: false });
+          return;
+        }
+        dlSearchDone = function (text, ok) { done(text, ok, id); };
+        finishDialog((lead ? lead + " " : "") + subscribedText(reply), true, false);
+        return;
+      }
+      dlSearchDone = function (text, ok) { done(text, ok); };
+      finishDialog((lead ? lead + " " : "") + subscribeFailedText(reply), false, false);
+    }).catch(function () {
+      setDialogBusy(false);
+      dlSearchDone = function (text, ok) { done(text, ok); };
+      finishDialog((lead ? lead + " " : "") + t("sub.failed") + " " + t("result.network"), false, false);
+    });
+  }
+
   /* A subscription ticked next to a video is sent once the video is queued (#19, #65). */
   function subscribeAfterDownload(request, downloadText) {
     post(request.path, request.body).then(function (reply) {
@@ -770,14 +933,7 @@
         loadSubs();
         return;
       }
-      var detail = "";
-      if (reply.status === 422) {
-        var errors = L.serverErrors(reply.data.detail);
-        detail = Object.keys(errors).map(function (field) { return message(errors[field]); }).join(" ");
-      } else if (reply.data && typeof reply.data.detail === "string") {
-        detail = reply.data.detail;
-      }
-      showResult(downloadText + " " + t("sub.failed") + (detail ? " " + detail : ""), false);
+      showResult(downloadText + " " + subscribeFailedText(reply), false);
     }).catch(function () {
       showResult(downloadText + " " + t("sub.failed") + " " + t("result.network"), false);
     });
@@ -791,11 +947,20 @@
   /* A channel was subscribed. With "Load whole channel" ticked the dialog goes on to the question
      of #137 (how many videos, how much, slowly); otherwise it closes. */
   function channelSubscribed(reply, data) {
-    var text = subscribedText(reply);
+    var options = data && data.lead !== undefined ? data : {};
+    var text = (options.lead ? options.lead + " " : "") + subscribedText(reply);
+    var whole = options.whole !== undefined ? options.whole : $("ch-whole").checked;
+    var clear = options.clear !== undefined ? options.clear : true;
     loadSubs();
-    if (!$("ch-whole").checked || !reply.data.id) { finishDialog(text, true, true); return; }
+    if (!whole || !reply.data.id) { finishDialog(text, true, clear); return; }
+    cataloguePanelFor(reply.data.id, text, clear);
+  }
+
+  /* The question of #137 for a subscription in the dialog: how many videos, how much, slowly. `text` is
+     what the page says when the question is answered or left. */
+  function cataloguePanelFor(subscriptionId, text, clear) {
     dlKind = "catalogue";
-    dlCatalogue = { id: reply.data.id, text: text, count: 0 };
+    dlCatalogue = { id: subscriptionId, text: text, count: 0, clear: clear };
     dlg.showKind("catalogue");
     dlg.showFields([]);
     dlg.setTitle(t("dl.title_catalogue"));
@@ -805,9 +970,9 @@
     cataloguePanel([t("subs.bc_counting")]);
     dlg.setSubmit(t("subs.bc_start"), true);
     dlg.setCancelLabel(t("subs.bc_not_now"));
-    dlg.onCancel(function () { finishDialog(text, true, true); });
+    dlg.onCancel(function () { finishDialog(text, true, clear); });
     var serial = dlCatalogue;
-    post("/api/subscriptions/" + reply.data.id + "/backcatalog/preview").then(function (answer) {
+    post("/api/subscriptions/" + subscriptionId + "/backcatalog/preview").then(function (answer) {
       if (dlCatalogue !== serial) return;
       if (answer.status === 200) {
         dlCatalogue.count = answer.data.count || 0;
@@ -845,7 +1010,7 @@
       setDialogBusy(false);
       dlg.setSubmit(t("subs.bc_start"), false);
       if (reply.status === 201) {
-        finishDialog(info.text + " " + t("dl.bc_started"), true, true);
+        finishDialog(info.text + " " + t("dl.bc_started"), true, info.clear !== false);
         loadSubs();
         return;
       }
@@ -2113,6 +2278,11 @@
       searchPage = window.Search ? window.Search.create({
         t: t, $: $, lang: function () { return lang; }, getJson: getJson, post: post,
         refreshJobs: pollJobs, dialog: dlg, openSubscribe: openSearchSubscribe,
+        subscribeBlock: {
+          mount: mountSubscribeBlock, unmount: unmountSubscribeBlock, values: subscribeValues,
+          showError: function (key) { $("yt-backfill-error").textContent = message(key); $("yt-backfill").focus(); },
+        },
+        subscribeAfter: subscribeFromSearch,
       }) : null;
     } catch (e) { searchPage = null; }
     applyLanguage();

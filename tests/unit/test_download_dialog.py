@@ -83,7 +83,16 @@ VIDEO_BASE = {"target": "video", "audioOnly": False, "subscribe": False, "canCho
         (
             "video",
             VIDEO_BASE,
-            ["target", "channel", "title", "duration", "resolution", "subscribe", "priority"],
+            [
+                "target",
+                "channel",
+                "title",
+                "duration",
+                "resolution",
+                "subscribe",
+                "follow",
+                "priority",
+            ],
         ),
         (
             "video",
@@ -95,8 +104,10 @@ VIDEO_BASE = {"target": "video", "audioOnly": False, "subscribe": False, "canCho
                 "duration",
                 "resolution",
                 "subscribe",
+                "follow",
                 "subResolution",
                 "backfill",
+                "whole",
                 "priority",
             ],
         ),
@@ -110,14 +121,16 @@ VIDEO_BASE = {"target": "video", "audioOnly": False, "subscribe": False, "canCho
                 "duration",
                 "resolution",
                 "subscribe",
+                "follow",
                 "backfill",
+                "whole",
                 "priority",
             ],
         ),
         (
             "video",
             {**VIDEO_BASE, "target": "podcast"},
-            ["target", "channel", "title", "duration", "audio", "subscribe", "priority"],
+            ["target", "channel", "title", "duration", "audio", "subscribe", "follow", "priority"],
         ),
         (
             "video",
@@ -129,14 +142,16 @@ VIDEO_BASE = {"target": "video", "audioOnly": False, "subscribe": False, "canCho
                 "duration",
                 "audio",
                 "subscribe",
+                "follow",
                 "backfill",
+                "whole",
                 "priority",
             ],
         ),
         (
             "video",
             {**VIDEO_BASE, "target": "podcast", "audioOnly": True},
-            ["target", "channel", "title", "duration", "audio", "subscribe", "priority"],
+            ["target", "channel", "title", "duration", "audio", "subscribe", "follow", "priority"],
         ),
         (
             "video",
@@ -147,6 +162,74 @@ VIDEO_BASE = {"target": "video", "audioOnly": False, "subscribe": False, "canCho
             "video",
             {**VIDEO_BASE, "target": "music", "audioOnly": True, "subscribe": True},
             ["target", "channel", "title", "duration", "audio", "album", "priority"],
+        ),
+        (
+            "video",
+            {**VIDEO_BASE, "followed": {"id": 4, "run": None}},
+            [
+                "target",
+                "channel",
+                "title",
+                "duration",
+                "resolution",
+                "subscribe",
+                "followed",
+                "whole",
+                "priority",
+            ],
+        ),
+        (
+            "video",
+            {**VIDEO_BASE, "subscribe": True, "followed": {"id": 4, "run": {"status": "done"}}},
+            [
+                "target",
+                "channel",
+                "title",
+                "duration",
+                "resolution",
+                "subscribe",
+                "followed",
+                "whole",
+                "priority",
+            ],
+        ),
+        (
+            "video",
+            {
+                **VIDEO_BASE,
+                "followed": {"id": 4, "run": {"status": "running", "done": 3, "total": 9}},
+            },
+            [
+                "target",
+                "channel",
+                "title",
+                "duration",
+                "resolution",
+                "subscribe",
+                "followed",
+                "run",
+                "priority",
+            ],
+        ),
+        (
+            "video",
+            {**VIDEO_BASE, "followed": {"id": 4, "run": {"status": "paused", "reason": "manual"}}},
+            [
+                "target",
+                "channel",
+                "title",
+                "duration",
+                "resolution",
+                "subscribe",
+                "followed",
+                "run",
+                "priority",
+            ],
+        ),
+        (
+            "video",
+            {**VIDEO_BASE, "target": "music", "followed": {"id": 4, "run": None}},
+            ["target", "channel", "title", "duration", "resolution", "audio", "album", "priority"],
         ),
         (
             "channel",
@@ -178,15 +261,20 @@ def test_the_dialog_shows_only_what_the_kind_needs(kind, state, expected):
 
 
 @needs_node
-def test_the_back_catalogue_option_belongs_to_the_channel_and_to_nothing_else():
+def test_the_back_catalogue_option_belongs_to_a_subscription_and_to_nothing_else():
+    """The channel variant has it; a video's dialog has it only with the subscription ticked or for a
+    followed channel (#144); a feed and a magnet never."""
     for kind, state in (
         ("video", VIDEO_BASE),
-        ("video", {**VIDEO_BASE, "subscribe": True}),
+        ("video", {**VIDEO_BASE, "target": "music", "subscribe": True}),
         ("feed", {}),
         ("magnet", {"mediaType": "movies"}),
     ):
         assert "whole" not in logic(f"L.dialogFields({json.dumps(kind)}, {json.dumps(state)})")
     assert "whole" in logic('L.dialogFields("channel", {"target": "video"})')
+    assert "whole" in logic(
+        f'L.dialogFields("video", {json.dumps({**VIDEO_BASE, "subscribe": True})})'
+    )
 
 
 # --- what a confirmed dialog sends: the parity table -------------------------------------------------------
@@ -1087,7 +1175,7 @@ def test_a_video_is_prefilled_and_only_its_parts_show_and_change_with_the_target
 
 
 @needs_node
-def test_the_video_dialog_offers_no_back_catalogue_and_a_channel_dialog_does():
+def test_the_channel_variant_is_not_part_of_the_video_dialog_even_with_the_subscription_ticked():
     video = page(
         "/",
         steps=[
@@ -1374,3 +1462,77 @@ def test_a_feed_is_prefilled_and_sends_the_episode_from_the_dialog():
     ]
     assert "Episode queued" in out["reads"]["#result"]["text"]
     assert out["reads"]["#download-dialog"]["open"] is False
+
+
+# --- the video's subscription block (#144): the requests and the shared builders --------------------------------
+
+
+@needs_node
+def test_the_video_requests_with_the_whole_channel_or_a_followed_channel():
+    base = {**V, "subscribe": True, "backfill": "5"}
+    plain = logic(f"L.dialogRequests('video', {json.dumps(base)})")
+    assert [r["role"] for r in plain] == ["download", "subscribe"]
+    assert "whole" not in plain[1], "the request is byte for byte what it was without the option"
+    whole = logic(f"L.dialogRequests('video', {json.dumps({**base, 'whole': True})})")
+    assert whole[0] == plain[0]
+    assert whole[1]["body"] == plain[1]["body"]
+    assert whole[1]["whole"] is True
+    followed = {**V, "subscribe": True, "whole": True, "followed": {"id": 4, "run": None}}
+    asked = logic(f"L.dialogRequests('video', {json.dumps(followed)})")
+    assert [r["role"] for r in asked] == ["download", "catalogue"]
+    assert asked[1] == {"role": "catalogue", "id": 4, "after": "download"}
+    nothing = logic(f"L.dialogRequests('video', {json.dumps({**followed, 'whole': False})})")
+    assert [r["role"] for r in nothing] == ["download"], (
+        "a followed channel is never subscribed again"
+    )
+    running = {**followed, "followed": {"id": 4, "run": {"status": "running"}}}
+    assert [r["role"] for r in logic(f"L.dialogRequests('video', {json.dumps(running)})")] == [
+        "download"
+    ]
+    music = {**followed, "target": "music"}
+    assert [r["role"] for r in logic(f"L.dialogRequests('video', {json.dumps(music)})")] == [
+        "download"
+    ]
+
+
+@needs_node
+def test_the_search_subscription_body_is_one_builder_for_the_channel_action_and_the_video_block():
+    hit = {"source": "yt", "item_id": "v1"}
+
+    def build(options):
+        return logic(f"L.searchSubscribePayload({json.dumps(hit)}, {json.dumps(options)})")
+
+    assert build({"name": " Blender ", "backfill": "3", "target": "video", "maxHeight": 720}) == {
+        "source": "yt", "item_id": "v1", "backfill": 3, "name": "Blender", "target": "video", "max_height": 720,
+    }  # fmt: skip
+    assert build({"name": "", "backfill": "", "target": "video", "maxHeight": None}) == {
+        "source": "yt", "item_id": "v1", "backfill": 0, "target": "video",
+    }  # fmt: skip
+    assert build({"name": "Show", "backfill": 2}) == {
+        "source": "yt", "item_id": "v1", "backfill": 2, "name": "Show",
+    }, "a show: no channel options"  # fmt: skip
+    assert build({"name": "C", "backfill": 0, "target": "podcast", "audioOnly": True}) == {
+        "source": "yt", "item_id": "v1", "backfill": 0, "name": "C", "target": "podcast", "audio_only": True,
+    }  # fmt: skip
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("value", "bad"),
+    [
+        ("", False),
+        ("0", False),
+        ("15", False),
+        (" 7 ", False),
+        (3, False),
+        ("16", True),
+        ("-1", True),
+        ("x", True),
+        ("1.5", True),
+    ],
+)
+def test_the_older_videos_of_a_subscription_are_checked_by_one_function(value, bad):
+    errors = logic(f"L.subscribeErrors({json.dumps(value)})")
+    assert (errors == {"backfill": "err.int_out_of_range"}) is bad
+    if not bad:
+        assert errors == {}

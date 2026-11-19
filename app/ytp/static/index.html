@@ -483,7 +483,7 @@
     </div>
     <div class="modal-body">
     <p id="dl-source" class="note dl-source"></p>
-      <p id="dl-notice" class="note" role="status" aria-live="polite" hidden></p>
+      <p id="dl-notice" class="job-note-warn" role="status" aria-live="polite" hidden></p>
       <p id="probe-status" class="note probe-status" role="status" aria-live="polite"></p>
       <p id="dl-error" class="error" role="alert"></p>
       <div class="dl-body">
@@ -527,11 +527,17 @@
           </div>
           <p id="probe-duration" class="note" data-dlg="duration"></p>
           <div id="yt-subscribe-row" data-dlg="subscribe">
-            <label class="checkbox" for="subscribe">
-              <input id="subscribe" type="checkbox">
-              <span data-i18n="yt.subscribe"></span>
-            </label>
-            <p id="yt-subscribe-note" class="note" data-i18n="yt.subscribe_note"></p>
+            <!-- The one subscription block of a video's dialog (#144): the input page shows it in its video
+                 panel, the search moves it into the dialog of a single YouTube hit and back. -->
+            <div id="yt-follow-box" data-dlg="follow">
+              <label class="checkbox" for="subscribe">
+                <input id="subscribe" type="checkbox">
+                <span data-i18n="yt.subscribe"></span>
+              </label>
+              <p id="yt-subscribe-note" class="note" data-i18n="yt.subscribe_note"></p>
+            </div>
+            <p id="yt-followed" class="job-note" data-dlg="followed" data-i18n="sub.followed"></p>
+            <p id="yt-run" class="job-note" data-dlg="run"></p>
             <div id="yt-sub-resolution-row" class="row sub-option" data-dlg="subResolution">
               <label class="field" for="yt-sub-resolution" data-i18n="subs.resolution"></label>
               <!-- the choices come from GET /api/youtube/options (#75) -->
@@ -543,6 +549,13 @@
               <input id="yt-backfill" class="narrow" type="text" inputmode="numeric" maxlength="2" value="0" aria-describedby="yt-backfill-note yt-backfill-error">
               <p id="yt-backfill-note" class="note" data-i18n="subs.backfill_note"></p>
               <p id="yt-backfill-error" class="error" role="alert"></p>
+            </div>
+            <div id="yt-whole-row" class="sub-option" data-dlg="whole">
+              <label class="checkbox" for="yt-whole">
+                <input id="yt-whole" type="checkbox">
+                <span data-i18n="subs.bc_load"></span>
+              </label>
+              <p class="note" data-i18n="ch.whole_note"></p>
             </div>
           </div>
         </section>
@@ -1094,6 +1107,7 @@
     "sub.created": "Kanal „{name}“ abonniert.",
     "sub.duplicate": "Der Kanal „{name}“ war schon abonniert.",
     "sub.failed": "Das Abonnieren hat nicht geklappt.",
+    "sub.followed": "Kanal bereits abonniert.",
     "err.channel_invalid": "Das ist keine Kanal-Adresse.",
     "subs.title": "Abonnements",
     "subs.group_youtube": "YouTube-Kanäle",
@@ -1849,6 +1863,7 @@
     "sub.created": "Subscribed to the channel \"{name}\".",
     "sub.duplicate": "The channel \"{name}\" was already subscribed.",
     "sub.failed": "Subscribing did not work.",
+    "sub.followed": "Channel already followed.",
     "err.channel_invalid": "This is not a channel address.",
     "subs.title": "Subscriptions",
     "subs.group_youtube": "YouTube channels",
