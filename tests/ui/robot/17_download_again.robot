@@ -131,19 +131,20 @@ A Finished Download Of The Job List Can Be Downloaded Again
     Wait Until Keyword Succeeds    10s    0.5s
     ...    Staged Requests Should Include    /api/jobs/9100/redownload    POST
 
-The Real Job List Offers It For The Finished Seed Jobs
-    [Documentation]    No staged list: the server's own `can_redownload` reaches the page for a done job. The row
-    ...    question is shown and answered with No, so the seed job stays as it is.
+The Server Offers It For Finished Jobs Only
+    [Documentation]    No staged answer: the server's own `can_redownload` of the job list (what the page's button
+    ...    reads) is true for every finished job and false for every other. (The row itself is not looked for
+    ...    in the page: the list shows ten rows, and what the earlier suites left decides which ones.)
     Open The Job List
-    # Whichever finished job is first in the list that offers it (the seed jobs are not all on the first page).
-    ${first}=    Set Variable    xpath=(//ul[@id='dash-recent-list']/li[.//button[@data-action='redownload']])[1]
-    Wait Until Element Is Visible    ${first}    timeout=15s
-    ${id}=    Get Element Attribute    ${first}    data-job-id
-    ${row}=    Set Variable    css:#dash-recent-list li[data-job-id='${id}']
-    Click Button    ${row} button[data-action='redownload']
-    Wait Until Element Is Visible    ${row} .job-confirm
-    Click Button    ${row} button[data-action='redownload-no']
-    Wait Until Element Is Visible    ${row} button[data-action='redownload']
+    ${done}=    Jobs Of The Server With Status    done
+    Should Not Be Empty    ${done}    msg=The seeded finished jobs are missing.
+    FOR    ${can}    IN    @{done}
+        Should Be True    ${can}    msg=A finished job that cannot be downloaded again.
+    END
+    ${failed}=    Jobs Of The Server With Status    failed
+    FOR    ${can}    IN    @{failed}
+        Should Not Be True    ${can}    msg=A failed job offers "download again".
+    END
 
 On A Phone The Question Fits The Dialog And The Row
     [Documentation]    360 px: the dialog's question and its two buttons stay on the screen, the job list's row
@@ -229,6 +230,15 @@ Open The Job List
     Go To    ${BASE_URL}/dashboard#jobs
     Reload Page
     Wait Until Element Is Visible    id:dash-recent-list    timeout=15s
+
+Jobs Of The Server With Status
+    [Documentation]    The `can_redownload` of every job of this status, as the job list answers it.
+    [Arguments]    ${status}
+    ${flags}=    Execute Async Javascript
+    ...    var done = arguments[arguments.length - 1];
+    ...    fetch('/api/jobs?limit=200&status=' + arguments[0], {credentials: 'same-origin'}).then(function (r) { return r.json(); }).then(function (d) { done(d.jobs.map(function (j) { return j.can_redownload === true; })); });
+    ...    ARGUMENTS    ${status}
+    RETURN    ${flags}
 
 Staged Requests Should Include
     [Arguments]    ${url_part}    ${text}
