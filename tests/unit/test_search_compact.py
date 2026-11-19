@@ -866,11 +866,12 @@ def test_a_language_switch_keeps_a_section_closed_and_translates_the_count():
 
 
 def thumb_hit(number=1, **extra):
+    duration = extra.pop("duration_s", 125)
     return hit(
         "alpha",
         number,
         thumb=True,
-        duration_s=125,
+        duration_s=duration,
         size_bytes=1572864,
         description="A short <b>description</b> of the film.",
         suggested_metadata={"title": f"alpha hit {number}", "channel": "Blender"},
@@ -917,6 +918,21 @@ def test_a_hit_with_a_thumbnail_is_a_picture_row_with_the_text_beside_it():
     assert out["reads"][".search-hit-meta"]["text"] == "Blender · 1.5 MB", "no duration in the line"
     assert out["counts"][".search-hit-head .search-hit-select"] == 1, "the checkbox heads the text"
     assert out["counts"][".search-download-hit"] == 0
+
+
+@needs_node
+def test_a_poster_hit_gets_the_portrait_class_and_no_duration_badge():
+    out = alpha(
+        [
+            {"read": ".search-thumb"},
+            {"count": ".search-thumb-poster"},
+            {"count": ".search-thumb-duration"},
+        ],
+        thumbs_answer(thumb_hit(thumb_shape="poster", duration_s=None)),
+    )
+    assert "search-thumb-poster" in out["reads"][".search-thumb"]["cls"]
+    assert out["counts"][".search-thumb-poster"] == 1
+    assert out["counts"][".search-thumb-duration"] == 0
 
 
 @needs_node

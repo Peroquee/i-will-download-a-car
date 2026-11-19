@@ -1,0 +1,15 @@
+{
+  "page": 1,
+  "results": [
+    {
+      "id": 2000,
+      "name": "The Example Show",
+      "original_name": "The Example Show",
+      "first_air_date": "2011-04-17",
+      "poster_path": "/example-show-poster.jpg",
+      "adult": false
+    }
+  ],
+  "total_pages": 1,
+  "total_results": 1
+}

@@ -63,6 +63,7 @@ from .base import (
     SearchResult,
     SourceAdapter,
     SourceError,
+    ThumbnailRef,
     validate_query,
 )
 
@@ -215,13 +216,22 @@ THUMB_INDEX_ENTRIES = 5000
 THUMB_INDEX_SECONDS = 3600.0
 
 
+@dataclass(frozen=True)
+class ThumbTarget:
+    """What the thumbnail index keeps for one hit: a direct address or a lazy lookup (#145)."""
+
+    url: str = ""
+    ref: ThumbnailRef | None = None
+
+
 class ThumbIndex:
-    """(source, item id) -> the hit's thumbnail address, for the hits of recent searches (#135).
+    """(source, item id) -> the hit's thumbnail target, for the hits of recent searches (#135).
 
     This is what makes the thumbnail route safe: the browser names a hit, never an address, and a
     hit this server has not listed lately is unknown (404). Bounded (`entries`, least recently
     used out first) and forgotten after `seconds`; `remember` only keeps an https address on one
-    of the spec's `thumbnail_hosts`, so nothing else can ever be looked up."""
+    of the spec's `thumbnail_hosts`, and `remember_ref` only keeps a validated lazy reference
+    (#145), so nothing else can ever be looked up."""
 
     def __init__(
         self,
@@ -233,33 +243,45 @@ class ThumbIndex:
         self._entries = entries
         self._seconds = seconds
         self._clock = clock
-        self._items: OrderedDict[tuple[str, str], tuple[float, str]] = OrderedDict()
+        self._items: OrderedDict[tuple[str, str], tuple[float, ThumbTarget]] = OrderedDict()
         self._lock = threading.Lock()
 
     def remember(self, spec, result: SearchResult) -> bool:
-        """Keep the result's address if it is allowed; True when there is a thumbnail now."""
+        """Keep the result's direct address if it is allowed; True when there is one now."""
+        if spec.thumbnail_provider:
+            return False  # a provider source is ref-only, so the token gate cannot be bypassed
         url = result.thumbnail_url
         if not url or not usable_thumbnail_url(spec, url):
             return False
+        return self._remember(result, ThumbTarget(url=url))
+
+    def remember_ref(self, spec, result: SearchResult) -> bool:
+        """Keep a validated lazy reference; the resolver is wired by main.py (#145)."""
+        ref = getattr(result, "thumbnail_ref", None)
+        if not usable_thumbnail_ref(spec, ref):
+            return False
+        return self._remember(result, ThumbTarget(ref=ref))
+
+    def _remember(self, result: SearchResult, target: ThumbTarget) -> bool:
         key = (result.source, result.item_id)
         with self._lock:
-            self._items[key] = (self._clock() + self._seconds, url)
+            self._items[key] = (self._clock() + self._seconds, target)
             self._items.move_to_end(key)
             while len(self._items) > self._entries:
                 self._items.popitem(last=False)
         return True
 
-    def lookup(self, source: str, item_id: str) -> str | None:
+    def lookup(self, source: str, item_id: str) -> ThumbTarget | None:
         key = (source, item_id)
         with self._lock:
             item = self._items.get(key)
             if item is None:
                 return None
-            expires, url = item
+            expires, target = item
             if self._clock() >= expires:
                 del self._items[key]
                 return None
-            return url
+            return target
 
     def __len__(self) -> int:
         return len(self._items)
@@ -278,6 +300,17 @@ def usable_thumbnail_url(spec, url: str) -> bool:
         and parts.password is None
         and bool(host)
         and spec.allows_thumbnail_host(host)
+    )
+
+
+def usable_thumbnail_ref(spec, ref: ThumbnailRef | None) -> bool:
+    """A lazy reference may be kept only for the spec's own, known provider (#145)."""
+    if not isinstance(ref, ThumbnailRef):
+        return False
+    return (
+        spec.thumbnail_provider == ref.provider
+        and ref.kind in ("movie", "series")
+        and (bool(ref.imdb_id) or bool(ref.title))
     )
 
 
@@ -513,6 +546,7 @@ class SearchService:
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
         thumb_sources: Iterable[str] | None = None,
+        thumb_providers: Iterable[str] = (),
     ):
         self._entries: dict[str, RegisteredSource] = {}
         for entry in registry:
@@ -537,6 +571,10 @@ class SearchService:
         # the source's egress; None = every source that declares thumbnail hosts) and where the
         # addresses of the listed hits are kept.
         self._thumb_sources = None if thumb_sources is None else frozenset(thumb_sources)
+        # Which lazy thumbnail providers are actually wired (#145). A source that names a
+        # provider not in this set advertises no picture at all; without a TMDb token main.py
+        # passes an empty set and the source stays compact.
+        self._thumb_providers = frozenset(thumb_providers)
         self.thumb_index = ThumbIndex(clock=clock)
         # Subscribable hits and episodes (#136): what the page may not know, held server-side.
         self.hit_index = TtlMap(THUMB_INDEX_ENTRIES, THUMB_INDEX_SECONDS, clock=clock)
@@ -629,12 +667,19 @@ class SearchService:
             if reason:  # only a source that cannot be used says so (#136); the rest is as before
                 view["available"] = False
                 view["unavailable_reason"] = reason
+            if self.serves_thumbnails(name) and entry.spec.thumbnail_provider:
+                # The page's switch for the provider's required attribution (#145). The provider
+                # name is not a secret; the token and every address stay server-side.
+                view["thumbnail_provider"] = entry.spec.thumbnail_provider
             views.append(view)
         return views
 
     def serves_thumbnails(self, name: str) -> bool:
         """Does this source have thumbnails that this app can fetch?"""
-        if not self.spec(name).has_thumbnails:
+        spec = self.spec(name)
+        if not spec.has_thumbnails:
+            return False
+        if spec.thumbnail_provider and spec.thumbnail_provider not in self._thumb_providers:
             return False
         return self._thumb_sources is None or name in self._thumb_sources
 
@@ -801,8 +846,18 @@ class SearchService:
         kept: list[SearchResult] = []
         for result in results:
             changes: dict[str, Any] = {}
-            if result.thumbnail_url and not (usable and self.thumb_index.remember(spec, result)):
+            # A provider source never takes a direct address: only its resolver may produce the
+            # picture, so a missing token cannot be bypassed with an image URL (#145).
+            if result.thumbnail_url and (
+                not usable
+                or bool(spec.thumbnail_provider)
+                or not self.thumb_index.remember(spec, result)
+            ):
                 changes["thumbnail_url"] = ""
+            if result.thumbnail_ref is not None and not (
+                usable and self.thumb_index.remember_ref(spec, result)
+            ):
+                changes["thumbnail_ref"] = None
             feed = usable_feed_url(result.feed_url) if result.feed_url else ""
             if result.kind != "podcast" or not feed:
                 feed = ""
@@ -831,6 +886,8 @@ class SearchService:
         for result in results:
             if result.thumbnail_url:
                 self.thumb_index.remember(spec, result)
+            elif result.thumbnail_ref is not None:
+                self.thumb_index.remember_ref(spec, result)
             self._index_ref(spec, result)
 
     def _views(self, results: list[SearchResult], account_id: int) -> list[dict[str, Any]]:
@@ -1004,7 +1061,9 @@ class SearchService:
         views = self._views(data.results, account_id)
         if offset == 0 and self._thumb_prewarm is not None:
             shown = [
-                result.item_id for result in data.results[:FIRST_SLICE] if result.thumbnail_url
+                result.item_id
+                for result in data.results[:FIRST_SLICE]
+                if result.thumbnail_url or result.thumbnail_ref is not None
             ]
             if shown:
                 try:

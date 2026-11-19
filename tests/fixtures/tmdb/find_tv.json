@@ -1,0 +1,17 @@
+{
+  "movie_results": [],
+  "person_results": [],
+  "tv_results": [
+    {
+      "id": 1399,
+      "name": "The Example Show",
+      "original_name": "The Example Show",
+      "first_air_date": "2011-04-17",
+      "poster_path": "/example-show-poster.jpg",
+      "backdrop_path": "/example-show-backdrop.jpg",
+      "adult": false
+    }
+  ],
+  "tv_episode_results": [],
+  "tv_season_results": []
+}

@@ -121,6 +121,65 @@ def test_search_maps_the_answer_to_results():
     assert hits[2].suggested_metadata == {"title": "Big Buck Bunny", "year": 2008}
 
 
+def test_imdb_ids_are_parsed_only_in_the_documented_shape():
+    assert tpb._imdb_id("tt1254207") == "tt1254207"
+    assert tpb._imdb_id("TT1254207") == "tt1254207"
+    for value in ("", None, "0", 1254207, "tt123", "tt12345678901", "https://evil/tt1"):
+        assert tpb._imdb_id(value) == ""
+
+
+def test_film_hits_carry_a_lazy_tmdb_ref_and_never_a_url():
+    payload = json.loads((FIXTURES / "search.json").read_text())
+    hits = {hit.item_id: hit for hit in tpb.parse_search(payload)}
+    by_imdb = hits["5317685"]
+    assert by_imdb.thumbnail_url == ""
+    assert by_imdb.thumbnail_ref is not None
+    assert (by_imdb.thumbnail_ref.provider, by_imdb.thumbnail_ref.kind) == ("tmdb", "movie")
+    assert by_imdb.thumbnail_ref.imdb_id == "tt1254207"
+    by_title = hits["6225770"]
+    assert by_title.thumbnail_ref is not None
+    assert (by_title.thumbnail_ref.title, by_title.thumbnail_ref.year) == (
+        "Big Buck Bunny",
+        2008,
+    )
+    assert hits["5316077"].thumbnail_ref is None  # no year and no imdb
+    assert hits["4294609"].thumbnail_ref is None  # music
+    data = by_imdb.as_dict()
+    assert data["thumb"] is True
+    assert "thumbnail_ref" not in data
+    assert "tt1254207" not in str(data)
+    assert "image.tmdb.org" not in str(data)
+
+
+def test_a_series_ref_falls_back_to_its_clean_title_without_an_imdb_id():
+    entry = {
+        "id": "9001",
+        "name": "The.Example.Show.S01E02.1080p.WEB-DL",
+        "info_hash": "1" * 40,
+        "size": "1000",
+        "category": "205",
+        "imdb": "tt0944947",
+    }
+    hit = tpb._result(entry)
+    assert hit is not None
+    assert hit.suggested_target == "series"
+    assert hit.thumbnail_ref is not None
+    assert (hit.thumbnail_ref.kind, hit.thumbnail_ref.imdb_id) == ("series", "tt0944947")
+    entry["imdb"] = ""
+    fallback = tpb._result(entry)
+    assert fallback.thumbnail_ref is not None
+    assert (fallback.thumbnail_ref.kind, fallback.thumbnail_ref.title) == (
+        "series",
+        "The Example Show",
+    )
+    assert fallback.thumbnail_ref.year is None
+
+    entry["name"] = "Scrubs 2026 S02E07 1080p WEB H264-CAKES"
+    dated = tpb._result(entry)
+    assert dated.thumbnail_ref is not None
+    assert (dated.thumbnail_ref.title, dated.thumbnail_ref.year) == ("Scrubs", 2026)
+
+
 def test_categories_and_names_suggest_the_library():
     found = adapter_for(FixtureFetcher("search.json")).search("x", 25, deadline())
     hits = {h.item_id: h for h in found}

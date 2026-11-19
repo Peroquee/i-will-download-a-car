@@ -17,9 +17,11 @@ import html
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from html.parser import HTMLParser
 from typing import Any, Protocol, runtime_checkable
 
+from ..metadata import MIN_YEAR
 from ..targets import TARGETS
 
 # What a result is and how it is downloaded: a .torrent file (qBittorrent behind the VPN), a
@@ -31,9 +33,15 @@ KINDS = ("torrent", "direct", "youtube", "podcast")
 # The only sources whose spec may set `thumbnail_any_host` (#136). A new name here is a review
 # decision, and tests/unit/test_search_registry.py pins the list.
 ANY_THUMBNAIL_HOST_SOURCES = ("podcastindex",)
+# The thumbnail providers this app knows (#145). A source may name one only together with the
+# image hosts its resolver returns; the resolver itself is wired in main.py.
+THUMBNAIL_PROVIDERS = ("tmdb",)
+THUMBNAIL_SHAPES = ("wide", "poster")
+MAX_THUMB_TITLE = 300
 QUERY_MIN, QUERY_MAX = 2, 120
 MAX_DESCRIPTION = 300  # characters of a hit's description (#135)
 _ITEM_ID = re.compile(r"[A-Za-z0-9._~:/@=+-]{1,200}")
+_IMDB_ID = re.compile(r"tt[0-9]{7,10}")
 
 
 class SourceError(Exception):
@@ -124,6 +132,51 @@ def validate_item_id(value: object) -> str:
 
 
 @dataclass(frozen=True)
+class ThumbnailRef:
+    """A server-only lookup key for a picture that is resolved lazily (#145).
+
+    The adapter knows the hit (an IMDb id, or a title and, when known, a year) but not the
+    picture's address.
+    `as_dict()` tells the page only that a picture exists; this object stays in the server's
+    `ThumbIndex`, and the provider's resolver turns it into an image URL when the browser asks
+    for the picture. It is a value object, never a URL and never markup.
+    """
+
+    provider: str
+    kind: str  # "movie" | "series"
+    imdb_id: str = ""
+    title: str = ""
+    year: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.provider not in THUMBNAIL_PROVIDERS:
+            raise ValueError(f"unknown thumbnail provider {self.provider!r}")
+        if self.kind not in ("movie", "series"):
+            raise ValueError(f"thumbnail kind must be movie or series, got {self.kind!r}")
+        imdb_id = self.imdb_id.strip().lower()
+        title = " ".join(self.title.split())
+        if imdb_id and not _IMDB_ID.fullmatch(imdb_id):
+            raise ValueError("the IMDb id has the wrong shape")
+        if title and (
+            len(title) > MAX_THUMB_TITLE
+            or any(not (char.isprintable() or char == " ") for char in title)
+        ):
+            raise ValueError("the thumbnail title is not usable")
+        if self.year is not None:
+            latest = datetime.now(UTC).year + 1
+            if (
+                isinstance(self.year, bool)
+                or not isinstance(self.year, int)
+                or not MIN_YEAR <= self.year <= latest
+            ):
+                raise ValueError("the thumbnail year is out of range")
+        if not imdb_id and not title:
+            raise ValueError("a thumbnail lookup needs an IMDb id or a title")
+        object.__setattr__(self, "imdb_id", imdb_id)
+        object.__setattr__(self, "title", title)
+
+
+@dataclass(frozen=True)
 class SourceSpec:
     """A source's paperwork. Every text field must be filled (tests/unit/test_search_registry.py
     refuses an adapter that ships without it)."""
@@ -147,6 +200,10 @@ class SourceSpec:
     # Thumbnails have their own token bucket: a page of 50 pictures must not hold up a search.
     thumbnail_hosts: tuple[str, ...] = ()
     thumb_rate_limit_per_second: float = 4.0
+    # A source whose picture address is looked up lazily (#145): the resolver named here is
+    # wired in main.py and turns a `ThumbnailRef` into an https URL on `thumbnail_hosts`.
+    # Empty = the source has no provider. A provider may not use `thumbnail_any_host`.
+    thumbnail_provider: str = ""
     # A reviewed exception (#136): the artwork of a podcast lives on each show's own host, so no
     # list can name them. Only the Podcast Index source may have it (checked below and in the
     # registry test); the fetch is still https only, public addresses only on every hop, at most
@@ -167,6 +224,15 @@ class SourceSpec:
             raise ValueError(f"{self.name}: max_hits must be 1 to 500")
         if self.thumbnail_any_host and self.name not in ANY_THUMBNAIL_HOST_SOURCES:
             raise ValueError(f"{self.name}: thumbnail_any_host is not for this source")
+        if self.thumbnail_provider:
+            if self.thumbnail_provider not in THUMBNAIL_PROVIDERS:
+                raise ValueError(
+                    f"{self.name}: unknown thumbnail_provider {self.thumbnail_provider!r}"
+                )
+            if not self.thumbnail_hosts:
+                raise ValueError(f"{self.name}: thumbnail_provider needs thumbnail_hosts")
+            if self.thumbnail_any_host:
+                raise ValueError(f"{self.name}: thumbnail_provider cannot use thumbnail_any_host")
         if self.thumb_rate_limit_per_second <= 0:
             raise ValueError(f"{self.name}: thumb_rate_limit_per_second must be positive")
         for host in (*self.allowed_hosts, *self.thumbnail_hosts):
@@ -230,6 +296,10 @@ class SearchResult:
     # that there is one (`thumb`), never where; the browser asks `/api/search/thumb` and the
     # server looks the address up here again. Must be https on one of the spec's thumbnail_hosts.
     thumbnail_url: str = ""
+    # A picture that a provider resolves lazily (#145). Server-only like `thumbnail_url`; the
+    # page gets `thumb_shape: "poster"` but never the provider, title, IMDb id or address.
+    thumbnail_ref: ThumbnailRef | None = None
+    thumbnail_shape: str = "wide"  # "wide" (16:9) | "poster" (2:3)
     description: str = ""  # plain text (`clean_description`), at most MAX_DESCRIPTION characters
     # What can be subscribed (#136); both server-only like `thumbnail_url`: the page is told
     # `subscribe` ("podcast" or "channel"), never the feed address or the channel id.
@@ -246,6 +316,12 @@ class SearchResult:
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, int) or value < 0:
                 object.__setattr__(self, name, None)
+        if self.thumbnail_shape not in THUMBNAIL_SHAPES:
+            object.__setattr__(self, "thumbnail_shape", "wide")
+        if self.thumbnail_url:
+            object.__setattr__(self, "thumbnail_ref", None)  # a real address wins
+        elif not isinstance(self.thumbnail_ref, ThumbnailRef):
+            object.__setattr__(self, "thumbnail_ref", None)
 
     @property
     def subscribe_kind(self) -> str:
@@ -274,8 +350,10 @@ class SearchResult:
             data["seeders"] = self.seeders
         if self.leechers is not None:
             data["leechers"] = self.leechers
-        if self.thumbnail_url:
+        if self.thumbnail_url or self.thumbnail_ref is not None:
             data["thumb"] = True
+            if self.thumbnail_shape == "poster":
+                data["thumb_shape"] = "poster"
         subscribe = self.subscribe_kind
         if subscribe:
             data["subscribe"] = subscribe

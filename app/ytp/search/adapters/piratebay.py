@@ -33,6 +33,11 @@ killswitch, then the normal Jellyfin library.
 **Fairness.** One request per second (`burst=1`), the service's ten-minute cache, an honest
 User-Agent. A `429`, `Retry-After` or 5xx answer becomes a `SourceError` warning; no retries.
 
+**Posters (#145).** The answer's `imdb` field is untrusted and only used to build a server-side
+`ThumbnailRef` for a film or series hit; the adapter never calls TMDb and never puts a picture
+address on a result. `main.py` wires the resolver only when `TMDB_READ_TOKEN` is set; without it
+the refs are cleared and the compact rows stay.
+
 **Untrusted answers.** Every field is treated as hostile: titles with markup stay text, over-long
 or non-text values are dropped, ids and hashes of the wrong shape are skipped, non-UTF-8 answers
 become a `SourceError`. No exception of another type escapes `search()` or `resolve()`.
@@ -57,6 +62,7 @@ from ..base import (
     SearchResult,
     SourceError,
     SourceSpec,
+    ThumbnailRef,
     validate_item_id,
 )
 from ._http import get_json
@@ -84,6 +90,7 @@ ANSWER_TTL = 600.0  # seconds; the same ten minutes as the service's page cache
 ANSWER_CACHE_SIZE = 20
 
 ID = re.compile(r"[1-9][0-9]{0,11}")
+IMDB_ID = re.compile(r"tt[0-9]{7,10}")
 INFO_HASH = re.compile(r"[0-9A-Fa-f]{40}")
 ZERO_HASH = "0" * 40
 
@@ -143,6 +150,10 @@ SPEC = SourceSpec(
     enabled_by_default=False,
     burst=1,
     max_hits=MAX_HITS,
+    # Optional TMDb posters (#145). The search answer carries no picture address; the adapter
+    # only writes a `ThumbnailRef` and main.py wires the resolver when TMDB_READ_TOKEN is set.
+    thumbnail_hosts=("image.tmdb.org",),
+    thumbnail_provider="tmdb",
 )
 
 
@@ -223,6 +234,12 @@ def _info_hash(value: object) -> str:
     return text.lower()
 
 
+def _imdb_id(value: object) -> str:
+    """The answer's `imdb` field as a validated id, or "" for anything else (untrusted)."""
+    text = _text(value, 12).lower()
+    return text if text and IMDB_ID.fullmatch(text) else ""
+
+
 def _year_match(name: str) -> re.Match[str] | None:
     """The release year in a torrent name, as the ONE match both the year and the title use.
 
@@ -298,6 +315,41 @@ def _suggestion(name: str, category: str, fallback: str) -> tuple[str, dict[str,
     return target, metadata
 
 
+def _thumbnail_ref(
+    name: str, target: str, metadata: dict[str, Any], raw_imdb: object
+) -> ThumbnailRef | None:
+    """A lazy TMDb lookup key for a film or series hit, or None (#145).
+
+    The release name gives the title; a year is used when the name has one (for a series it
+    may be an episode's air year, so TMDb treats it as a ranking hint, not a filter). A film
+    without an IMDb id still needs a year; a series title can be looked up without one.
+    """
+    if target not in ("movies", "series"):
+        return None
+    title = metadata.get("title")
+    if not isinstance(title, str):
+        title = ""
+    year = metadata.get("year") if target == "movies" else _year(name)
+    if not isinstance(year, int) or isinstance(year, bool):
+        year = None
+    imdb_id = _imdb_id(raw_imdb)
+    if not imdb_id:
+        if not title:
+            return None
+        if target == "movies" and year is None:
+            return None
+    try:
+        return ThumbnailRef(
+            provider="tmdb",
+            kind="series" if target == "series" else "movie",
+            imdb_id=imdb_id,
+            title=title,
+            year=year,
+        )
+    except ValueError:  # a hostile or unusable value never takes the result down
+        return None
+
+
 def _result(entry: object) -> SearchResult | None:
     """One API torrent as a result, or None when it cannot be shown safely."""
     if not isinstance(entry, dict):
@@ -311,6 +363,7 @@ def _result(entry: object) -> SearchResult | None:
     category = _text(entry.get("category"), 4)
     target, metadata = _suggestion(title, category, torrent_id)
     added = _positive_int(entry.get("added"), 10**11)
+    thumbnail_ref = _thumbnail_ref(title, target, metadata, entry.get("imdb"))
     return SearchResult(
         source=NAME,
         item_id=torrent_id,
@@ -324,6 +377,8 @@ def _result(entry: object) -> SearchResult | None:
         published=added,
         seeders=_positive_int(entry.get("seeders"), 10**9, allow_zero=True, allow_float=False),
         leechers=_positive_int(entry.get("leechers"), 10**9, allow_zero=True, allow_float=False),
+        thumbnail_ref=thumbnail_ref,
+        thumbnail_shape="poster" if thumbnail_ref is not None else "wide",
     )
 
 

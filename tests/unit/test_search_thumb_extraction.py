@@ -208,12 +208,11 @@ def test_a_video_id_that_is_not_one_has_no_hit_and_so_no_thumbnail():
     assert yt.YoutubeSearch._to_results([{"id": "../../x", "title": "T"}], 5) == []
 
 
-# --- the sources without thumbnails ------------------------------------------------------------
+# --- sources with and without pictures ---------------------------------------------------------
 
 
-def test_mediathekview_and_the_pirate_bay_have_no_thumbnails():
+def test_mediathekview_has_no_thumbnails_and_the_pirate_bay_gets_only_lazy_refs():
     assert spec_of("mediathekview").thumbnail_hosts == ()
-    assert spec_of("piratebay").thumbnail_hosts == ()
     answer = json.dumps(load("mediathekview", "search.json")).encode()
     fetcher = SimpleNamespace(
         fetch_bytes=lambda url, **kw: Fetched(url, "application/json", answer)
@@ -222,8 +221,24 @@ def test_mediathekview_and_the_pirate_bay_have_no_thumbnails():
         "Bundestag", 25, time.monotonic() + 5
     )
     assert found
-    pirate = pb.parse_search(load("piratebay", "search.json"))
-    assert pirate
-    for hit in (*found, *pirate):
+    for hit in found:
         assert hit.thumbnail_url == ""
         assert "thumb" not in hit.as_dict()
+
+    assert spec_of("piratebay").thumbnail_hosts == ("image.tmdb.org",)
+    assert spec_of("piratebay").thumbnail_provider == "tmdb"
+    pirate = {hit.item_id: hit for hit in pb.parse_search(load("piratebay", "search.json"))}
+    assert pirate
+    movie = pirate["5317685"]  # imdb tt1254207, no year in the release name
+    assert movie.thumbnail_url == ""
+    assert movie.thumbnail_ref is not None
+    assert movie.thumbnail_ref.imdb_id == "tt1254207"
+    assert movie.thumbnail_ref.kind == "movie"
+    as_dict = movie.as_dict()
+    assert as_dict["thumb"] is True
+    assert "thumbnail_ref" not in as_dict
+    assert "tt1254207" not in str(as_dict)
+    assert "image.tmdb.org" not in str(as_dict)
+    music = pirate["4294609"]  # category 101: no poster lookup
+    assert music.thumbnail_ref is None
+    assert "thumb" not in music.as_dict()

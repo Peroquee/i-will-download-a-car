@@ -17,7 +17,14 @@ import pytest
 from tests.helpers.fake_search import spec_for
 from ytp import search
 from ytp.search import adapters
-from ytp.search.base import ANY_THUMBNAIL_HOST_SOURCES, KINDS, TARGETS, SearchResult, SourceSpec
+from ytp.search.base import (
+    ANY_THUMBNAIL_HOST_SOURCES,
+    KINDS,
+    TARGETS,
+    SearchResult,
+    SourceSpec,
+    ThumbnailRef,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tests" / "fixtures" / "search"
@@ -62,8 +69,8 @@ def test_every_registry_entry_has_its_paperwork(entry):
         value = getattr(spec, item.name)
         if isinstance(value, bool):
             continue
-        if item.name == "thumbnail_hosts":
-            continue  # only a source with pictures has them (#135)
+        if item.name in ("thumbnail_hosts", "thumbnail_provider"):
+            continue  # only a source with pictures has them (#135, #145)
         assert value not in ("", (), None, 0), f"{spec.name}: {item.name} is empty"
     for url in (spec.homepage, spec.api_docs, spec.terms_url):
         assert url.startswith("https://"), f"{spec.name}: {url} is not an https address"
@@ -202,3 +209,49 @@ def podcast_spec():
     from ytp.search.adapters import podcastindex
 
     return podcastindex.SPEC
+
+
+# --- lazy thumbnail providers (#145) -----------------------------------------------------------
+
+
+def test_only_the_pirate_bay_has_a_thumbnail_provider():
+    having = [entry.spec.name for entry in search.REGISTRY if entry.spec.thumbnail_provider]
+    assert having == ["piratebay"]
+    assert search.find("piratebay").spec.thumbnail_provider == "tmdb"
+    assert search.find("piratebay").spec.thumbnail_hosts == ("image.tmdb.org",)
+    assert not search.find("piratebay").spec.thumbnail_any_host
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"thumbnail_provider": "unknown"},
+        {"thumbnail_provider": "tmdb"},  # no thumbnail_hosts
+        {
+            "name": "podcastindex",
+            "thumbnail_provider": "tmdb",
+            "thumbnail_hosts": ("image.tmdb.org",),
+            "thumbnail_any_host": True,
+        },
+    ],
+)
+def test_a_sloppy_thumbnail_provider_is_refused(overrides):
+    with pytest.raises(ValueError, match="thumbnail_provider"):
+        good_spec(**overrides)
+
+
+def test_a_thumbnail_ref_takes_an_imdb_id_or_a_title_and_year():
+    by_id = ThumbnailRef("tmdb", "movie", imdb_id="TT1254207")
+    assert (by_id.imdb_id, by_id.title, by_id.year) == ("tt1254207", "", None)
+    by_title = ThumbnailRef("tmdb", "series", title="  The   Example Show ", year=2011)
+    assert (by_title.title, by_title.year) == ("The Example Show", 2011)
+    title_only = ThumbnailRef("tmdb", "series", title="Scrubs")
+    assert (title_only.title, title_only.year) == ("Scrubs", None)
+    with pytest.raises(ValueError, match="IMDb id or a title"):
+        ThumbnailRef("tmdb", "movie")
+    with pytest.raises(ValueError, match="IMDb"):
+        ThumbnailRef("tmdb", "movie", imdb_id="https://evil.example/tt1")
+    with pytest.raises(ValueError, match="kind"):
+        ThumbnailRef("tmdb", "episode", imdb_id="tt1254207")
+    with pytest.raises(ValueError, match="year"):
+        ThumbnailRef("tmdb", "movie", title="Old", year=20000)

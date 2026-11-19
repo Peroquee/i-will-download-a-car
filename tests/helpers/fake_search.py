@@ -203,6 +203,9 @@ def many_adapter() -> FakeMany:
 
 
 PICTURES_QUERY = "bilder"
+POSTER_QUERY = "poster"
+POSTER_PICTURE = "poster"
+POSTER_TITLE = "Poster Test"
 PICTURE_HOST = "img.pics.example"
 BROKEN_PICTURE = "broken"  # the item id of the hit whose picture never arrives (#135)
 
@@ -210,14 +213,32 @@ BROKEN_PICTURE = "broken"  # the item id of the hit whose picture never arrives 
 class FakePictures(FakeAdapter):
     """A source with thumbnails (#135): four hits with a picture (one whose picture is broken),
     answered only for the query "bilder" so the other search tests are not changed. Its pictures
-    come from a stand-in fetcher (tests/ui/test_c60_ui_robot.py); nothing touches the network."""
+    come from a stand-in fetcher (tests/ui/test_c60_ui_robot.py); nothing touches the network.
+    The query "poster" answers one 2:3 hit for the portrait layout test (#145)."""
 
     def search(
         self, query: str, limit: int, deadline: float, offset: int = 0
     ) -> list[SearchResult]:
-        if PICTURES_QUERY not in query.lower():
+        text = query.lower()
+        if POSTER_QUERY in text:
+            return SearchList([poster_result()], more=False)
+        if PICTURES_QUERY not in text:
             return SearchList(more=False)
         return super().search(query, limit, deadline, offset)
+
+
+def poster_result() -> SearchResult:
+    return result(
+        "pics",
+        POSTER_PICTURE,
+        title=POSTER_TITLE,
+        page_url="",
+        kind="direct",
+        suggested_target="movies",
+        suggested_metadata={"title": POSTER_TITLE, "year": 2020},
+        thumbnail_url=f"https://{PICTURE_HOST}/{POSTER_PICTURE}.png?token=secret",
+        thumbnail_shape="poster",
+    )
 
 
 def pictures_adapter() -> FakePictures:
@@ -275,6 +296,10 @@ def pictures_adapter() -> FakePictures:
         )
         for hit in hits
     }
+    poster = poster_result()
+    adapter.plans[poster.item_id] = DownloadPlan(
+        "direct", f"https://pics.example/{poster.item_id}.mp4", poster.title, extension_hint="mp4"
+    )
     return adapter
 
 

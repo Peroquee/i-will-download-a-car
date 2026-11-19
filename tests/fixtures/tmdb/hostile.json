@@ -1,0 +1,36 @@
+{
+  "movie_results": [
+    {
+      "title": "Big Buck Bunny",
+      "release_date": "2008-05-30",
+      "poster_path": "https://evil.example/poster.jpg"
+    },
+    {
+      "title": ["not", "text"],
+      "release_date": 2008,
+      "poster_path": "/../outside.jpg"
+    },
+    {
+      "title": "Big Buck Bunny",
+      "release_date": "2008-05-30",
+      "poster_path": "/valid-poster.jpg?size=original"
+    },
+    {
+      "title": "Big Buck Bunny",
+      "release_date": "2008-05-30",
+      "poster_path": "/valid-poster.jpg"
+    }
+  ],
+  "results": [
+    {
+      "title": "Big Buck Bunny",
+      "release_date": "2008-05-30",
+      "poster_path": "https://evil.example/poster.jpg"
+    },
+    {
+      "title": "Big Buck Bunny",
+      "release_date": "2008-05-30",
+      "poster_path": "/valid-poster.jpg"
+    }
+  ]
+}

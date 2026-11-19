@@ -17,7 +17,7 @@ from tests.helpers.app import started_client
 from tests.helpers.fake_search import FakeAdapter, context, fake_registry, result, spec_for
 from tests.helpers.images import GIF, HTML, JPEG, SVG, WEBP, png
 from ytp.safefetch import Fetched, FetchError
-from ytp.search.base import MAX_DESCRIPTION, SourceSpec, clean_description
+from ytp.search.base import MAX_DESCRIPTION, SourceSpec, ThumbnailRef, clean_description
 from ytp.search.service import SearchService, ThumbIndex
 from ytp.thumbs import (
     MAX_CONCURRENT,
@@ -75,9 +75,19 @@ def hit(item_id: str, source: str = "pics", url: str | None = None, **overrides)
     )
 
 
-def make(tmp_path, *hits, fetcher=None, clock=None, thumb_sources=None, **service_options):
+def make(
+    tmp_path,
+    *hits,
+    fetcher=None,
+    clock=None,
+    thumb_sources=None,
+    spec=None,
+    thumb_providers=(),
+    resolvers=None,
+    **service_options,
+):
     """A search service over one fake source plus a thumbnail service on a folder in tmp_path."""
-    adapter = FakeAdapter(thumb_spec(), results=list(hits))
+    adapter = FakeAdapter(spec or thumb_spec(), results=list(hits))
     options = {} if clock is None else {"clock": clock}
     search = SearchService(
         fake_registry(adapter),
@@ -85,12 +95,53 @@ def make(tmp_path, *hits, fetcher=None, clock=None, thumb_sources=None, **servic
         lambda: None,
         context(),
         thumb_sources=thumb_sources,
+        thumb_providers=thumb_providers,
         **options,
     )
     fetcher = fetcher or FakeFetcher()
     cache = ThumbCache(tmp_path / "thumbs")
-    thumbs = ThumbService(search, cache, default_fetcher=fetcher, **service_options)
+    thumbs = ThumbService(
+        search,
+        cache,
+        default_fetcher=fetcher,
+        resolvers=resolvers,
+        **service_options,
+    )
     return search, thumbs, fetcher, cache
+
+
+def poster_spec(name: str = "posters", **overrides) -> SourceSpec:
+    return spec_for(
+        name,
+        **{
+            "thumbnail_hosts": ("image.tmdb.org",),
+            "thumbnail_provider": "tmdb",
+            **overrides,
+        },
+    )
+
+
+POSTER = "https://image.tmdb.org/t/p/w342/poster.jpg"
+
+
+def poster_hit(item_id: str = "poster", source: str = "posters", **overrides):
+    return result(
+        source,
+        item_id,
+        thumbnail_ref=ThumbnailRef("tmdb", "movie", imdb_id="tt1254207"),
+        thumbnail_shape="poster",
+        **overrides,
+    )
+
+
+class FakeResolver:
+    def __init__(self, url: str = POSTER):
+        self.url = url
+        self.refs: list[ThumbnailRef] = []
+
+    def resolve(self, ref, deadline):
+        self.refs.append(ref)
+        return self.url
 
 
 def find(search, query="anything"):
@@ -109,6 +160,139 @@ def test_a_hit_with_a_thumbnail_says_so_and_never_where(tmp_path):
     assert "thumb" not in hits["b"]
     assert "img.example" not in str(hits)
     assert SECRET not in str(hits)
+
+
+def test_a_provider_hit_has_no_thumb_without_a_wired_provider(tmp_path):
+    search, thumbs, fetcher, _ = make(tmp_path, poster_hit(), spec=poster_spec())
+    hits = find(search).results
+    assert "thumb" not in hits[0]
+    assert len(search.thumb_index) == 0
+    with pytest.raises(ThumbMiss):
+        thumbs.get("posters", "poster")
+    assert fetcher.calls == []
+
+
+def test_a_provider_hit_is_resolved_lazily_and_never_exposes_its_ref(tmp_path):
+    resolver = FakeResolver()
+    search, thumbs, fetcher, _ = make(
+        tmp_path,
+        poster_hit(),
+        spec=poster_spec(),
+        thumb_providers=("tmdb",),
+        resolvers={"tmdb": resolver},
+    )
+    body = find(search).results[0]
+    assert body["thumb"] is True
+    assert body["thumb_shape"] == "poster"
+    assert "tt1254207" not in str(body)
+    assert "image.tmdb.org" not in str(body)
+    assert "thumbnail_ref" not in body
+    assert thumbs.get("posters", "poster") == Thumb(PICTURE, "image/png")
+    assert resolver.refs
+    assert resolver.refs[0].imdb_id == "tt1254207"
+    assert fetcher.calls[0][0] == POSTER
+    assert fetcher.calls[0][1]["allow_host"]("image.tmdb.org")
+
+
+def test_a_provider_without_a_resolver_or_with_an_off_host_answer_is_a_miss(tmp_path):
+    search, thumbs, fetcher, _ = make(
+        tmp_path, poster_hit(), spec=poster_spec(), thumb_providers=("tmdb",)
+    )
+    find(search)
+    with pytest.raises(ThumbMiss):
+        thumbs.get("posters", "poster")
+    assert fetcher.calls == []
+
+    resolver = FakeResolver("https://evil.example/poster.jpg")
+    search, thumbs, fetcher, _ = make(
+        tmp_path,
+        poster_hit(),
+        spec=poster_spec(),
+        thumb_providers=("tmdb",),
+        resolvers={"tmdb": resolver},
+    )
+    find(search)
+    with pytest.raises(ThumbMiss):
+        thumbs.get("posters", "poster")
+    assert fetcher.calls == []
+
+
+def test_a_provider_source_may_not_bypass_its_token_with_a_direct_url(tmp_path):
+    hit_ = result(
+        "posters",
+        "direct",
+        thumbnail_url="https://image.tmdb.org/t/p/w342/poster.jpg",
+        thumbnail_shape="poster",
+    )
+    search, thumbs, fetcher, _ = make(tmp_path, hit_, spec=poster_spec(), thumb_providers=("tmdb",))
+    assert "thumb" not in find(search).results[0]
+    assert len(search.thumb_index) == 0
+    with pytest.raises(ThumbMiss):
+        thumbs.get("posters", "direct")
+    assert fetcher.calls == []
+
+
+def test_a_cached_search_answer_puts_its_lazy_refs_back_into_the_index(tmp_path):
+    resolver = FakeResolver()
+    search, thumbs, _, _ = make(
+        tmp_path,
+        poster_hit(),
+        spec=poster_spec(),
+        thumb_providers=("tmdb",),
+        resolvers={"tmdb": resolver},
+    )
+    find(search)
+    search.thumb_index = ThumbIndex()
+    find(search)  # the ResultCache answers; _remember must re-add the ref
+    assert thumbs.get("posters", "poster") == Thumb(PICTURE, "image/png")
+    assert len(resolver.refs) == 1
+
+
+def test_the_first_ten_lazy_refs_are_prewarmed(tmp_path):
+    hits = [poster_hit(f"poster{number}", title=f"Film {number}") for number in range(12)]
+    resolver = FakeResolver()
+    search, thumbs, _, _ = make(
+        tmp_path,
+        *hits,
+        spec=poster_spec(),
+        thumb_providers=("tmdb",),
+        resolvers={"tmdb": resolver},
+        wait_seconds=30.0,
+    )
+    search.set_thumb_prewarm(thumbs.prewarm)
+
+    async def stream_once():
+        stream = search.open_stream("anything", 1)
+        async for _line in stream.events():
+            pass
+
+    asyncio.run(stream_once())
+    deadline = time.monotonic() + 5
+    while len(resolver.refs) < 10 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert len(resolver.refs) == 10
+
+
+def test_a_direct_url_source_is_unchanged_when_a_resolver_exists(tmp_path):
+    resolver = FakeResolver()
+    search, thumbs, fetcher, _ = make(tmp_path, hit("a"), resolvers={"tmdb": resolver})
+    find(search)
+    assert thumbs.get("pics", "a") == Thumb(PICTURE, "image/png")
+    assert resolver.refs == []
+    assert fetcher.calls[0][0].startswith("https://img.example/")
+
+
+def test_a_source_view_names_its_provider_only_when_it_is_available(tmp_path):
+    search, *_ = make(tmp_path, poster_hit(), spec=poster_spec())
+    assert "thumbnail_provider" not in search.sources_view()[0]
+    search, *_ = make(
+        tmp_path,
+        poster_hit(),
+        spec=poster_spec(),
+        thumb_providers=("tmdb",),
+        resolvers={"tmdb": FakeResolver()},
+    )
+    assert search.sources_view()[0]["thumbnail_provider"] == "tmdb"
 
 
 def test_a_source_without_thumbnail_hosts_never_has_a_thumbnail(tmp_path):
@@ -568,7 +752,7 @@ def test_the_real_registry_declares_thumbnail_hosts_where_the_issue_says():
         "librivox": ("archive.org",),
         "wikimedia_commons": ("upload.wikimedia.org",),
         "podcastindex": (),  # artwork lives on each show's own host: `thumbnail_any_host` (#136)
-        "piratebay": (),
+        "piratebay": ("image.tmdb.org",),  # optional TMDb posters (#145)
     }
     for entry in search.REGISTRY:
         assert entry.spec.thumb_rate_limit_per_second > 0
@@ -576,6 +760,8 @@ def test_the_real_registry_declares_thumbnail_hosts_where_the_issue_says():
     assert by_name["youtube"].thumb_rate_limit_per_second == 10.0
     assert by_name["internet_archive"].thumb_rate_limit_per_second == 2.0
     assert by_name["librivox"].thumb_rate_limit_per_second == 2.0
+    assert by_name["piratebay"].thumbnail_provider == "tmdb"
+    assert [name for name, spec in by_name.items() if spec.thumbnail_provider] == ["piratebay"]
 
 
 def test_a_thumbnail_host_must_be_a_bare_host_name():

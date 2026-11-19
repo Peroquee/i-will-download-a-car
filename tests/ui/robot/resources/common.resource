@@ -399,6 +399,16 @@ Element Count Should Be
     ${count}=    Get Element Count    ${locator}
     Should Be Equal As Integers    ${count}    ${expected}
 
+Search For Posters
+    [Documentation]    The query the pictures source answers with one 2:3 poster hit (#145). The Archive answers every
+    ...    query too, but without pictures; the source count stays unchanged.
+    Input Text    id:search-query    poster
+    Press Key    id:search-query    \\13
+    Wait Until Keyword Succeeds    20s    0.5s    Element Should Be Visible    css:#search-group-pics-hits li.search-hit
+    Wait Until Keyword Succeeds    10s    0.5s    The Pictures Of The Results Have Arrived
+    Wait Until Keyword Succeeds    20s    0.5s
+    ...    Element Attribute Value Should Be    id:search-results    aria-busy    false
+
 Search For Podcasts
     [Documentation]    The query the podcast source answers ("podcasts"); the Archive answers it too, so its YouTube-like hit is
     ...    on the page as well (#136).
