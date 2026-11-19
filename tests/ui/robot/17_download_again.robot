@@ -135,12 +135,15 @@ The Real Job List Offers It For The Finished Seed Jobs
     [Documentation]    No staged list: the server's own `can_redownload` reaches the page for a done job. The row
     ...    question is shown and answered with No, so the seed job stays as it is.
     Open The Job List
-    ${row}=    Set Variable    xpath=//ul[@id='dash-recent-list']/li[contains(.,'Done 1')]
-    Wait Until Element Is Visible    ${row}//button[@data-action='redownload']    timeout=15s
-    Click Button    ${row}//button[@data-action='redownload']
-    Wait Until Element Is Visible    ${row}//div[contains(@class,'job-confirm')]
-    Click Button    ${row}//button[@data-action='redownload-no']
-    Wait Until Element Is Visible    ${row}//button[@data-action='redownload']
+    # Whichever finished job is first in the list that offers it (the seed jobs are not all on the first page).
+    ${first}=    Set Variable    xpath=(//ul[@id='dash-recent-list']/li[.//button[@data-action='redownload']])[1]
+    Wait Until Element Is Visible    ${first}    timeout=15s
+    ${id}=    Get Element Attribute    ${first}    data-job-id
+    ${row}=    Set Variable    css:#dash-recent-list li[data-job-id='${id}']
+    Click Button    ${row} button[data-action='redownload']
+    Wait Until Element Is Visible    ${row} .job-confirm
+    Click Button    ${row} button[data-action='redownload-no']
+    Wait Until Element Is Visible    ${row} button[data-action='redownload']
 
 On A Phone The Question Fits The Dialog And The Row
     [Documentation]    360 px: the dialog's question and its two buttons stay on the screen, the job list's row
