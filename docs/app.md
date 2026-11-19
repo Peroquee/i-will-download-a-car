@@ -256,6 +256,7 @@ debounced refresh of that library (`request_refresh(<folder>)`, #11).
 | series | `Serien/Title/Season 03/Title - S03E07.mkv` |
 | audiobooks | `Hörbücher/Author/Title/<audio files as they are, disc folders kept>` + `cover.jpg`/`folder.jpg` |
 | music | `Musik/Artist/Album/<audio files as they are, disc folders kept>` + cover |
+| YouTube video (not a torrent: `youtube_jobs`, #18) | `Youtube/<channel>/<title> [<id>].mp4` + `.jpg` + `.info.json`; the channel folder also gets `folder.jpg` (the channel avatar, Jellyfin's cover) and `backdrop.jpg` (the banner, its background) (#148, [youtube.md](youtube.md#channel-avatar-and-banner-for-jellyfin-148)) |
 
 - **Hardlink, never move.** One file on disk, two names; the torrent keeps seeding from its
   original path, which is never touched. If the two folders are on different filesystems

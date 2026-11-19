@@ -47,6 +47,30 @@ and shows that in its job list instead of failing silently.
   bits; the new files hardlinked by the app inherit mode 664/775 from `UMASK=002`, which keeps
   them readable.
 
+## Channel cover and background for the YouTube library (issue #148)
+
+The app writes `folder.jpg` (the channel avatar) and `backdrop.jpg` (the banner) into each channel
+folder of the YouTube library (see [youtube.md](youtube.md#channel-avatar-and-banner-for-jellyfin-148)).
+Both names are on Jellyfin's lists of local images (cover: `folder`, `poster`, `cover`; background:
+`backdrop`, `fanart`, `background`, `art`) and Jellyfin reads them on the next scan, which the app's
+debounced refresh asks for after it wrote or changed one. Nothing is written through the Jellyfin API
+and no new right is needed (the file mode is the one of the videos, so the `other` bits let Jellyfin
+read them).
+
+How well a plain folder of a Home Videos or Mixed library shows them is checked with the opt-in system
+test `tests/system/test_c148_jellyfin_channel_images.py` against the real Jellyfin (below). If a
+client wants other names, they are two constants in `ytp/channel_images.py` (`COVER_STEM`,
+`BACKDROP_STEM`).
+
+```bash
+# Needs the real Jellyfin; the test makes a folder inside the YouTube library folder on THIS machine
+# (the one Jellyfin also sees), writes folder.jpg + backdrop.jpg, asks for a refresh, waits until
+# the folder's item has a Primary and a Backdrop image, and removes everything again.
+YTP_NETWORK_TESTS=1 YTP_JELLYFIN_URL=http://192.168.178.108:8096 YTP_JELLYFIN_API_KEY=... \
+  YTP_JELLYFIN_TEST_FOLDER=/data/Youtube \
+  pytest tests/system/test_c148_jellyfin_channel_images.py
+```
+
 ## Podcasts: which library type (issue #34)
 
 Jellyfin has no podcast library type. Recommended: a library of type **Music** pointing at

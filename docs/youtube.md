@@ -3,6 +3,48 @@
 The app reads a YouTube video's metadata (and, with #18, downloads it) with **yt-dlp used as a
 library**: pinned in `app/requirements.txt`, never started through a shell.
 
+## Channel avatar and banner for Jellyfin (#148)
+
+The channel folder `<MEDIA_DIR_YOUTUBE>/<channel>/` gets two pictures that Jellyfin reads as local
+images on its next scan, no Jellyfin API write and no new right:
+
+| file | what | Jellyfin uses it as |
+|---|---|---|
+| `folder.jpg` (or `.png`/`.webp`, as delivered) | the channel avatar | the cover of the channel |
+| `backdrop.jpg` (or `.png`/`.webp`) | the channel banner (`banner_uncropped`, else the widest banner thumbnail) | the background |
+
+Only for the YouTube target `video`; podcasts and music keep their own covers (see "As a podcast
+episode" for why there is no `folder.jpg` from a thumbnail there).
+
+- **When.** After a video is filed into its channel folder, for a subscription's video and for a
+  single video alike, the folder is noted in the table `channel_images` (migration 0027): one
+  insert, the download queue never waits for it. Once after the update every existing channel
+  folder is noted too; its channel id is read from the `<title> [<id>].info.json` next to the videos
+  (a folder without a readable one is skipped and logged once, never guessed from the folder name).
+- **Throttle.** The work runs in the scheduler job `channel-images`, which looks at **one channel per
+  minute** (`channel_images.LOOKUP_INTERVAL_SECONDS`), so the first pass over many folders takes
+  its time and never blocks a download.
+- **Refresh rhythm.** After a success the images are looked at again after **30 days**
+  (`REFRESH_DAYS`); after a failed lookup or fetch (a bot check, the network) after **3 days**
+  (`RETRY_DAYS`); never earlier, never in a loop. A channel without a banner (or avatar) counts as a
+  success for that picture. The state is in the database, so it survives a restart.
+- **Fetching** is the path of the logo (#133): the channel info yt-dlp returns (one lookup gives
+  avatar and banner), `SafeFetcher` over `YTDLP_PROXY` (with a socks5 proxy nothing is fetched),
+  PNG/JPEG/WebP by their magic bytes only, at most 2 MiB (avatar) / 4 MiB (banner). The avatar is
+  taken from the stored #133 logo when a subscription of the channel has one instead of being fetched
+  twice. The browser fetches nothing.
+- **Overwrite.** An existing image in the channel folder, also a hand-placed one, is overwritten
+  (the owner's decision); one with another extension is removed so `folder.jpg` and `folder.png`
+  never both exist. A file is only replaced when its bytes differ.
+- **Safe writing.** A temporary file in the same folder is renamed over the target; the file names
+  are fixed, nothing from the channel is used; the folder must resolve inside the library; the mode is
+  the one of the videos beside it (Jellyfin reads through the "other" bits).
+- **After a change** the debounced library refresh (`request_refresh`) runs, so Jellyfin picks the
+  image up without a manual scan; without a change there is none.
+- **Failure is harmless.** A failed lookup or fetch, a missing banner or a full disk is logged once
+  (without the address's query string) and never fails the download, the filing, the subscription
+  or a poll. No YouTube cookies, no workaround for the bot check ("YouTube wants proof...").
+
 ## Probe: `POST /api/youtube/probe`
 
 ```bash
