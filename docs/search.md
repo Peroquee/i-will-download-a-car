@@ -224,14 +224,20 @@ switch under *Settings > Experimental* (`PATCH /api/settings/search`).
   once (no paging); the adapter cuts the requested page out of that answer (`max_hits` = 100) and
   keeps a query's parsed answer in memory for ten minutes, so paging asks the API only once. An
   empty search answers with one placeholder (`id "0"`, "No results returned") that is dropped.
-* **Resolve:** `GET https://apibay.org/t.php?id=<id>`; the magnet link is built in the adapter
-  from the validated 40-hex `info_hash`, the sanitised name and a fixed tracker list, then checked
-  again by `check_plan()` (`infohash_from_magnet`). From there it runs like any magnet job.
+* **Resolve:** `GET https://apibay.org/t.php?id=<id>` after a restart; a hit still in the
+  recent-search memory is resolved from its raw search entry, so a bulk download does not make
+  one request per hit. The magnet link is built in the adapter from the validated 40-hex
+  `info_hash`, the sanitised name and a fixed tracker list, then checked again by
+  `check_plan()` (`infohash_from_magnet`). From there it runs like any magnet job.
 * **Library:** the API's category suggests the target (1xx music/audiobooks, 201/207/211 movies,
   205/208/212 series; an `SxxEyy` in the name means series). Year, season, episode and
   artist/author are prefilled from the name where it allows; the user checks them before the
   download.
 * **Fairness:** one request per second, burst one, the ten-minute cache, an honest User-Agent.
+  apibay sits behind Cloudflare and can answer `429` for the shared VPN address. The adapter then
+  sets an app-wide cooldown (`Retry-After` when present, at least 30 seconds, at most an hour);
+  cached queries keep working, uncached searches and resolves say "try again in N seconds"
+  instead of sending another request.
 * **What does not go through the VPN:** the torrent itself always does (qBittorrent lives in
   gluetun's network). The search request goes through `PODCAST_PROXY` like every source's; with
   that value empty it goes out directly, which is accepted for this source. The host name

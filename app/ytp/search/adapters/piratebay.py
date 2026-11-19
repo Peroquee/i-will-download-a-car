@@ -17,7 +17,8 @@ The adapter asks only the JSON API that the site's own front end uses, never its
   `imdb`, all as strings). An empty search is NOT an empty list but one placeholder entry with
   `id "0"` and the name "No results returned"; it is filtered out here.
 * resolve: `GET https://apibay.org/t.php?id=<id>` - the one torrent again, so a result can still
-  be downloaded after a restart.
+  be downloaded after a restart. A hit that is still in the recent-search memory is resolved
+  from that raw entry instead, so a bulk download does not make one request per hit.
 
 The API pages nothing: one search answers with every hit at once. The service asks for pages of
 `limit` hits from `offset`; the adapter cuts that page out of the answer (`SPEC.max_hits` = 100)
@@ -31,7 +32,10 @@ answer goes into it unchecked. `search_download.check_plan()` then validates it 
 killswitch, then the normal Jellyfin library.
 
 **Fairness.** One request per second (`burst=1`), the service's ten-minute cache, an honest
-User-Agent. A `429`, `Retry-After` or 5xx answer becomes a `SourceError` warning; no retries.
+User-Agent. A `429` sets an adapter-wide cooldown (the `Retry-After` header when present, at
+least 30 seconds and at most an hour); until it expires, uncached searches and resolves answer
+with a clear "try again in N seconds" warning instead of asking apibay again. Other failures
+become a `SourceError` warning; nothing is retried automatically.
 
 **Posters (#145).** The answer's `imdb` field is untrusted and only used to build a server-side
 `ThumbnailRef` for a film or series hit; the adapter never calls TMDb and never puts a picture
@@ -88,6 +92,7 @@ MAX_TITLE = 500
 MAX_SIZE = 10**15
 ANSWER_TTL = 600.0  # seconds; the same ten minutes as the service's page cache
 ANSWER_CACHE_SIZE = 20
+TORRENT_CACHE_SIZE = 2000  # recent raw entries, so a download does not need `/t.php` again
 
 ID = re.compile(r"[1-9][0-9]{0,11}")
 IMDB_ID = re.compile(r"tt[0-9]{7,10}")
@@ -435,6 +440,44 @@ class PirateBayAdapter:
         self._lock = threading.Lock()
         # query hash -> (expires at, every hit of the answer); never the query itself
         self._answers: dict[str, tuple[float, list[SearchResult]]] = {}
+        # item id -> (expires at, the raw API entry of a recent search). A download of a hit that
+        # is still in this map needs no `/t.php` request; that request is what a bulk download
+        # used to repeat for every hit and what made apibay answer 429.
+        self._torrents: dict[str, tuple[float, dict[str, Any]]] = {}
+        # After a 429, stop asking apibay until this monotonic time. Its Cloudflare edge limits
+        # the shared VPN address, not one query; retrying immediately only extends the block.
+        self._cooldown_until = 0.0
+
+    def _check_cooldown(self) -> None:
+        now = time.monotonic()
+        with self._lock:
+            until = self._cooldown_until
+        if now < until:
+            wait = max(1, int(until - now + 0.999))
+            raise SourceError(
+                f"The Pirate Bay is rate-limiting this connection; try again in {wait} seconds",
+                status=429,
+                retry_after=until - now,
+            )
+
+    def _request_json(self, url: str, deadline: float) -> Any:
+        """One API request with the site's 429 cooldown (Retry-After when it gives one)."""
+        self._check_cooldown()
+        try:
+            return get_json(self._fetcher, url, user_agent=USER_AGENT, deadline=deadline)
+        except SourceError as error:
+            if error.status != 429:
+                raise
+            delay = float(error.retry_after or 60.0)
+            delay = max(30.0, min(delay, 3600.0))
+            with self._lock:
+                self._cooldown_until = max(self._cooldown_until, time.monotonic() + delay)
+            seconds = int(delay + 0.999)
+            raise SourceError(
+                f"The Pirate Bay is rate-limiting this connection; try again in {seconds} seconds",
+                status=429,
+                retry_after=delay,
+            ) from None
 
     def _all_hits(self, query: str, deadline: float) -> list[SearchResult]:
         """Every hit of one query: from the ten-minute memory, else one request to the API."""
@@ -444,16 +487,28 @@ class PirateBayAdapter:
             kept = self._answers.get(key)
             if kept is not None and kept[0] > now:
                 return kept[1]
-        payload = get_json(
-            self._fetcher, search_url(query), user_agent=USER_AGENT, deadline=deadline
-        )
+        payload = self._request_json(search_url(query), deadline)
+        entries = _entries(payload)
         hits = parse_search(payload)
+        stored_at = time.monotonic()
         with self._lock:
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                torrent_id = _torrent_id(entry.get("id"))
+                if torrent_id and _info_hash(entry.get("info_hash")):
+                    self._torrents[torrent_id] = (stored_at + ANSWER_TTL, entry)
+            for old_id in [
+                item_id for item_id, (expires, _) in self._torrents.items() if expires <= stored_at
+            ]:
+                del self._torrents[old_id]
+            while len(self._torrents) > TORRENT_CACHE_SIZE:
+                del self._torrents[next(iter(self._torrents))]
             for old_key in [k for k, (expires, _) in self._answers.items() if expires <= now]:
                 del self._answers[old_key]
             while len(self._answers) >= ANSWER_CACHE_SIZE:
                 del self._answers[next(iter(self._answers))]
-            self._answers[key] = (now + ANSWER_TTL, hits)
+            self._answers[key] = (stored_at + ANSWER_TTL, hits)
         return hits
 
     def search(
@@ -473,9 +528,12 @@ class PirateBayAdapter:
         wanted = validate_item_id(item_id)
         if not ID.fullmatch(wanted):
             raise InvalidItemId("this Pirate Bay torrent id has the wrong shape")
-        payload = get_json(
-            self._fetcher, resolve_url(wanted), user_agent=USER_AGENT, deadline=deadline
-        )
+        now = time.monotonic()
+        with self._lock:
+            kept = self._torrents.get(wanted)
+            if kept is not None and kept[0] > now:
+                return _plan(kept[1], wanted)
+        payload = self._request_json(resolve_url(wanted), deadline)
         return _plan(payload, wanted)
 
 

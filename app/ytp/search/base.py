@@ -48,8 +48,15 @@ class SourceError(Exception):
     """A source could not answer: it is down, slow, refused us (429) or sent nonsense.
 
     The message is shown to the user as a warning next to the other sources' results, so it names
-    the problem in plain words and carries no address, query or secret.
+    the problem in plain words and carries no address, query or secret. `status` and
+    `retry_after` are the transport's hints when it gave one (429); an adapter may use them for
+    a cooldown without parsing the message.
     """
+
+    def __init__(self, message: str, *, status: int = 0, retry_after: float | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+        self.retry_after = retry_after
 
 
 class InvalidQuery(ValueError):

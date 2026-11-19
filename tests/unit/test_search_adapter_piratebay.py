@@ -261,6 +261,16 @@ def test_paging_cuts_the_one_answer_into_pages():
     assert adapter.search("x", 4, deadline(), offset=100) == []
 
 
+def test_a_download_from_a_recent_search_needs_no_second_api_request():
+    fetcher = FixtureFetcher("search.json")
+    adapter = adapter_for(fetcher)
+    assert adapter.search("big buck bunny", 4, deadline())
+    plan = adapter.resolve("5316077", deadline())
+    assert plan.kind == "torrent"
+    assert plan.url.startswith("magnet:?xt=urn:btih:")
+    assert [urlsplit(url).path for url, _ in fetcher.calls] == ["/q.php"]
+
+
 def test_paging_through_one_search_asks_the_api_only_once():
     fetcher = FixtureFetcher("search.json")
     adapter = adapter_for(fetcher)
@@ -269,6 +279,31 @@ def test_paging_through_one_search_asks_the_api_only_once():
     assert len(fetcher.calls) == 1
     adapter.search("another query", 4, deadline())
     assert len(fetcher.calls) == 2
+
+
+def test_a_429_sets_a_cooldown_and_cached_answers_keep_working(monkeypatch):
+    fetcher = FixtureFetcher("search.json")
+    adapter = adapter_for(fetcher)
+    now = [1000.0]
+    monkeypatch.setattr(tpb.time, "monotonic", lambda: now[0])
+    assert adapter.search("cached query", 4, now[0] + 5)
+    fetcher.error = FetchError("temporary", "slow down", status=429, retry_after=12)
+    with pytest.raises(SourceError) as error:
+        adapter.search("new query", 4, now[0] + 5)
+    assert error.value.status == 429
+    assert "try again in 30 seconds" in str(error.value)
+    assert len(fetcher.calls) == 2
+
+    # A cached answer is still served; another uncached query does not touch apibay.
+    assert adapter.search("cached query", 4, now[0] + 5)
+    with pytest.raises(SourceError, match="try again in"):
+        adapter.search("another query", 4, now[0] + 5)
+    assert len(fetcher.calls) == 2
+
+    now[0] += 31.0
+    fetcher.error = None
+    assert adapter.search("another query", 4, now[0] + 5)
+    assert len(fetcher.calls) == 3
 
 
 def test_the_kept_answer_expires_after_ten_minutes_and_is_bounded(monkeypatch):
