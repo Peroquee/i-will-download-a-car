@@ -698,7 +698,12 @@ def test_the_same_video_twice_is_one_job(client):
     wait_for(client, "done")
     second = post(client)
     assert second.status_code == 200
-    assert second.json() == {**first.json(), "status": "done", "duplicate": True}
+    assert second.json() == {
+        **first.json(),
+        "status": "done",
+        "duplicate": True,
+        "can_redownload": True,  # a finished job can be downloaded again (#138)
+    }
     assert client.app.state.db.query("SELECT COUNT(*) FROM jobs")[0][0] == 1
 
 

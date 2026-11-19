@@ -266,7 +266,7 @@ def test_the_same_magnet_twice_returns_the_existing_job_and_does_not_add_again(c
     first = post(client).json()
     second = post(client)
     assert second.status_code == 200
-    assert second.json() == {**first, "duplicate": True}
+    assert second.json() == {**first, "duplicate": True, "can_redownload": False}
     assert len(rows(client)) == 1
     assert len(fake.calls("torrents/add")) == 1
 

@@ -29,7 +29,7 @@ from tests.helpers.fake_search import (
 from tests.helpers.images import png
 from tests.unit.test_podcasts import item, rss
 from tests.unit.test_safefetch import PUBLIC, Server, World
-from ytp import accounts
+from ytp import accounts, jobs
 from ytp.channels import Channel
 from ytp.podcasts import PodcastFeedClient
 from ytp.safefetch import Fetched, FetchError, SafeFetcher
@@ -492,6 +492,46 @@ def test_an_episode_is_downloaded_through_the_podcast_flow(client):
     assert again.status_code == 200
     assert again.json()["duplicate"] is True
     assert again.json()["id"] == body["id"]
+
+
+def test_a_finished_episode_asks_first_and_is_queued_again_only_when_the_person_says_yes(client):
+    """#138: the same answer and the same field as every other route."""
+    listed_with_feed_guids(client)
+    first = episode_download(client, f"{SHOW}:1").json()
+    db = client.app.state.db
+    assert jobs.transition(db, first["id"], "done", expected=("queued",))
+    asked = episode_download(client, f"{SHOW}:1")
+    assert asked.status_code == 200
+    assert asked.json()["duplicate"] is True
+    assert asked.json()["can_redownload"] is True
+    assert asked.json()["status"] == "done"
+    yes = episode_download(client, f"{SHOW}:1", redownload=True)
+    assert yes.status_code == 201, yes.text
+    assert (yes.json()["id"], yes.json()["status"], yes.json()["duplicate"]) == (
+        first["id"], "queued", False,
+    )  # fmt: skip
+    # a waiting one is never started a second time, whatever is asked
+    again = episode_download(client, f"{SHOW}:1", redownload=True)
+    assert again.status_code == 200
+    assert again.json()["duplicate"] is True
+    assert again.json()["can_redownload"] is False
+
+
+def test_the_input_pages_episode_route_asks_the_same_way(client):
+    listed_with_feed_guids(client)
+    probe = client.post("/api/podcasts/probe", json={"feed": PODCAST_FEED}).json()
+    key = next(e["key"] for e in probe["episodes"] if e["title"] == "Episode One")
+    body = {"feed": PODCAST_FEED, "key": key}
+    first = client.post("/api/podcasts/episode", json=body).json()
+    assert jobs.transition(client.app.state.db, first["id"], "done", expected=("queued",))
+    asked = client.post("/api/podcasts/episode", json=body)
+    assert (asked.status_code, asked.json()["can_redownload"]) == (200, True)
+    yes = client.post("/api/podcasts/episode", json={**body, "redownload": True})
+    assert (yes.status_code, yes.json()["status"], yes.json()["duplicate"]) == (
+        201,
+        "queued",
+        False,
+    )
 
 
 def test_it_is_the_same_job_as_the_input_pages_for_the_same_episode(client):

@@ -199,3 +199,12 @@ All settings: [configuration.md](configuration.md).
 
 OPML import, feeds that need a login, Atom-only "podcasts", episodes without a publication date
 (skipped), chapters/transcripts, tag rewriting of downloaded files, deleting old episodes.
+
+## Downloading an episode again (#138)
+
+A single episode (the input page's feed dialog, a show's episode in the search) that belongs to a
+finished job asks "Already downloaded. Download again?"; Yes queues the same job once more
+(`"redownload": true`, same field as everywhere). The poller and the back catalogue never do this
+on their own. When the episode is filed again its file is the same episode if name **and size** are
+the same (nothing new is written); if the publisher changed the file since, the new size gets a
+"(2)" name. See [docs/app.md](app.md#download-again-issue-138).

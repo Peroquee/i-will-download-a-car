@@ -19,6 +19,9 @@ Test Teardown     Finish The Case
 ${CONSOLE_IGNORE}    /api/search/thumb?source=pics&item_id=broken - Failed to load resource: the server responded with a status of 404
 ${DASHBOARD_PRIO_ON}    {"active": [{"id": 9003, "label": "A download with high priority", "status": "queued", "kind": "youtube", "queue_position": 1, "high_priority": true, "can_cancel": true, "shared": false}], "recent": [], "dismissed": 0, "vpn": {"current": {"state": "ok", "since": "2026-11-02T08:00:00Z"}, "history": []}, "disk": null, "deploy": null, "backlogs": []}
 
+${JOBS_DONE}    {"jobs": [{"id": 9100, "label": "A finished download", "status": "done", "kind": "youtube", "updated_at": "2026-11-02T08:05:00Z", "dismissed": false, "note": null, "can_retry": false, "can_redownload": true, "high_priority": false}], "counts": {"queued": 0, "downloading": 0, "organizing": 0, "done": 1, "failed": 0, "dismissed": 0}}
+${ASKED}    {"id": 9100, "type": "youtube", "kind": "youtube", "target": "youtube", "status": "done", "duplicate": true, "can_redownload": true}
+
 *** Test Cases ***
 Every Page Follows The Design On A Computer
     [Documentation]    Each page and tab as the admin sees it.
@@ -111,6 +114,18 @@ Every Download Dialog Follows The Design
     Wait Until Keyword Succeeds    20s    0.5s    Textfield Value Should Be    id:f-podcast    Seeded Podcast
     Audit The Screen    ${kind}    dialog-feed
     Close The Dialog
+    # The question of a link that is already downloaded (#138): the dialog's notice, "Download again" and "No".
+    Stage Answer    /api/youtube/download    200    ${ASKED}    method=POST
+    Reload Page
+    Wait Until Element Is Visible    id:link    timeout=15s
+    Open The Dialog    https://www.youtube.com/watch?v=aqz-KE-bpKQ    video
+    Wait Until Keyword Succeeds    20s    0.5s    Textfield Value Should Be    id:f-yt-title    Big Buck Bunny
+    Submit The Dialog
+    Wait Until Element Is Visible    id:dl-notice    timeout=15s
+    Element Should Contain    id:dl-notice    Download again?
+    Audit The Screen    ${kind}    dialog-download-again
+    Close The Dialog
+    Forget Staged Answers
 
 Open Every Question And Window
     [Arguments]    ${kind}
@@ -128,6 +143,17 @@ Open Every Question And Window
     Reload Page
     Wait Until Element Is Visible    css:#dash-active-list li[data-job-id='9003'] button.priority-toggle[aria-pressed='true']    timeout=15s
     Audit The Screen    ${kind}    dashboard-priority-on
+    Forget Staged Answers
+    # A finished download's "Download again" and the row question after it (#138; the look of the cancel question).
+    Stage Answer    /api/jobs    200    ${JOBS_DONE}    method=GET
+    Go To    ${BASE_URL}/dashboard#jobs
+    Reload Page
+    ${again}=    Set Variable    css:#dash-recent-list li[data-job-id='9100']
+    Wait Until Element Is Visible    ${again} button[data-action='redownload']    timeout=15s
+    Audit The Screen    ${kind}    job-download-again
+    Click Button    ${again} button[data-action='redownload']
+    Wait Until Element Is Visible    ${again} .job-confirm
+    Audit The Screen    ${kind}    job-download-again-question
     Forget Staged Answers
     # The two-step removal of a subscription.
     Go To    ${BASE_URL}/#subscriptions

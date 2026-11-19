@@ -2,8 +2,8 @@
 
 GET /api/jobs?limit=50&status=failed
     {"jobs": [{"id", "type", "kind", "label", "status", "error", "note", "progress",
-               "can_retry", "can_cancel", "shared", "dismissed", "high_priority", "backcatalog",
-               "created_at", "updated_at"}, ...],
+               "can_retry", "can_redownload", "can_cancel", "shared", "dismissed",
+               "high_priority", "backcatalog", "created_at", "updated_at"}, ...],
      "counts": {"queued": n, "downloading": n, "organizing": n, "done": n, "failed": n,
                 "cancelled": n, "dismissed": n}}
 
@@ -21,6 +21,15 @@ POST /api/jobs/{id}/retry
     torrent to qBittorrent, a video to the download worker). 200 with the job summary; 404
     unknown job; 409 neither failed nor cancelled; 502/503 as for POST /api/magnet when
     qBittorrent refuses or is unavailable (the job is then `failed` again with that reason).
+
+POST /api/jobs/{id}/redownload                                                   (issue #138)
+    Only for a `done` job (the job list's "Download again", after the person confirmed): it goes
+    back to `queued` like a retry, is handed over again (a torrent that qBittorrent still has is
+    revived and filed again, one that is gone is added again; a video to the download worker), and
+    the asking account becomes an owner and sees it again if it had dismissed it. 200 with the job
+    summary; 404 for a job the account cannot see (the job list's rule); 409 for a job that is not
+    done (a queued or running one is never started a second time). A file that is still in the
+    library is left as it is; a deleted one is filed again.
 
 POST /api/jobs/{id}/cancel                                                       (issue #128)
     Stop a `queued` or `downloading` job for good: it ends `cancelled` (not `failed`: no error,
@@ -58,6 +67,7 @@ import time
 from typing import Any
 
 from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
 from . import accounts, jobs
@@ -67,6 +77,7 @@ from .apiutil import (
     hand_torrent_file_to_qbittorrent,
     parse_torrent_source,
     problem,
+    restart_torrent,
     visible_to,
 )
 from .clients.qbittorrent import QbitClient, QbitError, Torrent
@@ -75,6 +86,7 @@ from .jobs import Job
 from .podcast_jobs import JOB_TYPE as PODCAST_JOB_TYPE
 from .reconciler import remove_cancelled_torrent
 from .search.service import UnknownSource
+from .submit import queue_job
 from .youtube_jobs import JOB_TYPE as YOUTUBE_JOB_TYPE
 
 logger = logging.getLogger(__name__)
@@ -245,6 +257,7 @@ def summarize(
         "note": job.note,
         "progress": job_progress(job, torrents, own_progress),
         "can_retry": job.status in jobs.RESTARTABLE,
+        "can_redownload": jobs.can_redownload(job),
         "can_cancel": job.status in jobs.CANCELLABLE,
         "shared": shared,
         "dismissed": dismissed,
@@ -296,16 +309,53 @@ async def list_jobs(request: Request, limit: int = DEFAULT_LIMIT, status: str | 
 
 
 async def retry_job(job_id: int, request: Request):
+    """POST /api/jobs/{id}/retry: queue a failed or cancelled job again."""
+    return await _restart(request, job_id, jobs.RESTARTABLE, redownload=False)
+
+
+async def redownload_job(job_id: int, request: Request):
+    """POST /api/jobs/{id}/redownload: queue a finished job again (#138).
+
+    The job list's "Download again", after the person confirmed. Visibility is the job list's:
+    a job the account cannot see is a 404, never a 403. The same restart as a retry (one function
+    for both), except that the stored metadata loses what made the job "automatic" (a
+    subscription's or a back catalogue's), because a person asked for this one. The file filing
+    rules are untouched: a file that is still there is left as it is, a deleted one is filed again.
+    """
+    return await _restart(request, job_id, jobs.REDOWNLOADABLE, redownload=True)
+
+
+def _submit(request: Request, submit, redownload: bool):
+    """The submit of a restart. A download again (#138) is the person's new request like a submit
+    from the forms: the account becomes an owner, sees the job again, and it is logged. A retry
+    stays what it was (the retrying account is not added as an owner)."""
+    if not redownload:
+        return submit()
+    return queue_job(
+        request.app.state.db, request.state.account.id, submit, event="job downloaded again"
+    )
+
+
+async def _restart(request: Request, job_id: int, allowed: tuple[str, ...], *, redownload: bool):
     job, failure = await _own_job(request, job_id)
     if failure is not None:
         return failure
     db = request.app.state.db
-    if job.status not in jobs.RESTARTABLE:
-        return problem(409, "only a failed or cancelled job can be retried", job.id)
+    what = (
+        "a finished job can be downloaded again"
+        if redownload
+        else ("only a failed or cancelled job can be retried")
+    )
+    if job.status not in allowed:
+        return problem(409, "only " + what if redownload else what, job.id)
     metadata = dict(job.metadata)
     if job.type == YOUTUBE_JOB_TYPE:
         # A retry is a manual attempt now: a members-only failure is no longer the
         # subscription's expected case, so it stays visible to the person who retried (#131).
+        metadata.pop("from_subscription", None)
+    if redownload:
+        # A person asked for this one: no longer a throttled back-catalogue job (#137, #138).
+        metadata.pop("backcatalog", None)
         metadata.pop("from_subscription", None)
     metadata_json = json.dumps(metadata)
     # The download queues look the same from here; only the worker is different (#75).
@@ -314,10 +364,15 @@ async def retry_job(job_id: int, request: Request):
         if worker is None:
             return problem(503, "the download worker is not running", job.id)
         queued, outcome = await asyncio.to_thread(
-            jobs.submit_job, db, job.type, job.external_id, metadata_json
+            _submit,
+            request,
+            lambda: jobs.submit_job(
+                db, job.type, job.external_id, metadata_json, redownload=redownload
+            ),
+            redownload,
         )
         if outcome != "requeued":
-            return problem(409, "only a failed or cancelled job can be retried", job.id)
+            return problem(409, what, job.id)
         worker.wake()
         return summarize(queued, {}, {})
     if job.type != "magnet":
@@ -343,38 +398,30 @@ async def retry_job(job_id: int, request: Request):
             return problem(failure[0], failure[1], job.id)
     magnet = source or f"magnet:?xt=urn:btih:{job.external_id}"
     queued, outcome = await asyncio.to_thread(
-        jobs.submit_magnet_job, db, job.external_id, metadata_json
+        _submit,
+        request,
+        lambda: jobs.submit_magnet_job(db, job.external_id, metadata_json, redownload=redownload),
+        redownload,
     )
     if outcome != "requeued":
-        return problem(409, "only a failed or cancelled job can be retried", job.id)
+        return problem(409, what, job.id)
     category = str(job.metadata.get("type", ""))
-    # The reconciler fails a job but leaves its torrent in qBittorrent (organizer errors,
-    # torrent.failed, ...). Adding the magnet again would then be refused ("Fails.") and the
-    # retry could never succeed; ask first and simply revive a torrent that is still there (#69).
-    try:
-        existing = await asyncio.to_thread(qbit.list_torrents, hashes=[queued.external_id.lower()])
-    except QbitError as exc:
-        logger.warning(
-            "could not ask qBittorrent whether the torrent is still there",
-            extra={"job_id": job.id, "error": str(exc)},
-        )
-        existing = []
-    if existing:
-        await _revive_torrent(qbit, existing[0], job.id)
-        return summarize(queued, {}, {})
-    if source is not None and source.startswith(TORRENT_URL_PREFIX):
-        # A torrent that came as a .torrent file from a search source (#90): fetch it again.
-        answer = await hand_torrent_file_to_qbittorrent(
-            db,
-            qbit,
-            request.app.state.fetcher,
-            queued,
-            parse_torrent_source(source)[1],
-            category,
-            allow_host=allow_host,
-        )
-    else:
-        answer = await hand_to_qbittorrent(db, qbit, queued, magnet, category)
+
+    async def add() -> JSONResponse | None:
+        if source is not None and source.startswith(TORRENT_URL_PREFIX):
+            # A torrent that came as a .torrent file from a search source (#90): fetch it again.
+            return await hand_torrent_file_to_qbittorrent(
+                db,
+                qbit,
+                request.app.state.fetcher,
+                queued,
+                parse_torrent_source(source)[1],
+                category,
+                allow_host=allow_host,
+            )
+        return await hand_to_qbittorrent(db, qbit, queued, magnet, category)
+
+    answer = await restart_torrent(qbit, queued, add)
     if answer is not None:
         return answer
     return summarize(queued, {}, {})
@@ -403,25 +450,6 @@ def _torrent_file_host_rule(request: Request, source: str):
     if not specs:
         return None, (409, "no search source hands out torrents any more; search for it again")
     return (lambda host: any(spec.allows_host(host) for spec in specs)), None
-
-
-async def _revive_torrent(qbit: QbitClient, torrent: Torrent, job_id: int) -> None:
-    """Make a torrent that is still in qBittorrent usable for a retried job (#69).
-
-    An error state would make the reconciler fail the job again at its next run, so the torrent
-    is re-checked; a paused one is resumed. A refusal is only logged: the job stays `queued`
-    and the reconciler says what is wrong with the torrent.
-    """
-    try:
-        if torrent.failed:
-            await asyncio.to_thread(qbit.recheck_torrents, [torrent.hash])
-        elif torrent.paused:
-            await asyncio.to_thread(qbit.resume_torrents, [torrent.hash])
-    except QbitError as exc:
-        logger.warning(
-            "could not revive the torrent of a retried job",
-            extra={"job_id": job_id, "infohash": torrent.hash, "error": str(exc)},
-        )
 
 
 async def _own_job(request: Request, job_id: int):
@@ -633,6 +661,7 @@ def register(app: FastAPI) -> None:
     app.add_api_route("/api/jobs/{job_id}/dismiss", dismiss_job, methods=["POST"])
     app.add_api_route("/api/jobs/{job_id}/dismiss", restore_job, methods=["DELETE"])
     app.add_api_route("/api/jobs/{job_id}/retry", retry_job, methods=["POST"])
+    app.add_api_route("/api/jobs/{job_id}/redownload", redownload_job, methods=["POST"])
     app.add_api_route("/api/jobs/{job_id}/cancel", cancel_job, methods=["POST"])
     app.add_api_route("/api/jobs/{job_id}/priority", set_job_priority, methods=["PATCH"])
     app.add_api_route("/api/jobs/{job_id}/position", set_job_position, methods=["PATCH"])

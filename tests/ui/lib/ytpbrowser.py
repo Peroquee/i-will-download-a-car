@@ -74,13 +74,18 @@ STAGE_SCRIPT = """
 (function () {
   var rules = %RULES%;
   var held = [];
+  var seen = [];
   var original = window.fetch;
   window.fetch = function (input, init) {
     var url = typeof input === "string" ? input : input.url;
     var method = ((init && init.method) || (input && input.method) || "GET").toUpperCase();
+    var sent = init && typeof init.body === "string" ? init.body : "";
     for (var i = 0; i < rules.length; i += 1) {
       var rule = rules[i];
       if (url.indexOf(rule.match) === -1 || (rule.method && rule.method !== method)) continue;
+      if (rule.bodyHas && sent.indexOf(rule.bodyHas) === -1) continue;
+      if (rule.bodyLacks && sent.indexOf(rule.bodyLacks) !== -1) continue;
+      seen.push({method: method, url: url, body: sent});
       var make = function () {
         return new Response(rule.body, {
           status: rule.status, headers: {"Content-Type": "application/json"}
@@ -92,6 +97,7 @@ STAGE_SCRIPT = """
     return original.apply(this, arguments);
   };
   window.__ytpHeld = function () { return held.length; };
+  window.__ytpSeen = function () { return seen; };
   window.__ytpRelease = function () {
     var now = held.splice(0);
     now.forEach(function (release) { release(); });
@@ -446,12 +452,22 @@ class YtpBrowser:
 
     @keyword("Stage Answer")
     def stage_answer(
-        self, url_part: str, status: int, body: Any, method: str = "", hold: bool = False
+        self,
+        url_part: str,
+        status: int,
+        body: Any,
+        method: str = "",
+        hold: bool = False,
+        body_has: str = "",
+        body_lacks: str = "",
     ) -> None:
         """From the next page load on, answer the app's own requests whose address contains
         `url_part` (and, if given, that use `method`) with this status and body (a JSON text or
         a structure) instead of asking the server. With `hold` the answer is not given until
-        `Release Held Answers`: a slow server. The page sees an ordinary `fetch` answer."""
+        `Release Held Answers`: a slow server. `body_has` / `body_lacks` narrow a rule to requests
+        whose sent text contains (does not contain) that text: the first and the second submit of
+        the same address can be answered differently (#138). The page sees an ordinary `fetch`
+        answer."""
         text = body if isinstance(body, str) else json.dumps(body)
         self._rules.append(
             {
@@ -460,6 +476,8 @@ class YtpBrowser:
                 "body": text,
                 "method": method.upper(),
                 "hold": bool(hold),
+                "bodyHas": body_has,
+                "bodyLacks": body_lacks,
             }
         )
         self._install_stage()
@@ -481,6 +499,17 @@ class YtpBrowser:
         """How many staged answers the page is waiting for (held ones it has asked for)."""
         script = "return window.__ytpHeld ? window.__ytpHeld() : 0"
         return int(self.sl.driver.execute_script(script))
+
+    @keyword("Staged Requests Seen")
+    def staged_requests_seen(self, url_part: str = "") -> list[str]:
+        """The requests a staged rule answered since the page loaded, as `METHOD url body` lines
+        (only those whose address contains `url_part`): what the page really sent."""
+        seen = self.sl.driver.execute_script("return window.__ytpSeen ? window.__ytpSeen() : []")
+        return [
+            f"{item['method']} {item['url']} {item['body']}"
+            for item in seen
+            if url_part in item["url"]
+        ]
 
     @keyword("Release Held Answers")
     def release_held_answers(self) -> int:

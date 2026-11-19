@@ -169,7 +169,7 @@ of the screen, not a sheet.
   every field has a label. Errors stay in the dialog (next to the field, or the line at the top for
   the link itself) and it stays open.
 - **The notice line** under the title of the download dialog is reserved for questions about the
-  download itself (#138's "Already downloaded. Download again?" lands there).
+  download itself: #138's "Already downloaded. Download again?" is there (see "Download again").
 
 ### The search in the dialog (#140)
 
@@ -213,6 +213,19 @@ card, so a person learns it once. The guard (`15_design`, rule block `dialogs` i
 centred, not 10 vh from the top, not rounded (8 to 12 px), has the wrong width (560 to 720 px, or the
 screen minus 32 px), has no close button with a name in its header, has a footer whose buttons are
 not on the right, a body that does not scroll by itself, or reaches the bottom edge of the screen.
+
+## Download again (#138)
+
+No new look: the question is the dialog's notice line (`#dl-notice`) and the buttons the dialog
+already has. After a submit that the server answers "already downloaded" the dialog stays open, the
+notice says "Already downloaded. Download again?" (a selection of the search: "3 of them already
+downloaded: download again?", **one** question for all), the primary button reads "Download again"
+and Cancel reads "No"; Yes sends again, No closes the dialog and changes nothing. On the job list a
+finished download's row gets a **Download again** button (`ghost small`, in the row's actions) and
+its question is the cancel question's row question (`.job-confirm`: the text, a `ghost small` Yes
+and No, no frame, no sizes of their own; "No" has the focus). Neither is red: nothing is lost.
+The guard opens both (`dialog-download-again`, `job-download-again`, `job-download-again-question`,
+on a computer and on a phone).
 
 ## A result with a thumbnail (the search, #135)
 
@@ -410,7 +423,8 @@ the how-to window), and for the search results with pictures (mixed with a sourc
 second one with the pointer on a picture so the icon shows), the 2:3 poster screen (#145), and the
 podcast results (#136: a show,
 its subscribe dialog, its open episodes and the channel dialog of a video), the download dialog
-of every kind and the search's own (a hit, a selection of mixed kinds, a show, a channel; #140, above):
+of every kind and the search's own (a hit, a selection of mixed kinds, a show, a channel; #140, above),
+and the question "download again" in the dialog and in the job list (#138):
 
 - **frame**: a visible element that is not on the `framed` list has a border on three or more sides,
   or rounded corners together with a border or a background;

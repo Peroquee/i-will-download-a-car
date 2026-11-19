@@ -440,3 +440,37 @@ Unsubscribe And Check The Console
     Run Keyword And Continue On Failure    Unsubscribe By Name    ${kind}    ${name}
     The Browser Console Is Clean
 
+Search For Bunny
+    Input Text    id:search-query    bunny
+    # Sent to the field itself: `Press Keys` clicks it first and sends the key to the page, so a
+    # layout shift between the click and the key (an alert strip appearing, #127) loses the Enter.
+    Press Key    id:search-query    \\13
+    Wait Until Keyword Succeeds    20s    0.5s    Search Shows Three Hits
+    Wait For The Search To Finish
+
+Wait For The Search To Finish
+    [Documentation]    The stream is done when the results list is no longer aria-busy (#142). A
+    ...    test that searches again or moves the focus must wait: finishSearch focuses the status.
+    Wait Until Keyword Succeeds    20s    0.5s
+    ...    Element Attribute Value Should Be    id:search-results    aria-busy    false
+
+Search Shows Three Hits
+    ${count}=    Get Element Count    xpath=//li[contains(@class,'search-hit')]
+    Should Be Equal As Integers    ${count}    3
+
+The Row Of A Hit
+    [Arguments]    ${title}
+    ${row}=    Set Variable
+    ...    xpath=//li[contains(@class,'search-hit')][contains(.,'${title}')]
+    RETURN    ${row}
+
+The Picture Row Of
+    [Documentation]    A row of the pictures source (#135), by a part of its title.
+    [Arguments]    ${title}
+    RETURN    xpath=//*[@id='search-group-pics-hits']/li[contains(.,'${title}')]
+
+Button Is On The Screen
+    [Arguments]    ${locator}    ${screen}
+    ${box}=    Bounding Box    ${locator}
+    Should Be True    ${box}[x] >= 0 and ${box}[x] + ${box}[width] <= ${screen}
+    ...    msg=${locator} runs past the screen: ${box}

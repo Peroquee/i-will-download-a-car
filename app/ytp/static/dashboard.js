@@ -34,6 +34,8 @@
     var queueErrors = {};        // job id -> why moving it in the queue failed (#85)
     var confirmCancel = {};      // job id -> the "really cancel?" question is open (#128)
     var cancelErrors = {};       // job id -> why cancelling it failed (#128)
+    var confirmAgain = {};       // job id -> the "download again?" question is open (#138)
+    var againErrors = {};        // job id -> why downloading it again failed (#138)
     var draggingJobId = null;    // a pointer drag is in progress: no polling re-render
 
     function el(tag, className, text) {
@@ -620,6 +622,7 @@
     function recentRow(job) {
       var li = el("li", "job" + (job.status === "failed" ? " job-failed"
         : job.status === "done" ? " job-done" : job.status === "cancelled" ? " job-cancelled" : ""));
+      li.dataset.jobId = String(job.id);
       var top = el("div", "job-top");
       var name = el("span", "job-name", job.label);
       if (job.high_priority) name.appendChild(el("span", "priority-badge", t("jobs.priority")));
@@ -638,6 +641,12 @@
       else if (job.note) li.appendChild(el("p", "job-note-warn", job.note));
       /* Dismiss and Try again sit side by side in one line (#129). */
       var actions = el("div", "row-actions");
+      if (job.can_redownload && confirmAgain[job.id]) {
+        li.appendChild(againQuestion(job));
+      } else if (job.can_redownload) {
+        actions.appendChild(againButton(job));
+      }
+      if (againErrors[job.id]) li.appendChild(el("p", "job-error", againErrors[job.id]));
       if (job.status === "failed") actions.appendChild(dismissButton(job));
       if (job.can_retry) {
         var button = el("button", "ghost small", t(busy["retry:" + job.id] ? "jobs.retrying" : "jobs.retry"));
@@ -655,6 +664,79 @@
       }
       if (actions.children.length) li.appendChild(actions);
       return li;
+    }
+
+    /* "Nochmal herunterladen" on a finished download (#138): the same question in the row as the
+       cancel question (#128): the text and a Yes and a No, the buttons every row action uses, no
+       sizes of their own. "No" is where the focus goes. The server decides what happens: a file that
+       is still in the library is left alone, a deleted one is filed again. */
+    function againButton(job) {
+      var button = el("button", "ghost small", t("jobs.redownload"));
+      button.type = "button";
+      button.dataset.action = "redownload";
+      button.setAttribute("aria-label", t("jobs.redownload") + ": " + job.label);
+      button.addEventListener("click", function () {
+        confirmAgain[job.id] = true;
+        delete againErrors[job.id];
+        renderDashboard();
+        focusRecent(job.id, "redownload-no");
+      });
+      return button;
+    }
+
+    function focusRecent(jobId, action) {
+      var rows = $("dash-recent-list").children;
+      for (var i = 0; i < rows.length; i++) {
+        if (rows[i].dataset && rows[i].dataset.jobId === String(jobId)) {
+          var target = rows[i].querySelector('[data-action="' + action + '"]');
+          if (target) target.focus();
+          return;
+        }
+      }
+    }
+
+    function againQuestion(job) {
+      var key = "again:" + job.id;
+      var box = el("div", "job-confirm");
+      box.setAttribute("role", "group");
+      box.setAttribute("aria-label", t("jobs.redownload") + ": " + job.label);
+      box.appendChild(el("p", "job-confirm-text", t("jobs.redownload_ask")));
+      var yes = el("button", "ghost small", t(busy[key] ? "jobs.redownloading" : "jobs.redownload_yes"));
+      yes.type = "button";
+      yes.dataset.action = "redownload-yes";
+      yes.disabled = !!busy[key];
+      yes.addEventListener("click", function () { redownloadJob(job); });
+      var no = el("button", "ghost small", t("jobs.redownload_no"));
+      no.type = "button";
+      no.dataset.action = "redownload-no";
+      no.disabled = !!busy[key];
+      no.addEventListener("click", function () {
+        delete confirmAgain[job.id];
+        renderDashboard();
+        focusRecent(job.id, "redownload");
+      });
+      box.appendChild(yes);
+      box.appendChild(no);
+      return box;
+    }
+
+    function redownloadJob(job) {
+      var key = "again:" + job.id;
+      busy[key] = true;
+      renderDashboard();
+      ctx.request("POST", "/api/jobs/" + job.id + "/redownload", {}).then(function (reply) {
+        delete busy[key];
+        delete confirmAgain[job.id];
+        if (reply.status === 200) delete againErrors[job.id];
+        else againErrors[job.id] = (reply.data && typeof reply.data.detail === "string" && reply.data.detail)
+          || t("jobs.redownload_failed");
+        return refreshDashboard();
+      }).catch(function () {
+        delete busy[key];
+        delete confirmAgain[job.id];
+        againErrors[job.id] = t("jobs.redownload_failed") + " " + t("result.network");
+        renderDashboard();
+      });
     }
 
     /* "All episodes" of a podcast (#45): how far each run is. */

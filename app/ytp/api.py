@@ -10,7 +10,9 @@ POST /api/magnet
     while it runs.
 
     201 {"id", "infohash", "type", "status": "queued", "duplicate": false}   new job
-    200 {... "duplicate": true}                                              already in the system
+    200 {... "duplicate": true, "can_redownload": bool}                      already in the system
+        (`can_redownload`: it is finished; send the body again with `"redownload": true` to
+        download it again, #138)
     422                                                                      invalid input
     502 / 503 {"detail", "job_id"}                                           qBittorrent refused /
                                                                              is unavailable: the job
@@ -56,14 +58,14 @@ from . import (
     subscriptions_api,
     youtube_cookies_api,
 )
-from .apiutil import PROBE_STATUS, hand_to_qbittorrent, problem
+from .apiutil import PROBE_STATUS, hand_to_qbittorrent, problem, restart_torrent
 from .clients.qbittorrent import QbitClient
 from .clients.watchdog import WatchdogStatusClient
 from .db import Database
 from .magnet import InvalidMagnet, infohash_from_magnet
 from .metadata import Metadata, Name, metadata_to_json
 from .netstatus import watchdog_view
-from .submit import queue_job
+from .submit import duplicate_fields, queue_job
 from .youtube import InvalidVideoUrl, ProbeError, YoutubeProbe, parse_video_url
 from .youtube_jobs import JOB_TYPE as YOUTUBE_JOB_TYPE
 from .youtube_jobs import YoutubeJobMetadata, YoutubeWorker, job_external_id
@@ -78,6 +80,8 @@ class MagnetRequest(BaseModel):
     metadata: Metadata
     # Start before normal queued downloads and hold them back while this one runs (#51).
     high_priority: StrictBool = False
+    # The person's answer to "already downloaded, download again?" (#138): only for a finished job.
+    redownload: StrictBool = False
 
     @field_validator("magnet")
     @classmethod
@@ -111,6 +115,7 @@ async def add_magnet(body: MagnetRequest, request: Request) -> JSONResponse:
             infohash,
             metadata_to_json(body.metadata),
             body.magnet,
+            redownload=body.redownload,
             priority=1 if body.high_priority else 0,
         ),
         event="magnet job",
@@ -118,9 +123,15 @@ async def add_magnet(body: MagnetRequest, request: Request) -> JSONResponse:
     )
     summary = {"id": job.id, "infohash": infohash, "type": category, "status": job.status}
     if outcome == "duplicate":
-        return JSONResponse({**summary, "duplicate": True}, status_code=200)
+        return JSONResponse({**summary, **duplicate_fields(job)}, status_code=200)
 
-    failure = await hand_to_qbittorrent(db, qbit, job, body.magnet, category)
+    if outcome == "requeued":
+        # A failed or finished job sent again: the torrent may still be in qBittorrent (#138).
+        failure = await restart_torrent(
+            qbit, job, lambda: hand_to_qbittorrent(db, qbit, job, body.magnet, category)
+        )
+    else:
+        failure = await hand_to_qbittorrent(db, qbit, job, body.magnet, category)
     if failure is not None:
         return failure
     return JSONResponse({**summary, "duplicate": False}, status_code=201)
@@ -162,6 +173,8 @@ class DownloadRequest(BaseModel):
     album: Name | None = None
     # Start before normal queued downloads and hold them back while this one runs (#51).
     high_priority: StrictBool = False
+    # The person's answer to "already downloaded, download again?" (#138): only for a finished job.
+    redownload: StrictBool = False
 
     @model_validator(mode="after")
     def _target_rules(self) -> DownloadRequest:
@@ -199,7 +212,9 @@ async def youtube_download(body: DownloadRequest, request: Request) -> JSONRespo
     """POST /api/youtube/download {"url", "channel", "title"}: queue a download, return at once.
 
     201 {"id", "video_id", "type": "youtube", "status": "queued", "duplicate": false}  new job
-    200 {... "duplicate": true}   the video is already queued, downloading or done
+    200 {... "duplicate": true, "can_redownload": bool}   the video is already queued,
+        downloading or done; `can_redownload` is true for a finished one: ask the person, then
+        send the same body again with `"redownload": true` (#138)
     422 invalid address or names (field-level)    503 the database is not available
 
     The download runs in the background, one at a time; the job's status says where it is
@@ -266,6 +281,7 @@ async def youtube_download(body: DownloadRequest, request: Request) -> JSONRespo
             YOUTUBE_JOB_TYPE,
             job_external_id(ref.video_id, body.target),
             metadata.to_json(),
+            redownload=body.redownload,
             priority=1 if body.high_priority else 0,
         ),
         event="youtube job",
@@ -280,7 +296,7 @@ async def youtube_download(body: DownloadRequest, request: Request) -> JSONRespo
         "status": job.status,
     }
     if outcome == "duplicate":
-        return JSONResponse({**summary, "duplicate": True}, status_code=200)
+        return JSONResponse({**summary, **duplicate_fields(job)}, status_code=200)
     return JSONResponse({**summary, "duplicate": False}, status_code=201)
 
 

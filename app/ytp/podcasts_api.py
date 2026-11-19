@@ -74,7 +74,7 @@ from .logos import SUBSCRIBE_DEADLINE_SECONDS
 from .metadata import Name, sanitize_name
 from .podcast_jobs import JOB_TYPE, PodcastWorker, episode_metadata
 from .podcasts import Episode, Podcast, PodcastError, PodcastFeedClient, normalise_feed_url
-from .submit import queue_job
+from .submit import duplicate_fields, queue_job
 from .subscription_poller import PollBusy
 
 logger = logging.getLogger(__name__)
@@ -128,6 +128,8 @@ class EpisodeRequest(FeedRequest):
     name: Name | None = None
     # Start before normal queued downloads and hold them back while this one runs (#51).
     high_priority: StrictBool = False
+    # The person's answer to "already downloaded, download again?" (#138): only for a finished job.
+    redownload: StrictBool = False
 
 
 def _context(request: Request):
@@ -236,6 +238,7 @@ async def queue_episode(body: EpisodeRequest, request: Request) -> JSONResponse:
         lambda podcast: next((e for e in podcast.episodes if e.key == body.key), None),
         body.name,
         body.high_priority,
+        redownload=body.redownload,
     )
 
 
@@ -245,6 +248,8 @@ async def queue_podcast_episode(
     pick: Callable[[Podcast], Episode | None],
     name: str | None,
     high_priority: bool,
+    *,
+    redownload: bool = False,
 ) -> JSONResponse:
     """Queue ONE episode of a feed: the app reads the feed (SafeFetcher, the feed checks), `pick`
     chooses the episode from what the feed says, and the job's key is the app's own
@@ -277,6 +282,7 @@ async def queue_podcast_episode(
             JOB_TYPE,
             episode.key,
             metadata.model_dump_json(),
+            redownload=redownload,
             priority=1 if high_priority else 0,
         ),
         event="podcast job",
@@ -284,7 +290,7 @@ async def queue_podcast_episode(
     )
     summary = {"id": job.id, "type": JOB_TYPE, "status": job.status}
     if outcome == "duplicate":
-        return JSONResponse({**summary, "duplicate": True}, status_code=200)
+        return JSONResponse({**summary, **duplicate_fields(job)}, status_code=200)
     return JSONResponse({**summary, "duplicate": False}, status_code=201)
 
 

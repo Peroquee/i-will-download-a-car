@@ -14,6 +14,7 @@
   var dlLink = "";        // the address that was pasted
   var dlBusy = false;     // a request of the dialog is running
   var dlCatalogue = null; // {id, text}: the subscription just made, while the back-catalogue question is shown
+  var dlAgain = null;     // set while the dialog asks "Already downloaded. Download again?" (#138)
   var dlSearchHit = null; // set while the dialog subscribes to a hit of the search (#140 step B)
   var dlSearchDone = null;   // what to tell the search row when that subscription is made
   var feedSerial = 0;
@@ -331,7 +332,7 @@
   function refreshDialog() {
     if (!dlg || !dlKind || dlKind === "catalogue") return;
     dlg.showFields(L.dialogFields(dlKind, fieldState()));
-    if (dlKind === "magnet" && !dlBusy) dlg.setSubmit(t("btn.submit"), mediaType() === "");
+    if (dlKind === "magnet" && !dlBusy && !dlAgain) dlg.setSubmit(t("btn.submit"), mediaType() === "");
   }
 
   function applyTarget() {
@@ -540,7 +541,61 @@
     dlKind = "";
     dlBusy = false;
     dlCatalogue = null;
+    dlAgain = null;
     dlg.onCancel(null);
+  }
+
+  /* "Already downloaded. Download again?" (#138): the server answered that a finished download
+     is already there (`can_redownload`). The question is the dialog's notice; Yes (the primary
+     button) repeats the requests with `redownload: true`, No (Cancel, Esc, the cross) leaves
+     everything as it is and says what is there. `items` are {request, index}: the request that was
+     answered "already downloaded" and the place of its line in `lines`; `finish(lines, queued)`
+     closes the dialog the way the flow always does. One helper for the video, magnet and feed
+     episode flows; the search has the same question in search_dialog.js. */
+  function offerRedownload(items, lines, finish) {
+    dlAgain = { items: items, lines: lines, finish: finish };
+    dlg.setNotice(L.redownloadNotice(items.length, t));
+    dlg.setSubmit(t("redownload.yes"), false);
+    dlg.setCancelLabel(t("redownload.no"));
+    dlg.onCancel(function () {
+      var again = dlAgain;
+      dlAgain = null;
+      dlg.onCancel(null);
+      again.finish(again.lines, false);
+    });
+  }
+
+  function confirmRedownload() {
+    var again = dlAgain;
+    var failed = null;
+    var queuedOne = false;
+    setDialogBusy(true);
+    dlg.setError("");
+    var steps = Promise.resolve();
+    again.items.forEach(function (item) {
+      steps = steps.then(function () {
+        if (failed) return null;
+        return post(item.request.path, L.withRedownload(item.request.body)).then(function (reply) {
+          if (reply.status === 201 || reply.status === 200) {
+            var vars = { id: reply.data.id, status: statusText(reply.data.status) };
+            again.lines[item.index] = t(item.request.role === "episode" ? "pc.queued" : "result.created", vars);
+            queuedOne = true;
+          } else {
+            failed = reply;
+          }
+        });
+      });
+    });
+    steps.then(function () {
+      setDialogBusy(false);
+      if (failed) { dlg.setError(failedText(failed)); return; }   // the question stays: try again or No
+      dlAgain = null;
+      dlg.onCancel(null);
+      again.finish(again.lines, queuedOne);
+    }).catch(function () {
+      setDialogBusy(false);
+      dlg.setError(t("result.network"));
+    });
   }
 
   function setDialogBusy(busy) {
@@ -652,6 +707,7 @@
   function onDialogSubmit() {
     if (searchPage && searchPage.ownsDialog()) { searchPage.dialogSubmit(); return; }
     if (dlBusy) return;
+    if (dlAgain) { confirmRedownload(); return; }
     if (dlKind === "catalogue") { startCatalogue(); return; }
     if (dlSearchHit) { submitSearchSubscribe(); return; }
     clearErrors();
@@ -672,6 +728,14 @@
         var vars = { id: reply.data.id, status: statusText(reply.data.status) };
         var text = t(reply.data.duplicate ? "result.duplicate" : "result.created", vars);
         var follow = requests.filter(function (r) { return r.after === "download"; })[0];
+        if (L.isRedownloadable(reply)) {
+          offerRedownload([{ request: requests[0], index: 0 }], [text], function (lines, queued) {
+            finishDialog(lines.join(" "), true, queued);
+            pollJobs();
+            if (follow) subscribeAfterDownload(follow, lines.join(" "));
+          });
+          return;
+        }
         finishDialog(text, true, !reply.data.duplicate);
         pollJobs();
         if (follow) subscribeAfterDownload(follow, text);
@@ -811,6 +875,7 @@
       }
     }
     var lines = [];
+    var again = [];   // the episode requests the server answered "already downloaded" (#138)
     var good = true;
     var fieldErrors = null;
 
@@ -821,9 +886,10 @@
     }
 
     var handlers = {
-      episode: function (reply) {
+      episode: function (reply, request) {
         if (reply.status === 201 || reply.status === 200) {
           var vars = { id: reply.data.id, status: statusText(reply.data.status) };
+          if (L.isRedownloadable(reply)) again.push({ request: request, index: lines.length });
           lines.push(t(reply.data.duplicate ? "pc.queued_again" : "pc.queued", vars));
         } else {
           failed(reply, "result.failed");
@@ -852,7 +918,9 @@
     var steps = Promise.resolve();
     requests.forEach(function (request) {
       steps = steps.then(function () {
-        return post(request.path, request.body).then(handlers[request.role]);
+        return post(request.path, request.body).then(function (reply) {
+          return handlers[request.role](reply, request);
+        });
       });
     });
     steps.then(function () {
@@ -864,9 +932,13 @@
         return;
       }
       if (!good) { dlg.setError(lines.join(" ")); return; }
-      finishDialog(lines.join(" "), true, true);
-      pollJobs();
-      loadSubs();
+      function finishFeed(texts, queued) {
+        finishDialog(texts.join(" "), true, queued || !again.length);
+        pollJobs();
+        loadSubs();
+      }
+      if (again.length) { offerRedownload(again, lines, finishFeed); return; }
+      finishFeed(lines, true);
     }).catch(function () {
       setDialogBusy(false);
       dlg.setError(lines.concat([t("result.network")]).join(" "));

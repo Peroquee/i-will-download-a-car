@@ -130,6 +130,7 @@ def recent_row(job: Job, dismissed: bool = False) -> dict[str, Any]:
         "error": job.error,
         "note": job.note,
         "can_retry": job.status in jobs.RESTARTABLE,
+        "can_redownload": jobs.can_redownload(job),
         "dismissed": dismissed,
         "high_priority": job.priority > 0,
         "created_at": job.created_at,

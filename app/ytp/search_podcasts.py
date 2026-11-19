@@ -85,6 +85,8 @@ class EpisodeDownload(BaseModel):
     source: StrictStr
     item_id: StrictStr
     high_priority: StrictBool = False
+    # The person's answer to "already downloaded, download again?" (#138): only for a finished job.
+    redownload: StrictBool = False
 
 
 def _service(request: Request) -> SearchService | None:
@@ -191,7 +193,7 @@ async def download_episode(body: EpisodeDownload, request: Request) -> JSONRespo
 
     logger.info("search episode download", extra={"source": body.source})
     return await podcasts_api.queue_podcast_episode(
-        request, ref.feed_url, pick, None, body.high_priority
+        request, ref.feed_url, pick, None, body.high_priority, redownload=body.redownload
     )
 
 
