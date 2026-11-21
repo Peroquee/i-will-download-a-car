@@ -414,7 +414,7 @@ def test_a_tile_without_a_picture_shows_the_first_letter_of_the_channel_and_keep
     assert letter["text"] == "B"
     assert "sub-logo-fallback" in letter["cls"]
     assert out["reads"][".tile .search-thumb-duration"]["text"] == "2:01"
-    # the picture box: the fallback sits before the duration badge and the icon, which paint on top of it
+    # the fallback sits before the badge and the icon, which therefore paint on top of it
     assert out["reads"][".tile .search-thumb"]["children"] == 3
 
 
