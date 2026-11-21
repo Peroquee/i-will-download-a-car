@@ -459,6 +459,8 @@ def test_no_translation_is_empty_and_german_differs_from_english():
         assert all(value.strip() for value in t[lang].values()), lang
     same = [k for k in t["de"] if t["de"][k] == t["en"][k]]
     assert set(same) <= {
+        "popup.tab_videos",  # the same word in both languages (#150)
+        "popup.tab_streams",
         "link.label",
         "mode.youtube",
         "field.title",

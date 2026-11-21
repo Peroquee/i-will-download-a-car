@@ -475,6 +475,30 @@
 </div>
 
 
+<dialog id="channel-popup" class="modal channel-popup" aria-labelledby="cp-title">
+  <form id="cp-form" method="post" action="/reload-needed" autocomplete="off" novalidate>
+    <div class="modal-head">
+      <span id="cp-logo" class="sub-logo channel-popup-logo" hidden><img id="cp-logo-img" alt=""></span>
+      <h2 id="cp-title" class="modal-title"></h2>
+      <button type="button" id="cp-close" class="ghost small modal-close" data-i18n-label="modal.close">&times;</button>
+    </div>
+    <div id="cp-body" class="modal-body">
+      <div id="cp-tabs" class="channel-popup-tabs" role="group" data-i18n-label="popup.tabs" hidden>
+        <button type="button" id="cp-tab-videos" class="ghost small channel-popup-tab" aria-pressed="true" data-i18n="popup.tab_videos"></button>
+        <button type="button" id="cp-tab-streams" class="ghost small channel-popup-tab" aria-pressed="false" data-i18n="popup.tab_streams"></button>
+      </div>
+      <p id="cp-status" class="note" role="status" aria-live="polite"></p>
+      <p id="cp-error" class="error" role="alert"></p>
+      <ul id="cp-grid" class="tile-grid"></ul>
+      <button type="button" id="cp-more" class="ghost" data-i18n="popup.more" hidden></button>
+      <div id="cp-sentinel" aria-hidden="true"></div>
+    </div>
+    <div class="modal-foot actions">
+      <button type="button" class="ghost" id="cp-cancel" data-i18n="popup.close"></button>
+      <button type="button" class="primary" id="cp-download" disabled></button>
+    </div>
+  </form>
+</dialog>
 <dialog id="download-dialog" class="modal download-dialog" aria-labelledby="dl-title">
   <form id="dl-form" method="post" action="/reload-needed" autocomplete="off" novalidate>
     <div class="modal-head">
@@ -1373,6 +1397,22 @@
     "search.bulk_missing": "Bitte ergänzen: {title}",
     "search.group_counter": "{n} von {total}",
     "search.group_counter_more": "{n} · weitere verfügbar",
+    "popup.tabs": "Ansicht",
+    "popup.tab_videos": "Videos",
+    "popup.tab_streams": "Livestreams",
+    "popup.more": "Mehr laden",
+    "popup.close": "Schließen",
+    "popup.loading": "Videos werden geladen …",
+    "popup.empty": "Keine Videos gefunden.",
+    "popup.empty_streams": "Keine beendeten Livestreams gefunden.",
+    "popup.failed": "Die Videos konnten nicht geladen werden. Bitte später noch einmal versuchen.",
+    "popup.bot_check": "YouTube verlangt gerade eine Bestätigung (Bot-Prüfung) und liefert keine Liste. Bitte später noch einmal versuchen.",
+    "popup.download_n": "Herunterladen ({n})",
+    "popup.live": "Livestream",
+    "popup.views": "{n} Aufrufe",
+    "popup.state_done": "Schon geladen",
+    "popup.state_active": "In der Warteschlange",
+    "popup.open_title": "Alle Videos von {name} zeigen",
     "search.season_pack": "Komplette Staffel",
     "search.season_number": "Staffel {season}",
     "search.season_episodes_one": "1 Folge",
@@ -2134,6 +2174,22 @@
     "search.bulk_missing": "Please complete: {title}",
     "search.group_counter": "{n} of {total}",
     "search.group_counter_more": "{n} · more available",
+    "popup.tabs": "View",
+    "popup.tab_videos": "Videos",
+    "popup.tab_streams": "Livestreams",
+    "popup.more": "Load more",
+    "popup.close": "Close",
+    "popup.loading": "Loading videos …",
+    "popup.empty": "No videos found.",
+    "popup.empty_streams": "No finished live streams found.",
+    "popup.failed": "The videos could not be loaded. Please try again later.",
+    "popup.bot_check": "YouTube is asking for a confirmation (bot check) and gives no list right now. Please try again later.",
+    "popup.download_n": "Download ({n})",
+    "popup.live": "Live stream",
+    "popup.views": "{n} views",
+    "popup.state_done": "Already downloaded",
+    "popup.state_active": "Queued",
+    "popup.open_title": "Show all videos of {name}",
     "search.season_pack": "Complete season",
     "search.season_number": "Season {season}",
     "search.season_episodes_one": "1 episode",
@@ -2402,6 +2458,7 @@
 <script src="/static/modal.js"></script>
 <script src="/static/dialog.js"></script>
 <script src="/static/search_dialog.js"></script>
+<script src="/static/channel_popup.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

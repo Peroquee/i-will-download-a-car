@@ -995,8 +995,8 @@ A Podcast Hit Is A Picture Row With Subscribe And Episodes And No Download
     # The Archive's rows are as before; its YouTube-like video also offers its channel.
     Element Should Be Visible    //*[@id='search-group-archive-hits']//button[contains(@class,'primary')]
     ${video}=    The Row Of A Hit    Blender Open Movie
-    # #139: the YouTube hit names its channel in the meta line.
-    Element Should Contain    ${video}//p[contains(@class,'search-hit-meta')]    Blender
+    # #139: the YouTube hit names its channel; since #150 the name is the button that opens the channel's popup.
+    Element Text Should Be    ${video}//button[contains(@class,'search-channel-link')]    Blender
     Element Should Be Visible    ${video}//button[contains(@class,'search-subscribe-button')]
     Element Text Should Be    ${video}//button[contains(@class,'search-subscribe-button')]    Subscribe to channel
     # The source without its API key is listed, greyed out, with the hint, and never asked.

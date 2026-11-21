@@ -48,6 +48,7 @@ from pydantic_core import PydanticCustomError
 from . import (
     alerts_api,
     backcatalog_api,
+    channel_tiles_api,
     dashboard_api,
     jobs,
     jobs_api,
@@ -400,3 +401,4 @@ def register(app: FastAPI) -> None:
     youtube_cookies_api.register(app)
     settings_api.register(app)
     search_api.register(app)
+    channel_tiles_api.register(app)

@@ -118,3 +118,23 @@ def skip_reason(traits: VideoTraits) -> str | None:
     if 0 < traits.duration <= SHORT_MAX_SECONDS and 0 < traits.width < traits.height:
         return "short"
     return None
+
+
+def tile_skip_reason(traits: VideoTraits) -> str | None:
+    """Which entries of a channel's tile popup are left out (#150): `short` (never shown, there is
+    no toggle), `live` (a running stream, also one that has ended but is still being processed) and
+    `premiere` (announced, not started). A FINISHED live stream (`was_live`) is shown, unlike for
+    the poller (`skip_reason`), which never queues streams."""
+    if (
+        traits.is_live
+        or traits.live_status in {"is_live", "post_live"}
+        or traits.media_type == "livestream"
+    ):
+        return "live"
+    if traits.live_status == "is_upcoming":
+        return "premiere"
+    if traits.media_type == "short" or "/shorts/" in traits.webpage_url:
+        return "short"
+    if 0 < traits.duration <= SHORT_MAX_SECONDS and 0 < traits.width < traits.height:
+        return "short"
+    return None

@@ -872,6 +872,14 @@ class SearchService:
             kept.append(result)
         return kept
 
+    def remember_hits(self, source: str, results: list[SearchResult]) -> list[SearchResult]:
+        """Hits the server listed itself (the tiles of a channel popup, #150) become hits like
+        those of a search: their picture goes into the thumbnail index (only an https address on
+        the spec's own hosts is kept) and their channel into the hit index, so the page can name
+        them by `{source, item_id}` for a picture, a download or a subscription. Returns the hits
+        as they are kept (a picture or channel that is not usable is cleared)."""
+        return self._prepare(self.spec(source), results)
+
     def _index_ref(self, spec, result: SearchResult) -> None:
         if result.kind == "podcast" and result.feed_url:
             ref = HitRef("podcast", feed_url=result.feed_url, title=result.title)

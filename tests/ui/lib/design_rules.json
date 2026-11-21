@@ -48,7 +48,7 @@
    {
     "name": "ghost small, switched on",
     "look": "minh32 minw0 pad4/10 font12/600 radius10 bg rgb(49, 70, 90) ink rgb(233, 228, 216) border1",
-    "only": "button.priority-toggle[aria-pressed='true']"
+    "only": "button.priority-toggle[aria-pressed='true'], button.channel-popup-tab[aria-pressed='true']"
    },
    {
     "name": "nav toggle",
@@ -69,6 +69,11 @@
     "name": "thumbnail download icon",
     "look": "minh48 minw48 pad0/0 font14/400 radius50 bg rgba(10, 16, 24, 0.78) ink rgb(233, 228, 216) border0",
     "only": "button.search-thumb-download"
+   },
+   {
+    "name": "channel name link",
+    "look": "minh0 minw0 pad0/0 font12/400 radius4 bg rgba(0, 0, 0, 0) ink rgb(201, 162, 39) border0",
+    "only": "button.search-channel-link"
    }
   ],
   "phone": [
@@ -104,6 +109,11 @@
     "only": "button.priority-toggle[aria-pressed='true']"
    },
    {
+    "name": "ghost small, switched on (a tab of the channel popup)",
+    "look": "minh44 minw0 pad4/10 font12/600 radius10 bg rgb(49, 70, 90) ink rgb(233, 228, 216) border1",
+    "only": "button.channel-popup-tab[aria-pressed='true']"
+   },
+   {
     "name": "nav toggle",
     "look": "minh32 minw0 pad0/0 font14/400 radius10 bg rgba(0, 0, 0, 0) ink rgb(154, 166, 180) border0",
     "only": "button.nav-toggle"
@@ -122,6 +132,11 @@
     "name": "thumbnail download icon",
     "look": "minh54 minw54 pad0/0 font16/400 radius50 bg rgba(10, 16, 24, 0.78) ink rgb(233, 228, 216) border0",
     "only": "button.search-thumb-download"
+   },
+   {
+    "name": "channel name link",
+    "look": "minh0 minw0 pad0/0 font12/400 radius4 bg rgba(0, 0, 0, 0) ink rgb(201, 162, 39) border0",
+    "only": "button.search-channel-link"
    }
   ]
  },
@@ -157,8 +172,14 @@
   "selector": "dialog.modal[open]",
   "phoneBelow": 700,
   "phoneMargin": 16,
-  "width": [560, 720],
-  "radius": [8, 12],
+  "width": [
+   560,
+   720
+  ],
+  "radius": [
+   8,
+   12
+  ],
   "topVh": 10,
   "topTolerance": 2,
   "centreTolerance": 2,

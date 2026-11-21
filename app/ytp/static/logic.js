@@ -773,6 +773,37 @@
       String(hit && hit.item_id != null ? hit.item_id : "");
   }
 
+  /* "3 weeks ago" / "vor 3 Wochen" for a moment `then` (seconds), as YouTube words it. The tile dates
+     of the channel popup are YouTube's own relative text turned into a moment (#150): coarse, so
+     only days, weeks, months and years are used. Without Intl it is the plain date. */
+  function relativeDate(then, now, lang) {
+    if (typeof then !== "number" || !isFinite(then)) return "";
+    var days = Math.max(0, Math.round((now - then) / 86400));
+    var value;
+    var unit;
+    if (days < 7) { value = days; unit = "day"; }
+    else if (days < 30) { value = Math.round(days / 7); unit = "week"; }
+    else if (days < 365) { value = Math.round(days / 30); unit = "month"; }
+    else { value = Math.round(days / 365); unit = "year"; }
+    if (typeof Intl === "object" && typeof Intl.RelativeTimeFormat === "function") {
+      try {
+        return new Intl.RelativeTimeFormat(lang === "de" ? "de" : "en", { numeric: "auto" }).format(-value, unit);
+      } catch (e) { /* fall through */ }
+    }
+    return new Date(then * 1000).toISOString().slice(0, 10);
+  }
+
+  /* A view count the short way: 1.2M / 1,2 Mio. */
+  function compactCount(n, lang) {
+    if (typeof n !== "number" || !isFinite(n)) return "";
+    if (typeof Intl === "object" && typeof Intl.NumberFormat === "function") {
+      try {
+        return new Intl.NumberFormat(lang === "de" ? "de" : "en", { notation: "compact", maximumFractionDigits: 1 }).format(n);
+      } catch (e) { /* fall through */ }
+    }
+    return String(n);
+  }
+
   /* ---- the episodes of a season (#149) ---- */
 
   /* The `episode` the server recognised in a hit's title, or null when it is missing or odd: a
@@ -1363,6 +1394,8 @@
     searchCounter: searchCounter,
     searchOptionsSummary: searchOptionsSummary,
     searchSelectionKey: searchSelectionKey,
+    relativeDate: relativeDate,
+    compactCount: compactCount,
     searchSeasons: searchSeasons,
     searchSeasonPick: searchSeasonPick,
     searchSeasonRowTitle: searchSeasonRowTitle,

@@ -294,6 +294,30 @@ Open Every Question And Window
         Sleep    0.4s
         Audit The Screen    ${kind}    search-results-poster-hover
     END
+    # The channel popup (#150): the tile grid in a dialog.modal (2 columns on a phone), the marks of a video that is
+    # already downloaded / queued, the tick boxes, and the Videos | Livestreams switch in its switched-on look.
+    Go To    ${BASE_URL}/search
+    Reload Page
+    Wait Until Element Is Visible    id:search-query    timeout=15s
+    Search For Bunny
+    Scroll Element Into The Middle    css:.search-channel-link
+    Audit The Screen    ${kind}    search-results-channel-link
+    Click Button    css:.search-channel-link
+    Wait Until Element Is Visible    css:dialog#channel-popup[open] #cp-grid li.tile    timeout=15s
+    Wait Until Element Is Visible    id:cp-tabs    timeout=15s
+    Wait For The Collapse
+    Wait Until Keyword Succeeds    10s    0.5s    The Visible Tile Pictures Have Arrived
+    Audit The Screen    ${kind}    channel-popup
+    Click Element    xpath=(//ul[@id='cp-grid']/li)[5]//label[contains(@class,'tile-select')]
+    Click Element    xpath=(//ul[@id='cp-grid']/li)[6]//label[contains(@class,'tile-select')]
+    Click Button    id:cp-tab-streams
+    Wait Until Keyword Succeeds    10s    0.5s    Element Should Contain    css:#cp-grid li.tile    Finished stream
+    Audit The Screen    ${kind}    channel-popup-streams
+    Click Button    id:cp-tab-videos
+    Wait Until Keyword Succeeds    10s    0.5s    Element Should Contain    css:#cp-grid li.tile    Popup video 1
+    Audit The Screen    ${kind}    channel-popup-selected
+    Press Keys    NONE    ESCAPE
+    Wait Until Element Is Not Visible    id:channel-popup
     # The episodes of one season, grouped (#149): the section header's own text button, the row checkbox, the
     # indented rows and the pack line; then the same group closed.
     Go To    ${BASE_URL}/search

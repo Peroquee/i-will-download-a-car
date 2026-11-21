@@ -51,7 +51,8 @@ from tests.helpers.images import png
 from tests.helpers.net import free_port
 from ytp import accounts, alertlog, logos, subscriptions
 from ytp import jobs as job_store
-from ytp.channel_videos import CatalogueEntry
+from ytp.channel_tiles import ChannelTiles
+from ytp.channel_videos import CatalogueEntry, TileEntry, TileListing
 from ytp.channels import Channel, ChannelResolver
 from ytp.config import Settings
 from ytp.main import create_app
@@ -116,6 +117,42 @@ class StandInChannels(ChannelResolver):
         return await super().resolve(ref)
 
 
+class StandInTiles:
+    """The tiles of a channel popup (#150): 60 videos per channel (ids `pop00000001` ...), a day
+    apart; the search hit's channel also has two finished live streams."""
+
+    def list_tiles(self, channel_id, tab, limit):
+        now = int(time.time())
+        if tab == "streams":
+            if channel_id != SEARCH_CHANNEL:
+                return TileListing([], 0, True, available=False)
+            tiles = [
+                TileEntry(
+                    f"str{n:08d}",
+                    f"Finished stream {n}",
+                    5400,
+                    12000 * n,
+                    now - n * 7 * 86400,
+                    True,
+                )
+                for n in (1, 2)
+            ]
+            return TileListing(tiles, 3, True)
+        count = min(60, limit)
+        tiles = [
+            TileEntry(
+                f"pop{n:08d}",
+                f"Popup video {n} with a title long enough to need two lines in a narrow tile",
+                300 + n,
+                1_000_000 + n,
+                now - n * 86400,
+                False,
+            )
+            for n in range(1, count + 1)
+        ]
+        return TileListing(tiles, count, count < limit)
+
+
 class NoDownload:
     def download(self, *args, **kwargs):
         if kwargs.get("rate_limit"):
@@ -166,6 +203,7 @@ def search_service(app) -> SearchService:
             label="Archive",
             kinds=("torrent", "direct", "youtube"),
             allowed_hosts=("archive.example",),
+            thumbnail_hosts=("i.ytimg.com",),  # the pictures of a channel popup's tiles (#150)
         ),
         results=[
             result(
@@ -220,6 +258,13 @@ def search_service(app) -> SearchService:
     archive.plans = {
         "magnet1": DownloadPlan("torrent", MAGNET, "Big Buck Bunny"),
         "video1": DownloadPlan("youtube", VIDEO_URL, "Blender Open Movie"),
+        # the tiles of a channel popup are hits of this source (#150)
+        **{
+            f"pop{n:08d}": DownloadPlan(
+                "youtube", f"https://www.youtube.com/watch?v=pop{n:08d}", f"Popup video {n}"
+            )
+            for n in range(1, 61)
+        },
     }
     slow = FakeAdapter(spec_for("slow", label="Slow"), delay=5.0)
     off = FakeAdapter(spec_for("off", label="Off", enabled_by_default=False))
@@ -381,6 +426,7 @@ def base_url(tmp_path_factory: pytest.TempPathFactory):
     app.state.channels = StandInChannels(app.state.youtube)
     app.state.youtube_worker.downloader = NoDownload()
     app.state.backcatalog.lister = StandInCatalogue()
+    app.state.channel_tiles = ChannelTiles(StandInTiles())
     app.state.search = search_service(app)
     app.state.thumbs = ThumbService(
         app.state.search,
@@ -435,6 +481,15 @@ def base_url(tmp_path_factory: pytest.TempPathFactory):
     for name in ("Catalogue Channel", "Guard Catalogue Channel"):
         catalogue_channel, _ = subscriptions.add(db, "UC-" + name.replace(" ", "-").upper(), name)
         accounts.follow(db, "channel", catalogue_channel.id, admin.id)
+    # A video of the channel popup that is already downloaded (#150). No queued one: a waiting or
+    # running download shows on the dashboard and changes the cancel buttons its suite counts.
+    popup_done, _ = job_store.submit_job(
+        db,
+        "youtube",
+        "pop00000002",
+        json.dumps({"type": "youtube", "channel": "Blender", "title": "Popup video 2"}),
+    )
+    job_store.transition(db, popup_done.id, "done", expected=("queued",))
     podcast, _ = add_podcast_subscription(db, "https://example.org/seed.xml", "Seeded Podcast")
     accounts.follow(db, "podcast", podcast.id, admin.id)
     for number in range(1, 13):
