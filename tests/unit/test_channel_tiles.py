@@ -16,9 +16,9 @@ from tests.helpers.accounts_app import running as auth_running
 from tests.helpers.clock import Clock
 from tests.helpers.fake_search import FakeAdapter, context, fake_registry, spec_for
 from ytp import accounts, jobs, subscriptions
-from ytp.channels import Channel
 from ytp.channel_tiles import FIRST_RAW, MAX_TILES, PAGE_SIZE, ChannelTiles
 from ytp.channel_videos import ChannelLister, TileEntry, TileListing
+from ytp.channels import Channel
 from ytp.search.service import HitRef, SearchService
 from ytp.video_filter import VideoTraits, tile_skip_reason
 from ytp.youtube import ProbeError
@@ -713,7 +713,7 @@ class Resolver:
 
 
 def with_resolver(base, error=None):
-    service, fake = wire(base)
+    _service, fake = wire(base)
     resolver = Resolver(error)
     base.app.state.channels = resolver
     return resolver, fake
@@ -754,7 +754,7 @@ def test_the_lookup_is_made_once_while_the_pages_are_scrolled(tmp_path):
 
 def test_an_account_that_is_no_admin_may_open_a_pasted_channel_too(tmp_path):
     with auth_running(tmp_path) as base:
-        resolver, _ = with_resolver(base)
+        with_resolver(base)
         bob = add_account(base, "bob")
         assert tiles_request(client_for(base, bob), channel=CHANNEL).status_code == 200
 

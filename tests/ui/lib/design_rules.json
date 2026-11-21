@@ -185,7 +185,14 @@
   "centreTolerance": 2,
   "bottomGap": 8,
   "footPadding": 30,
-  "why": "one dialog look for the download dialog, the subscription Settings window and the How-to guide (#140)"
+  "why": "one dialog look for the download dialog, the subscription Settings window and the How-to guide (#140)",
+  "wide": {
+   "selector": "dialog.modal.channel-popup",
+   "width": [
+    560,
+    1000
+   ]
+  }
  },
  "thumbs": {
   "selector": ".search-thumb",

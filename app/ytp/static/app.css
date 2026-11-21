@@ -839,7 +839,7 @@ body:not([data-auth="in"]) .page-head { display: none; }
    `.search-thumb` box with its duration badge and the round download icon), a tick box on the picture,
    the title (two lines at most), a small line (date, views) and the state of a video that is already
    downloaded or queued. Lines, not frames: no card, no border around a tile. */
-dialog.channel-popup { width: min(720px, calc(100% - 32px)); }
+dialog.channel-popup { width: min(1000px, 90vw); }
 .channel-popup .modal-head { justify-content: flex-start; }
 .channel-popup .modal-head .modal-close { margin-left: auto; }
 .channel-popup-logo { flex: 0 0 auto; }
