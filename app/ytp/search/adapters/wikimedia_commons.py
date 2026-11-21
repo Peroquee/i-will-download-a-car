@@ -17,6 +17,15 @@ carries a login, names a playlist or a page, or points at another host is skippe
 search and refused during `resolve()` with the host named in the message (the log carries only the
 source and the host, never the address or the query).
 
+**Thumbnails (#141).** The API's `thumburl` is a different kind of address and has its own
+check: https, no login, and exactly one of `SPEC.thumbnail_hosts` (`thumb.wikimedia.org`, where
+Commons serves its resized pictures today, and `upload.wikimedia.org`, where it used to); no
+wildcard. It never goes through the download-host check above. A refused thumbnail only means
+"this hit has no picture": the hit stays, and the search logs ONE line at INFO (the hosts and how
+many hits), never one WARNING per hit. For a sound file the API answers with the generic
+file-type icon (`commons.wikimedia.org/w/resources/assets/file-type-icons/...`, not a picture of
+the file): that is no thumbnail either, silently.
+
 **Fairness.** Wikimedia asks clients to send an informative `User-Agent` and not to hammer the
 servers. The `SourceSpec` sets one request per second (`burst=1`), enforced by the search
 service's token bucket for search and resolve alike; the service's ten-minute cache covers
@@ -35,7 +44,7 @@ import math
 import re
 import threading
 import time
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -71,6 +80,12 @@ USER_AGENT = f"youtube-premium/{__version__} (+{REPO_URL})"
 API_URL = "https://commons.wikimedia.org/w/api.php"
 DESCRIPTION_URL = "https://commons.wikimedia.org/wiki/"
 DOWNLOAD_HOST = "upload.wikimedia.org"
+# Where the API's `thumburl` points since 2026 (found with a real search, #141); the older
+# upload.wikimedia.org form stays allowed. An exact list: no wildcard on wikimedia.org.
+THUMBNAIL_HOSTS = ("thumb.wikimedia.org", DOWNLOAD_HOST)
+# For an audio file `thumburl` is Commons' generic file-type icon, not a picture of the file.
+FILE_ICON_HOST = "commons.wikimedia.org"
+FILE_ICON_PATH = "/w/resources/assets/file-type-icons/"
 THUMBNAIL_WIDTH = 240
 
 MAX_TITLE = 500
@@ -99,8 +114,8 @@ SPEC = SourceSpec(
     allowed_hosts=(DOWNLOAD_HOST,),
     kinds=("direct",),
     default_target="movies",
-    # The API's own thumbnail (`iiurlwidth`), on the same host as the files (#135).
-    thumbnail_hosts=(DOWNLOAD_HOST,),
+    # The API's own thumbnail (`iiurlwidth`, #135), served from thumb.wikimedia.org (#141).
+    thumbnail_hosts=THUMBNAIL_HOSTS,
 )
 
 VIDEO_EXT = frozenset(
@@ -321,6 +336,39 @@ def _download_url_or_none(url: object) -> str:
         return ""
 
 
+def _thumbnail_url_or_none(url: object, refused: Counter[str] | None = None) -> str:
+    """The API's thumbnail address if it may be fetched, else "" (the hit simply has none).
+
+    Only the thumbnail rule applies (#141): https, no login, exactly one of `THUMBNAIL_HOSTS`.
+    The download-host check is not used here. A refused host is counted in `refused` (the search
+    logs it once); the generic file-type icon of a sound file is no thumbnail and not counted."""
+    if not isinstance(url, str) or not url.strip():
+        return ""
+    try:
+        parts = urlsplit(url.strip())
+        _ = parts.port  # a malformed port raises ValueError
+    except ValueError:
+        return ""
+    host = (parts.hostname or "").rstrip(".").lower()
+    if parts.scheme == "https" and host == FILE_ICON_HOST and parts.path.startswith(FILE_ICON_PATH):
+        return ""
+    if (
+        parts.scheme != "https"
+        or parts.username is not None
+        or parts.password is not None
+        or host not in THUMBNAIL_HOSTS
+    ):
+        if refused is not None:
+            refused[host[:80] or "(none)"] += 1
+        return ""
+    try:
+        return check_url(url.strip()).url
+    except FetchError:
+        if refused is not None:
+            refused[host] += 1
+        return ""
+
+
 def _checked_download_url(url: object) -> str:
     """Refuse anything but https on upload.wikimedia.org; names the host, never the address."""
     if not isinstance(url, str) or not url.strip():
@@ -369,8 +417,9 @@ def _page_url(title: str) -> str:
     return url
 
 
-def _hit(page: object, key: object = None) -> _Hit | None:
-    """One answer page as a hit, or None if it cannot be shown (hostile pages leave nothing)."""
+def _hit(page: object, key: object = None, refused: Counter[str] | None = None) -> _Hit | None:
+    """One answer page as a hit, or None if it cannot be shown (hostile pages leave nothing).
+    A thumbnail address that is refused never drops the hit; `refused` counts its host."""
     if not isinstance(page, Mapping):
         return None
     title = _fields.text(page.get("title"), MAX_TITLE)
@@ -403,8 +452,8 @@ def _hit(page: object, key: object = None) -> _Hit | None:
             kind="direct",
             suggested_target="movies" if kind == "video" else "music",
             suggested_metadata=metadata,
-            # A sound file has no `thumburl`; only an https address on upload.wikimedia.org stays.
-            thumbnail_url=_download_url_or_none(imageinfo.get("thumburl")),
+            # Its own check (#141): a sound file's generic icon or a foreign host means no picture.
+            thumbnail_url=_thumbnail_url_or_none(imageinfo.get("thumburl"), refused),
         ),
         item_id=item_id,
         canonical_title=title,
@@ -437,8 +486,9 @@ def parse_hits(payload: object, limit: int) -> list[_Hit]:
         return []
 
     numbered: list[tuple[float, _Hit]] = []
+    refused: Counter[str] = Counter()
     for key, page in candidates:
-        hit = _hit(page, key)
+        hit = _hit(page, key, refused)
         if hit is None:
             continue
         index = page.get("index") if isinstance(page, Mapping) else None
@@ -449,6 +499,16 @@ def parse_hits(payload: object, limit: int) -> list[_Hit]:
         )
         numbered.append((position, hit))
     numbered.sort(key=lambda pair: pair[0])
+    if refused:
+        # One line per search, not one per hit (#141); hosts only, never an address or query.
+        logger.info(
+            "wikimedia_commons thumbnail host refused",
+            extra={
+                "source": NAME,
+                "hosts": [host for host, _ in refused.most_common(5)],
+                "hits": sum(refused.values()),
+            },
+        )
     return [hit for _, hit in numbered[:limit]]
 
 

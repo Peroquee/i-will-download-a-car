@@ -158,6 +158,14 @@ Wikimedia Commons is asked through its MediaWiki API only, with one request per 
 `upload.wikimedia.org` — a file served from anywhere else is skipped in the list and refused when
 a download is prepared (the description pages on `commons.wikimedia.org` are not download
 addresses). The adapter asks for `extmetadata` neither in search nor in resolve (#121).
+The API's `thumburl` has its own, separate check (#141): https, no login, and exactly
+`thumb.wikimedia.org` (where Commons serves its resized pictures since 2026) or
+`upload.wikimedia.org` (the older form); no wildcard on `wikimedia.org`, and it never goes through
+the download-host check. A refused thumbnail only means "this hit has no picture": the hit stays,
+and the search logs one INFO line (hosts and number of hits), never one WARNING per hit. For a
+sound file the API answers with Commons' generic file-type icon
+(`commons.wikimedia.org/w/resources/assets/file-type-icons/...`), which is no picture of the file:
+no thumbnail, no log line.
 
 ### Podcasts in the search (#136)
 
@@ -277,11 +285,12 @@ works, and why it is safe:
   `thumb: true`. YouTube: `https://i.ytimg.com/vi/<id>/mqdefault.jpg`, rebuilt from the validated
   video id (the extractor's own URLs are never used). Internet Archive and LibriVox (through the
   Archive identifier of the book): `https://archive.org/services/img/<identifier>`. Wikimedia
-  Commons: the API's `thumburl` (`iiurlwidth=240`; a sound file has none). MediathekView has no
+  Commons: the API's `thumburl` (`iiurlwidth=240`; a sound file's is a generic icon, so it has none). MediathekView has no
   thumbnails; no page is ever scraped for an image.
 * Each spec lists its own `thumbnail_hosts` (a host and its subdomains, like `allowed_hosts`:
   `i.ytimg.com`, `archive.org` because its image service redirects to a numbered server,
-  `upload.wikimedia.org`, and `image.tmdb.org` for the optional TMDb posters). An address off that
+  `thumb.wikimedia.org` and `upload.wikimedia.org` (#141), and `image.tmdb.org` for the optional
+  TMDb posters). An address off that
   list, not https or with a login in it is dropped when the hit is listed, and every redirect hop
   of the fetch is checked again.
 * The browser loads only `GET /api/search/thumb?source=&item_id=` (signed-in accounts, like the
