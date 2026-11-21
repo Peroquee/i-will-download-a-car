@@ -294,6 +294,22 @@ Open Every Question And Window
         Sleep    0.4s
         Audit The Screen    ${kind}    search-results-poster-hover
     END
+    # The episodes of one season, grouped (#149): the section header's own text button, the row checkbox, the
+    # indented rows and the pack line; then the same group closed.
+    Go To    ${BASE_URL}/search
+    Reload Page
+    Wait Until Element Is Visible    id:search-query    timeout=15s
+    Search For A Season
+    Execute Javascript    document.getElementById('search-group-mediathek').scrollIntoView({block: 'start'})
+    Settle The Page
+    Audit The Screen    ${kind}    search-season-group
+    Click Element    css:.search-season-head .search-hit-select
+    Settle The Page
+    Audit The Screen    ${kind}    search-season-group-selected
+    Click Button    css:.search-season-toggle
+    Wait For The Collapse
+    Audit The Screen    ${kind}    search-season-group-collapsed
+    Click Button    id:search-select-none
     # The podcast results (#136): a show with Subscribe and Episodes, its open subscribe editor, its open list of
     # episodes (the icon shows on hover on a computer) and the YouTube-like video with its channel action.
     Go To    ${BASE_URL}/search

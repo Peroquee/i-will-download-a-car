@@ -51,6 +51,7 @@
     var bulkRunning = false;   // a download of the dialog is running (nothing else loads meanwhile)
     var sd = null;             // the download dialog's search part (search_dialog.js)
     var hitRuntime = {};       // selection key -> the DOM nodes of one hit
+    var seasonRuntime = {};    // source|season id -> the DOM nodes of one season group (#149)
 
     function el(tag, className, text) {
       var node = document.createElement(tag);
@@ -271,6 +272,7 @@
     function resetSelection() {
       selected = {};
       hitRuntime = {};
+      seasonRuntime = {};
       /* A running batch keeps its summary: a new search must not wipe it. */
       if (!bulkRunning) clearBulkResult();
     }
@@ -284,6 +286,7 @@
       $("search-bulk").hidden = !hits.length && !bulkRunning && !lastBulkStatus;
       $("search-selection-count").textContent = t("search.selected_count", { n: count });
       (groups || []).forEach(showPicked);
+      syncSeasons();
       var float = $("search-float-download");
       float.hidden = count === 0;
       float.textContent = t("search.float_download", { n: count });
@@ -821,6 +824,9 @@
       var run = groupRuntime[group.name];
       if (run && run.section.parentNode) run.section.parentNode.removeChild(run.section);
       delete groupRuntime[group.name];
+      Object.keys(seasonRuntime).forEach(function (id) {
+        if (seasonRuntime[id].group === group) delete seasonRuntime[id];
+      });
       var index = groups.indexOf(group);
       if (index >= 0) groups.splice(index, 1);
     }
@@ -864,6 +870,134 @@
       $("search-submit").disabled = busy;
     }
 
+    /* ---- the episodes of a season, grouped (#149) ---- */
+
+    function hitRow(hit) {
+      var runtime = hitRuntime[hitKey(hit)];
+      return runtime ? runtime.item : buildHit(hit);
+    }
+
+    /* The list of one source: a plain row per hit, and one season group where two or more hits are
+       episodes of the same series and season. Rows that are already on the page keep their state
+       (selection, editor, result line); only their place is set again, so a group grows when more
+       hits arrive and a group of one that gets a second hit moves into its group. */
+    function renderRows(group, run) {
+      var seen = {};
+      L.searchSeasons(shownHits(group)).forEach(function (entry) {
+        if (entry.type === "hit") { run.list.appendChild(hitRow(entry.hit)); return; }
+        var id = group.name + "|" + entry.id;
+        seen[id] = true;
+        var rt = seasonRuntime[id] || (seasonRuntime[id] = buildSeason(group, entry, id));
+        rt.entry = entry;
+        run.list.appendChild(rt.item);
+        updateSeason(rt);
+        entry.packs.forEach(function (hit) { rt.packList.appendChild(hitRow(hit)); });
+        entry.episodes.forEach(function (hit) { rt.list.appendChild(hitRow(hit)); });
+      });
+      Object.keys(seasonRuntime).forEach(function (id) {
+        var rt = seasonRuntime[id];
+        if (rt.group === group && !seen[id]) {
+          if (rt.item.parentNode) rt.item.parentNode.removeChild(rt.item);
+          delete seasonRuntime[id];
+        }
+      });
+    }
+
+    /* The header of a season group: a checkbox that selects one release per episode and a text
+       button that opens and closes it (the pattern of the source sections, #130, #139). */
+    function buildSeason(group, entry, id) {
+      serial += 1;
+      var domId = "search-season-" + serial;
+      var item = el("li", "search-season");
+      item.id = domId;
+      var head = el("div", "search-season-head");
+      var selectLabel = el("label", "search-hit-select");
+      var check = el("input");
+      check.type = "checkbox";
+      check.className = "search-select search-season-select";
+      check.id = domId + "-select";
+      selectLabel.appendChild(check);
+      head.appendChild(selectLabel);
+      var title = el("h3", "search-season-title");
+      var toggle = el("button", "search-group-toggle search-season-toggle");
+      toggle.type = "button";
+      toggle.id = domId + "-toggle";
+      toggle.setAttribute("aria-expanded", "true");
+      toggle.setAttribute("aria-controls", domId + "-body");
+      var arrow = el("span", "search-options-arrow");
+      arrow.setAttribute("aria-hidden", "true");
+      toggle.appendChild(arrow);
+      var label = el("span", "search-season-name");
+      toggle.appendChild(label);
+      title.appendChild(toggle);
+      head.appendChild(title);
+      item.appendChild(head);
+      var body = el("div", "search-season-body");
+      body.id = domId + "-body";
+      var packHead = el("p", "search-season-pack-head", t("search.season_pack"));
+      packHead.hidden = true;
+      body.appendChild(packHead);
+      var packList = el("ol", "search-season-hits search-season-packs");
+      body.appendChild(packList);
+      var list = el("ol", "search-season-hits");
+      body.appendChild(list);
+      item.appendChild(body);
+      var rt = {
+        group: group, id: id, item: item, check: check, label: label, toggle: toggle, body: body,
+        packHead: packHead, packList: packList, list: list, entry: entry, collapsed: false,
+      };
+      toggle.addEventListener("click", function () {
+        rt.collapsed = !rt.collapsed;
+        Collapse.set(toggle, body, !rt.collapsed, { animate: true });
+      });
+      check.addEventListener("change", function () { selectSeason(rt, check.checked); });
+      return rt;
+    }
+
+    function seasonTitle(entry) {
+      var parts = [t("search.season_series", { series: entry.series || "?" }),
+        t("search.season_number", { season: entry.season })];
+      parts.push(t(entry.count === 1 ? "search.season_episodes_one" : "search.season_episodes", { n: entry.count }));
+      if (entry.packs.length) parts.push(t("search.season_has_pack"));
+      return parts.join(" \u00b7 ");
+    }
+
+    function updateSeason(rt) {
+      var entry = rt.entry;
+      rt.label.textContent = seasonTitle(entry);
+      rt.packHead.hidden = entry.packs.length === 0;
+      rt.check.setAttribute("aria-label", t("search.season_select", {
+        series: entry.series || "?", season: entry.season,
+      }));
+      syncSeason(rt);
+    }
+
+    /* One release per episode is selected, or nothing is: the box is ticked when every episode
+       has its release selected, mixed when only some of the season's hits are. */
+    function syncSeason(rt) {
+      var picks = L.searchSeasonPick(rt.entry);
+      var all = picks.length > 0 && picks.every(function (hit) { return selected[hitKey(hit)] === true; });
+      var any = rt.entry.hits.some(function (hit) { return selected[hitKey(hit)] === true; });
+      rt.check.checked = all;
+      rt.check.indeterminate = !all && any;
+    }
+
+    function selectSeason(rt, value) {
+      var hits = value ? L.searchSeasonPick(rt.entry) : rt.entry.hits;
+      hits.forEach(function (hit) {
+        var key = hitKey(hit);
+        if (value) selected[key] = true;
+        else delete selected[key];
+        var runtime = hitRuntime[key];
+        if (runtime) runtime.checkbox.checked = value;
+      });
+      onSelectionChange();
+    }
+
+    function syncSeasons() {
+      Object.keys(seasonRuntime).forEach(function (id) { syncSeason(seasonRuntime[id]); });
+    }
+
     function refreshGroup(group) {
       var run = groupRuntime[group.name];
       if (!run) return;
@@ -885,11 +1019,7 @@
       run.select.hidden = group.loading || group.hits.length === 0;
       /* A hit that is already on the page keeps its row (selection, editor, result line); only
          the order is set again, which also puts a newly loaded older episode in its place. */
-      shownHits(group).forEach(function (hit) {
-        var key = hitKey(hit);
-        var runtime = hitRuntime[key];
-        run.list.appendChild(runtime ? runtime.item : buildHit(hit));
-      });
+      renderRows(group, run);
       if (group.status) setGroupStatus(group, group.status.key, group.status.vars, group.status.kind);
       showPicked(group);
       updateGroupControls();
@@ -1160,6 +1290,7 @@
       list.textContent = "";
       serial = 0;
       hitRuntime = {};
+      seasonRuntime = {};
       groupRuntime = {};
       (groups || []).forEach(function (group) {
         list.appendChild(buildGroup(group));
