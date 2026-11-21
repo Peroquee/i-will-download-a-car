@@ -266,8 +266,8 @@ def search_service(app) -> SearchService:
             for n in range(1, 61)
         },
     }
-    # The YouTube search source that the channel popup's tiles belong to when the page names a channel
-    # by its address or by a subscription (#150); it has no hits of its own here.
+    # The YouTube search source of the channel popup's tiles when the page names a channel by its
+    # address or by a subscription (#150); it has no hits of its own here.
     youtube = FakeAdapter(
         spec_for(
             "youtube",
