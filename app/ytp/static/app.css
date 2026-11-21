@@ -864,14 +864,16 @@ dialog.channel-popup { width: min(720px, calc(100% - 32px)); }
 .tile[data-state="active"] .tile-state { color: var(--warn); }
 #cp-more { justify-self: center; }
 #cp-sentinel { height: 1px; }
-.search-channel-link { padding: 0; border: 0; background: transparent; color: var(--gold); font: inherit;
-  font-size: 12px; cursor: pointer; text-align: left; min-height: 24px; border-radius: 4px; }
+.search-channel-link { position: relative; padding: 0; border: 0; background: transparent; color: var(--gold);
+  font: inherit; font-size: 12px; cursor: pointer; text-align: left; border-radius: 4px;
+  min-height: 0; min-width: 0; }
+/* The reach of a touch, like the "Source" link's: around the text, not in the row's height. */
+.search-channel-link::after { content: ""; position: absolute; inset: -8px -4px; }
 .search-channel-link:hover { text-decoration: underline; }
 @media (max-width: 520px) {
   .tile-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 10px; }
   .channel-popup .modal-body { padding: 12px; }
   .tile-title { font-size: 13px; }
-  .search-channel-link { min-height: 44px; display: inline-flex; align-items: center; }
 }
 /* The episodes of one season, grouped (#149): the source section's disclosure pattern (a text button
    with the chevron, the same 180 ms motion) with the row checkbox of a hit in front. Lines, not frames:

@@ -306,7 +306,7 @@ Open Every Question And Window
     Wait Until Element Is Visible    css:dialog#channel-popup[open] #cp-grid li.tile    timeout=15s
     Wait Until Element Is Visible    id:cp-tabs    timeout=15s
     Wait For The Collapse
-    Wait Until Keyword Succeeds    10s    0.5s    The Tile Pictures Have Arrived
+    Wait Until Keyword Succeeds    10s    0.5s    The Visible Tile Pictures Have Arrived
     Audit The Screen    ${kind}    channel-popup
     Click Element    xpath=(//ul[@id='cp-grid']/li)[5]//label[contains(@class,'tile-select')]
     Click Element    xpath=(//ul[@id='cp-grid']/li)[6]//label[contains(@class,'tile-select')]

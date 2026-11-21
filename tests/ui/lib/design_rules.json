@@ -72,7 +72,7 @@
    },
    {
     "name": "channel name link",
-    "look": "minh24 minw0 pad0/0 font12/400 radius4 bg rgba(0, 0, 0, 0) ink rgb(201, 162, 39) border0",
+    "look": "minh0 minw0 pad0/0 font12/400 radius4 bg rgba(0, 0, 0, 0) ink rgb(201, 162, 39) border0",
     "only": "button.search-channel-link"
    }
   ],
@@ -135,7 +135,7 @@
    },
    {
     "name": "channel name link",
-    "look": "minh44 minw0 pad0/0 font12/400 radius4 bg rgba(0, 0, 0, 0) ink rgb(201, 162, 39) border0",
+    "look": "minh0 minw0 pad0/0 font12/400 radius4 bg rgba(0, 0, 0, 0) ink rgb(201, 162, 39) border0",
     "only": "button.search-channel-link"
    }
   ]

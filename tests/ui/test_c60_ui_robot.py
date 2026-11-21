@@ -481,7 +481,8 @@ def base_url(tmp_path_factory: pytest.TempPathFactory):
     for name in ("Catalogue Channel", "Guard Catalogue Channel"):
         catalogue_channel, _ = subscriptions.add(db, "UC-" + name.replace(" ", "-").upper(), name)
         accounts.follow(db, "channel", catalogue_channel.id, admin.id)
-    # Two videos of the channel popup that are already downloaded / queued (#150).
+    # A video of the channel popup that is already downloaded (#150). (No queued one: a waiting or running
+    # download would show on the dashboard and change the cancel buttons the dashboard suite counts.)
     popup_done, _ = job_store.submit_job(
         db,
         "youtube",
@@ -489,15 +490,6 @@ def base_url(tmp_path_factory: pytest.TempPathFactory):
         json.dumps({"type": "youtube", "channel": "Blender", "title": "Popup video 2"}),
     )
     job_store.transition(db, popup_done.id, "done", expected=("queued",))
-    # "organizing" (being filed): the stand-in worker never claims it, unlike a queued job.
-    busy, _ = job_store.submit_job(
-        db,
-        "youtube",
-        "pop00000003",
-        json.dumps({"type": "youtube", "channel": "Blender", "title": "Popup video 3"}),
-    )
-    job_store.transition(db, busy.id, "downloading", expected=("queued",))
-    job_store.transition(db, busy.id, "organizing", expected=("downloading",))
     podcast, _ = add_podcast_subscription(db, "https://example.org/seed.xml", "Seeded Podcast")
     accounts.follow(db, "podcast", podcast.id, admin.id)
     for number in range(1, 13):

@@ -426,10 +426,10 @@ Search For Posters
     Wait Until Keyword Succeeds    20s    0.5s
     ...    Element Attribute Value Should Be    id:search-results    aria-busy    false
 
-The Tile Pictures Have Arrived
-    [Documentation]    Every picture of the channel popup's tiles has loaded (the stand-in serves a solid colour).
+The Visible Tile Pictures Have Arrived
+    [Documentation]    The first pictures of the channel popup have loaded (the rest load lazily when they scroll into view).
     ${done}=    Execute Javascript
-    ...    return Array.from(document.querySelectorAll('#cp-grid img')).length > 0 && Array.from(document.querySelectorAll('#cp-grid img')).every(function (i) { return i.complete; });
+    ...    var n = Array.from(document.querySelectorAll('#cp-grid img')).slice(0, 4); return n.length > 0 && n.every(function (i) { return i.complete; });
     Should Be True    ${done}
 Open The Search Options
     ${state}=    Get Element Attribute    id:search-options-toggle    aria-expanded

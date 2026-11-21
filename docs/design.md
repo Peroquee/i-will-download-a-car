@@ -46,7 +46,7 @@ A button gets exactly one of these class sets. The guard computes the look of ev
 | `ghost small queue-handle`, `ghost small priority-toggle`, `ghost small alert-dismiss`, `ghost small modal-close` | the drag handle and the Prio switch of a waiting download, the "x" on an alert chip, the close button of a dialog | exactly `ghost small`; on a touch screen they are also 44 px wide (they are dragged and tapped, #85). With a mouse they are as high as every other small button. |
 | `search-thumb-download` | the download icon in the middle of the picture of a search result with a thumbnail (#135, #139) | a round icon on `--scrim`, 48 px on a computer, 54 px on a phone and on touch; only that button |
 | `search-group-toggle` | the name of a source in its sticky search header (#139) | plain clickable text with a chevron: no frame, no fill, ink; 32 px high on a computer, 44 px on a phone; only that button |
-| `search-channel-link` | the channel name of a YouTube hit in a search row, which opens the channel's popup with all its videos (#150) | plain text in the link colour (gold, like the "Source" link): no frame, no fill, 12 px; 24 px high on a computer, 44 px on a phone; only that button |
+| `search-channel-link` | the channel name of a YouTube hit in a search row, which opens the channel's popup with all its videos (#150) | plain text in the link colour (gold, like the "Source" link): no frame, no fill, 12 px, as high as its line (its touch reach is a pseudo-element around the text, like the "Source" link's, so the row does not grow); only that button |
 | `nav-toggle`, `nav-howto`, `nav-menu` | the navigation's own buttons (sub-menu toggle, how-to entry, the phone's menu button) | as in `app.css`; only the navigation uses them |
 
 Rules for buttons:
@@ -249,7 +249,7 @@ video of the channel, so a grid is what a person expects from a channel page.
 - More tiles load when the end of the list comes into view (a 24-tile page at a time); the "Load more"
   button is the same thing for the keyboard and for a browser without the observer.
 - The channel name that opens the popup is `search-channel-link`: plain text in the link colour, no frame,
-  12 px, 24 px high with a mouse and 44 px on a phone; only that button (listed in the table above).
+  12 px, as high as its line, with a touch reach around the text; only that button (listed in the table above).
 - Guard screens: `search-results-channel-link`, `channel-popup`, `channel-popup-streams`,
   `channel-popup-selected`, on a computer and on a phone.
 
