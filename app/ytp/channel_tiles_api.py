@@ -1,12 +1,15 @@
 """POST /api/channel/tiles: the tiles of a channel popup (issue #150, see channel_tiles.py).
 
-    {"subscription": 5 | "source": "youtube", "item_id": "<video id>",
+    {"subscription": 5 | "source": "youtube", "item_id": "<video id>" | "channel": "<address>",
      "tab": "videos" | "streams", "offset": 0, "limit": 24}
 
-The page names the channel, never an id of one: by a subscription it follows (an admin: any), or by
-a hit of a recent search (`source` + `item_id`, the hit index the search keeps, like
-`/api/search/subscribe`). Anything else, an unknown or forgotten hit and a subscription the account
-does not follow are the same 404.
+The page names the channel by a subscription it follows (an admin: any), by a hit of a recent
+search (`source` + `item_id`, the hit index the search keeps, like `/api/search/subscribe`) or, from
+the input page, by the address that was pasted there (`channel`: a channel link, an @handle, a
+channel id or the link of one of its videos, whatever `POST /api/subscriptions` takes). The server
+resolves that address itself (the same lookup the subscription makes, kept for ten minutes so
+scrolling does not repeat it); the page never sends a resolved id (`channel_id` is refused). An
+unknown or forgotten hit and a subscription the account does not follow are the same 404.
 
 200 `{tiles, more, available, tab, channel: {name, subscription_id, logo}}`. A tile is a hit of the
 search (the same fields, so the download dialog takes it as it is) plus `views`, `approx` (its date
@@ -31,6 +34,7 @@ from . import accounts, jobs, subscriptions
 from .apiutil import PROBE_STATUS, may_use, problem
 from .channel_tiles import MAX_TILES, PAGE_SIZE, ChannelTiles
 from .channel_videos import TileEntry
+from .channels import InvalidChannel, parse_channel_ref
 from .search.base import InvalidItemId, SearchResult, validate_item_id
 from .search.service import SearchService, UnknownSource
 from .youtube import ProbeError
@@ -47,6 +51,7 @@ class TilesRequest(BaseModel):
     subscription: StrictInt | None = None
     source: StrictStr | None = None
     item_id: StrictStr | None = None
+    channel: StrictStr | None = None
     tab: Literal["videos", "streams"] = "videos"
     offset: StrictInt = Field(default=0, ge=0, le=MAX_TILES)
     limit: StrictInt = Field(default=PAGE_SIZE, ge=1, le=PAGE_SIZE * 2)
@@ -54,10 +59,16 @@ class TilesRequest(BaseModel):
     @model_validator(mode="after")
     def _one_way_to_name_the_channel(self) -> TilesRequest:
         by_hit = self.source is not None or self.item_id is not None
-        if (self.subscription is not None) == by_hit:
-            raise ValueError("name the channel by a subscription or by a hit, not both or neither")
+        ways = (self.subscription is not None) + by_hit + (self.channel is not None)
+        if ways != 1:
+            raise ValueError("name the channel in one way: a subscription, a hit or an address")
         if by_hit and (self.source is None or self.item_id is None):
             raise ValueError("a hit is named by source and item_id")
+        if self.channel is not None:
+            try:
+                parse_channel_ref(self.channel)
+            except InvalidChannel as error:
+                raise ValueError(str(error)) from None
         return self
 
 
@@ -66,9 +77,12 @@ def _service(request: Request) -> SearchService | None:
 
 
 async def _channel_of(request: Request, body: TilesRequest, service: SearchService):
-    """(channel id, name, subscription id or None), or None when the asker may not name it."""
+    """(channel id, name, subscription id or None), or None when the asker may not name it.
+    Raises ProbeError when an address cannot be resolved."""
     db = request.app.state.db
     account = request.state.account
+    if body.channel is not None:
+        return await _resolve(request, body.channel)
     if body.subscription is not None:
         sub = await asyncio.to_thread(subscriptions.get, db, body.subscription)
         if sub is None or sub.target != "video":
@@ -87,6 +101,22 @@ async def _channel_of(request: Request, body: TilesRequest, service: SearchServi
     if ref is None or ref.kind != "channel" or not ref.channel_id:
         return None
     return ref.channel_id, ref.title, None
+
+
+async def _resolve(request: Request, address: str):
+    """The channel an address names, from the server's own lookup (kept ten minutes)."""
+    tiles: ChannelTiles = request.app.state.channel_tiles
+    ref = parse_channel_ref(address)
+    key = (ref.kind, ref.value)
+    found = tiles.resolved.get(key)
+    if found is None:
+        resolver = request.app.state.channels
+        if resolver is None:
+            raise ProbeError("unknown", "The channel lookup is not available.")
+        channel = await resolver.resolve(ref)
+        found = (channel.channel_id, channel.name)
+        tiles.resolved.put(key, found)
+    return found[0], found[1], None
 
 
 def _result(entry: TileEntry, source: str, channel_id: str, channel_name: str) -> SearchResult:
@@ -116,7 +146,14 @@ async def tiles(body: TilesRequest, request: Request) -> JSONResponse:
     db = request.app.state.db
     if service is None or lister is None or db is None:
         return problem(503, "the search is not available yet; see /health")
-    named = await _channel_of(request, body, service)
+    try:
+        named = await _channel_of(request, body, service)
+    except ProbeError as error:
+        logger.info("channel lookup failed", extra={"kind": error.kind})
+        return JSONResponse(
+            {"detail": error.message, "kind": error.kind},
+            status_code=PROBE_STATUS.get(error.kind, 502),
+        )
     if named is None:
         return problem(
             404, "this channel is not available; open it from a search or a subscription"

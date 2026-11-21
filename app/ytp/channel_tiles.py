@@ -27,6 +27,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from .channel_videos import TABS, ChannelLister, TileEntry
+from .search.service import TtlMap
 
 PAGE_SIZE = 24
 MAX_TILES = 1000
@@ -71,6 +72,8 @@ class ChannelTiles:
         self._cache: OrderedDict[tuple[str, str], _Cached] = OrderedDict()
         self._locks: dict[tuple[str, str], threading.Lock] = {}
         self._guard = threading.Lock()
+        # the channels an address on the input page resolved to (#150): (kind, value) -> (id, name)
+        self.resolved = TtlMap(CACHE_ENTRIES, seconds, clock=clock)
 
     def _lock(self, key: tuple[str, str]) -> threading.Lock:
         with self._guard:
