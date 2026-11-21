@@ -313,6 +313,9 @@ Open Every Question And Window
     Wait For The Collapse
     Wait Until Keyword Succeeds    10s    0.5s    The Visible Tile Pictures Have Arrived
     Audit The Screen    ${kind}    channel-popup
+    # A picture that is missing (or has not loaded yet) is a surface with the channel's letter, not a hole (#150).
+    Execute Javascript    document.querySelectorAll('#cp-grid li:nth-child(5) .search-thumb, #cp-grid li:nth-child(6) .search-thumb').forEach(function (box) { box.classList.remove('tile-loaded'); box.classList.add('search-thumb-missing'); });
+    Audit The Screen    ${kind}    channel-popup-placeholder
     Click Element    xpath=(//ul[@id='cp-grid']/li)[5]//label[contains(@class,'tile-select')]
     Click Element    xpath=(//ul[@id='cp-grid']/li)[6]//label[contains(@class,'tile-select')]
     Click Button    id:cp-tab-streams

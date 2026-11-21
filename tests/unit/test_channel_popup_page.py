@@ -391,3 +391,116 @@ def test_no_picture_or_request_goes_to_youtube():
     out = run(open_popup({"count": ".tile img"}))
     urls = {item["url"] for item in out["sent"]}
     assert all(not url.startswith("http") for url in urls), urls
+
+
+# --- a tile whose picture is not there is not a hole (#150 follow-up) -----------------------------
+
+
+@needs_node
+def test_a_tile_without_a_picture_shows_the_first_letter_of_the_channel_and_keeps_its_badge():
+    data = tiles(1, 2)
+    data["tiles"][0].pop("thumb")
+    out = run(
+        open_popup(
+            {"read": ".tile .tile-fallback"},
+            {"read": ".tile .tile-fallback-letter"},
+            {"read": ".tile .search-thumb"},
+            {"read": ".tile .search-thumb-duration"},
+            first=data,
+        )
+    )
+    assert out["reads"][".tile .tile-fallback"]["attrs"]["aria-hidden"] == "true"
+    letter = out["reads"][".tile .tile-fallback-letter"]
+    assert letter["text"] == "B"
+    assert "sub-logo-fallback" in letter["cls"]
+    assert out["reads"][".tile .search-thumb-duration"]["text"] == "2:01"
+    # the fallback sits before the badge and the icon, which therefore paint on top of it
+    assert out["reads"][".tile .search-thumb"]["children"] == 3
+
+
+@needs_node
+def test_a_tile_with_a_picture_has_the_fallback_until_the_picture_has_loaded():
+    out = run(
+        open_popup(
+            {"count": ".tile .tile-fallback"},
+            {"read": ".tile .search-thumb"},
+            {"fire": ".tile img", "type": "load", "nth": 0},
+            {"read": ".tile .search-thumb"},
+        )
+    )
+    assert out["counts"][".tile .tile-fallback"] == 3
+    assert "tile-loaded" in out["reads"][".tile .search-thumb"]["cls"]
+
+
+@needs_node
+def test_a_followed_channel_with_a_stored_logo_uses_it_as_the_fallback():
+    data = tiles(1, 1, subscription_id=7, logo=True)
+    data["tiles"][0].pop("thumb")
+    out = run(
+        open_popup(
+            {"read": ".tile .tile-fallback img"}, {"count": ".tile-fallback-letter"}, first=data
+        )
+    )
+    logo = out["reads"][".tile .tile-fallback img"]
+    assert logo["attrs"]["src"] == "/api/subscriptions/7/logo"
+    assert "tile-fallback-logo" in logo["cls"]
+    assert out["counts"][".tile-fallback-letter"] == 0
+
+
+@needs_node
+def test_a_logo_that_does_not_load_becomes_the_letter():
+    data = tiles(1, 1, subscription_id=7, logo=True)
+    data["tiles"][0].pop("thumb")
+    out = run(
+        open_popup(
+            {"fire": ".tile .tile-fallback img", "type": "error"},
+            {"count": ".tile .tile-fallback img"},
+            {"read": ".tile .tile-fallback-letter"},
+            first=data,
+        )
+    )
+    assert out["counts"][".tile .tile-fallback img"] == 0
+    assert out["reads"][".tile .tile-fallback-letter"]["text"] == "B"
+
+
+@needs_node
+def test_a_podcast_without_a_picture_falls_back_to_its_cover_or_its_letter():
+    from tests.unit.test_channel_popup_entries import FEED_LINK, episode, podcast_tiles
+
+    def episodes(**podcast):
+        data = podcast_tiles(1, **podcast)
+        data["tiles"] = [{k: v for k, v in episode(1).items() if k != "thumb"}]
+        return data
+
+    steps = [{"set": "#link", "value": FEED_LINK}, {"submit": "#form"}]
+    cover = page(
+        "/",
+        steps=[*steps, {"read": ".tile .tile-fallback img"}],
+        answers={"POST /api/podcast/tiles": episodes(subscription_id=3, logo=True)},
+    )
+    assert cover["errors"] == []
+    image = cover["reads"][".tile .tile-fallback img"]
+    assert image["attrs"]["src"] == "/api/podcasts/3/logo"
+    assert "tile-fallback-cover" in image["cls"]
+    plain = page(
+        "/",
+        steps=[*steps, {"read": ".tile .tile-fallback-letter"}],
+        answers={"POST /api/podcast/tiles": episodes()},
+    )
+    assert plain["errors"] == []
+    assert plain["reads"][".tile .tile-fallback-letter"]["text"] == "T"
+
+
+def test_the_picture_box_of_a_tile_has_its_own_surface_not_the_dialogs():
+    import re
+    from pathlib import Path
+
+    css = (Path(__file__).resolve().parents[2] / "app/ytp/static/app.css").read_text(
+        encoding="utf-8"
+    )
+    rule = re.search(r"\.tile \.search-thumb \{([^}]*)\}", css)
+    assert rule, "the tile picture box has a rule"
+    assert "background: var(--bg)" in rule.group(1)
+    dialog = re.search(r"dialog\.modal \{([^}]*)\}", css).group(1)
+    assert "background: var(--panel)" in dialog, "the surface differs from the dialog's own"
+    assert re.search(r"\.tile-loaded \.tile-fallback \{ display: none; \}", css)

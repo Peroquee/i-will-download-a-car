@@ -854,7 +854,13 @@ dialog.channel-popup { width: min(1000px, 90vw); }
 .tile-grid:empty { display: none; }
 .tile { display: grid; gap: 4px; align-content: start; min-width: 0; }
 .tile-picture { position: relative; }
-.tile .search-thumb { width: 100%; }
+.tile .search-thumb { width: 100%; background: var(--bg); }   /* --panel is the dialog's own colour: it would be a hole */
+/* The fallback of a picture that is not there (yet): the show's cover, the channel's logo or its letter,
+   in the middle of the box; the duration badge and the download icon come after it and stay on top. */
+.tile-fallback { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.tile-loaded .tile-fallback { display: none; }
+.tile-fallback .sub-logo { width: 56px; height: 56px; font-size: 24px; }
+.tile-fallback .tile-fallback-cover { height: 72%; width: auto; aspect-ratio: 1; border-radius: 6px; object-fit: cover; }
 .tile-select { position: absolute; top: 6px; left: 6px; z-index: 3; display: inline-flex; align-items: center;
   justify-content: center; width: 32px; height: 32px; }
 .tile-select input { width: 24px; height: 24px; margin: 0; cursor: pointer; accent-color: var(--ink); }
