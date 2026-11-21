@@ -102,10 +102,7 @@ def test_the_episodes_of_a_season_form_one_group_and_the_rest_keeps_its_order():
     assert out["counts"][".search-season .search-hit"] == 5  # pack + 4 releases
     # plain rows: the two films and the lone episode of the other show
     assert out["counts"][".search-hit"] - out["counts"][".search-season .search-hit"] == 3
-    assert (
-        out["reads"][".search-season-name"]["text"]
-        == "Series The Show · Season 1 · 3 episodes · pack"
-    )
+    assert out["reads"][".search-season-name"]["text"] == "The Show · Season 1 · 3 episodes"
     assert out["reads"][".search-season-pack-head"]["text"] == "Complete season"
     assert out["reads"][".search-season-pack-head"]["hidden"] is False
     toggle = out["reads"][".search-season-toggle"]
@@ -125,10 +122,7 @@ def test_the_group_sits_where_its_best_ranked_hit_was_and_a_group_of_one_is_a_pl
 @needs_node
 def test_the_title_reads_in_german_too():
     out = page_de([{"read": ".search-season-name"}], answer(*SEASON))
-    assert (
-        out["reads"][".search-season-name"]["text"]
-        == "Serie The Show · Staffel 1 · 3 Folgen · Paket"
-    )
+    assert out["reads"][".search-season-name"]["text"] == "The Show · Staffel 1 · 3 Folgen"
 
 
 def page_de(steps, first):
@@ -297,3 +291,88 @@ def test_two_sources_never_share_a_group():
     }
     out = run([{"count": ".search-season"}], first, "tpb", "other")
     assert out["counts"][".search-season"] == 0
+
+
+@needs_node
+def test_rows_inside_a_group_drop_the_series_name_and_keep_the_whole_title_as_their_name():
+    out = run(
+        [
+            {"read": ".search-season .search-hit-title"},
+            {"read": ".search-season-packs .search-hit-title"},
+            {"read": "#search-group-tpb-hits .search-hit-title"},
+        ],
+        answer(*SEASON),
+    )
+    first = out["reads"][".search-season .search-hit-title"]
+    pack = out["reads"][".search-season-packs .search-hit-title"]
+    # the pack row is the first title in the group's body; the episodes follow
+    assert pack["text"] == "S01"
+    assert pack["attrs"]["aria-label"] == "The Show S01"
+    assert pack["attrs"]["title"] == "The Show S01"
+    assert first["text"] == "S01"
+    # a plain row outside the group keeps its whole title
+    assert out["reads"]["#search-group-tpb-hits .search-hit-title"]["text"] == "Some Film 1"
+
+
+@needs_node
+def test_a_title_that_does_not_start_with_the_series_name_is_kept_whole_inside_a_group():
+    odd = ep_hit(9, 1, [5], tag="")
+    odd["title"] = "[Grp] Completely Different Release S01E05"
+    hits = [ep_hit(1, 1, [1]), ep_hit(2, 1, [2]), odd]
+    out = run(
+        [{"count": ".search-season .search-hit"}, {"read": ".search-season-body"}],
+        answer(*hits),
+    )
+    assert out["counts"][".search-season .search-hit"] == 3
+    assert (
+        "[Grp] Completely Different Release S01E05" in out["reads"][".search-season-body"]["text"]
+    )
+    assert "The Show S01E01" not in out["reads"][".search-season-body"]["text"]
+
+
+@needs_node
+def test_a_lone_episode_has_its_whole_title_until_it_joins_a_group_and_gets_it_back_never():
+    first = answer(ep_hit(1, 1, [1]), more=True)
+    more = {
+        "results": [ep_hit(10, 1, [2])],
+        "more": False,
+        "capped": False,
+        "total": None,
+        "sources": ["tpb"],
+    }
+    out = run(
+        [
+            {"read": "#search-group-tpb-hits .search-hit-title"},
+            {"click": "#search-group-tpb-more"},
+            {"release": "POST /api/search", "answer": more},
+            {"read": ".search-season .search-hit-title"},
+        ],
+        first,
+    )
+    # the first read happened before the group existed: the whole title; inside the group: short
+    assert out["reads"][".search-season .search-hit-title"]["text"] == "S01E01"
+
+
+@needs_node
+def test_a_podcast_show_row_in_the_list_still_renders_next_to_a_season_group():
+    show = {
+        "source": "tpb",
+        "item_id": "show1",
+        "title": "A Podcast",
+        "kind": "podcast",
+        "suggested_target": "podcast",
+        "suggested_metadata": {"title": "A Podcast"},
+        "subscribe": "podcast",
+        "episodes": True,
+    }
+    out = run(
+        [
+            {"count": ".search-hit-show"},
+            {"count": ".search-season"},
+            {"read": "#search-group-tpb-hits"},
+        ],
+        answer(show, ep_hit(1, 1, [1]), ep_hit(2, 1, [2])),
+    )
+    assert out["counts"][".search-hit-show"] == 1
+    assert out["counts"][".search-season"] == 1
+    assert out["reads"]["#search-group-tpb-hits"]["children"] == 2

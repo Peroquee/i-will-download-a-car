@@ -312,3 +312,39 @@ def test_other_targets_and_hits_without_a_recognition_are_unchanged():
         "episode": {"key": "x", "series": "X", "season": 1, "episodes": [1], "pack": False},
     }
     assert values(recognised, "movies") == {"title": "Some Film", "year": "2020"}
+
+
+# --- the row title inside a group ----------------------------------------------------------------
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("title", "series", "expected"),
+    [
+        ("Die Serie S01E02 HD", "Die Serie", "S01E02 HD"),
+        ("Die.Serie.S01E02.HD", "Die Serie", "S01E02.HD"),
+        ("die serie - S01E02", "Die Serie", "S01E02"),
+        ("Die_Serie_S01E02", "Die Serie", "S01E02"),
+        ("Marvel's Agents S02E01", "Marvel's Agents", "S02E01"),
+        ("The Show (2019) S01E02", "The Show", "(2019) S01E02"),
+        # no match: kept whole
+        ("Show S01E02", "Other", "Show S01E02"),
+        ("[Grp] Die Serie S01E02", "Die Serie", "[Grp] Die Serie S01E02"),
+        ("Die Serie S01E02", "", "Die Serie S01E02"),
+        ("Die Serie S01E02", None, "Die Serie S01E02"),
+        ("Die Serie", "Die Serie", "Die Serie"),  # nothing would be left
+        (
+            "Die Seriennamen S01E02",
+            "Die Serie",
+            "Die Seriennamen S01E02",
+        ),  # a longer word, not the name
+        (
+            "A.B S01E02",
+            "A (B)",
+            "A.B S01E02",
+        ),  # special characters in the name never break the match
+        ("", "Die Serie", ""),
+    ],
+)
+def test_the_row_title_inside_a_group_drops_only_a_leading_series_name(title, series, expected):
+    assert run_node(f"L.searchSeasonRowTitle({js(title)}, {js(series)})") == expected

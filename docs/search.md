@@ -289,10 +289,12 @@ which series, season and episode(s) its title names, and the page groups them.
   hit view gets `episode: {series, key, season, episodes, pack}` only when the title is recognised;
   the organizer's file parser and the adapters' own metadata are unchanged.
 * **Groups** (`Logic.searchSeasons`, in the page): inside ONE source, two or more hits with the same
-  key and season form a group, "Series X · Season 1 · 10 episodes" (" · pack" when a pack is in it).
+  key and season form a group, "X · Season 1 · 10 episodes" (a pack in it is told by its own "Complete season" line).
   One hit stays a plain row; hits that are no episodes keep exactly their order; the group sits where
   its best-ranked hit was. Inside: the pack first ("Complete season"), then the episodes by number,
-  several releases of an episode side by side in the source's order. More hits (paging, streaming)
+  several releases of an episode side by side in the source's order. A row inside a group drops the
+  series name the header says ("S01E02 HD"), so a phone shows the part that differs; the whole title
+  stays its tooltip and accessible name, and a title that does not start with the name is kept whole. More hits (paging, streaming)
   re-run the grouping, so a group grows; its selection and open state stay.
 * **Select the season:** the group's box picks ONE release per episode (the first in the source's
   order; a double episode covers both numbers and is only taken beside single releases when no

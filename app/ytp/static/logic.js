@@ -839,6 +839,21 @@
     });
   }
 
+  /* The title of a row inside a season group without the series name the header says (#149):
+     "Die.Serie S01E02 HD" under "Die Serie" is "S01E02 HD". Case does not matter, dots, underscores
+     and dashes count as the spaces between the words, and a separator after the name goes too.
+     When the title does not start with the series name, or nothing would be left, it is kept whole. */
+  function searchSeasonRowTitle(title, series) {
+    var text = String(title == null ? "" : title);
+    var words = String(series == null ? "" : series).split(/[\s._-]+/).filter(function (w) { return w !== ""; });
+    if (!words.length) return text;
+    var escaped = words.map(function (w) { return w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); });
+    var found = new RegExp("^\\s*" + escaped.join("[\\s._-]+") + "(?![0-9A-Za-z\\u00c4\\u00d6\\u00dc\\u00e4\\u00f6\\u00fc\\u00df])[\\s._:\\u2013-]*", "i").exec(text);
+    if (!found) return text;
+    var rest = text.slice(found[0].length).trim();
+    return rest === "" ? text : rest;
+  }
+
   /* "Select the season": one release per episode, the first in the source's order. A double episode
      covers both numbers, so the walk is by episode number. The pack is never part of it. */
   function searchSeasonPick(season) {
@@ -1350,6 +1365,7 @@
     searchSelectionKey: searchSelectionKey,
     searchSeasons: searchSeasons,
     searchSeasonPick: searchSeasonPick,
+    searchSeasonRowTitle: searchSeasonRowTitle,
     searchCommonTargets: searchCommonTargets,
     searchSharedFields: searchSharedFields,
     searchSummary: searchSummary,

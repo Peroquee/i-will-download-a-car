@@ -741,6 +741,7 @@
         checkbox: checkbox,
         resultNode: resultNode,
         markFollowed: markFollowed,
+        titleNode: title,
       };
       return item;
     }
@@ -872,9 +873,21 @@
 
     /* ---- the episodes of a season, grouped (#149) ---- */
 
-    function hitRow(hit) {
+    function hitRow(hit, series) {
       var runtime = hitRuntime[hitKey(hit)];
-      return runtime ? runtime.item : buildHit(hit);
+      var item = runtime ? runtime.item : buildHit(hit);
+      var made = hitRuntime[hitKey(hit)];   // a show (podcast) row has no runtime and no title to shorten
+      var node = made ? made.titleNode : null;
+      /* Inside a season group the row drops the series name the header already says, so a narrow
+         phone shows "S01E02 HD" instead of an identical cut-off "Die Serie S01E02 ..." (#149); the
+         whole title stays its tooltip and its accessible name. */
+      var shown = series ? L.searchSeasonRowTitle(hit.title, series) : hit.title;
+      if (node && node.textContent !== shown) {
+        node.textContent = shown;
+        if (shown !== hit.title) node.setAttribute("aria-label", hit.title);
+        else node.removeAttribute("aria-label");
+      }
+      return item;
     }
 
     /* The list of one source: a plain row per hit, and one season group where two or more hits are
@@ -891,8 +904,8 @@
         rt.entry = entry;
         run.list.appendChild(rt.item);
         updateSeason(rt);
-        entry.packs.forEach(function (hit) { rt.packList.appendChild(hitRow(hit)); });
-        entry.episodes.forEach(function (hit) { rt.list.appendChild(hitRow(hit)); });
+        entry.packs.forEach(function (hit) { rt.packList.appendChild(hitRow(hit, entry.series)); });
+        entry.episodes.forEach(function (hit) { rt.list.appendChild(hitRow(hit, entry.series)); });
       });
       Object.keys(seasonRuntime).forEach(function (id) {
         var rt = seasonRuntime[id];
@@ -955,10 +968,9 @@
     }
 
     function seasonTitle(entry) {
-      var parts = [t("search.season_series", { series: entry.series || "?" }),
+      var parts = [entry.series || "?",
         t("search.season_number", { season: entry.season })];
       parts.push(t(entry.count === 1 ? "search.season_episodes_one" : "search.season_episodes", { n: entry.count }));
-      if (entry.packs.length) parts.push(t("search.season_has_pack"));
       return parts.join(" \u00b7 ");
     }
 

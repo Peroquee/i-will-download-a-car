@@ -21,7 +21,7 @@ Open The Search Page
     Wait Until Keyword Succeeds    10s    0.5s    Element Should Contain    id:search-options-summary    sources
 
 The Group's Rows
-    [Documentation]    The titles of the hits inside the season group, in the order shown.
+    [Documentation]    The titles of the hits inside the season group, in the order shown (without the series name the header says).
     ${titles}=    Execute Javascript
     ...    return Array.from(document.querySelectorAll('.search-season .search-hit-title')).map(function (n) { return n.textContent; });
     RETURN    ${titles}
@@ -32,17 +32,17 @@ The Episodes Of A Season Form One Group With A Header And Sorted Rows
     ...    place (first); the pack is on top, the episodes follow by number, the two releases of episode 2 side by side.
     Search For A Season
     Element Count Should Be    css:.search-season    1
-    Element Text Should Be    css:.search-season-name    Series Die Serie · Season 1 · 4 episodes · pack
+    Element Text Should Be    css:.search-season-name    Die Serie · Season 1 · 4 episodes
     Element Should Be Visible    css:.search-season-pack-head
     Element Text Should Be    css:.search-season-pack-head    Complete season
     ${titles}=    The Group's Rows
     ${expected}=    Create List
-    ...    Die Serie S01 Komplett
-    ...    Die Serie S01E01 HD
-    ...    Die Serie S01E02 HD
-    ...    Die Serie S01E02 Untertitel
-    ...    Die Serie S01E03 HD
-    ...    Die Serie S01E04 HD
+    ...    S01 Komplett
+    ...    S01E01 HD
+    ...    S01E02 HD
+    ...    S01E02 Untertitel
+    ...    S01E03 HD
+    ...    S01E04 HD
     Should Be Equal    ${titles}    ${expected}
     # the film is the first row of the source, outside the group
     ${first}=    Get Text    xpath=(//*[@id='search-group-mediathek-hits']/li)[1]
