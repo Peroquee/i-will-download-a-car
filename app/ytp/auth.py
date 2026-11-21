@@ -117,6 +117,7 @@ POLICY: dict[tuple[str, str], str] = {
     ("POST", "/api/search/episodes"): USER,
     ("POST", "/api/search/episode-download"): USER,
     ("POST", "/api/search/download"): USER,
+    ("POST", "/api/channel/tiles"): USER,  # the channel popup (#150)
     # admins only
     ("PATCH", "/api/settings/defaults"): ADMIN,
     ("PATCH", "/api/settings/search"): ADMIN,

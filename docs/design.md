@@ -46,6 +46,7 @@ A button gets exactly one of these class sets. The guard computes the look of ev
 | `ghost small queue-handle`, `ghost small priority-toggle`, `ghost small alert-dismiss`, `ghost small modal-close` | the drag handle and the Prio switch of a waiting download, the "x" on an alert chip, the close button of a dialog | exactly `ghost small`; on a touch screen they are also 44 px wide (they are dragged and tapped, #85). With a mouse they are as high as every other small button. |
 | `search-thumb-download` | the download icon in the middle of the picture of a search result with a thumbnail (#135, #139) | a round icon on `--scrim`, 48 px on a computer, 54 px on a phone and on touch; only that button |
 | `search-group-toggle` | the name of a source in its sticky search header (#139) | plain clickable text with a chevron: no frame, no fill, ink; 32 px high on a computer, 44 px on a phone; only that button |
+| `search-channel-link` | the channel name of a YouTube hit in a search row, which opens the channel's popup with all its videos (#150) | plain text in the link colour (gold, like the "Source" link): no frame, no fill, 12 px; 24 px high on a computer, 44 px on a phone; only that button |
 | `nav-toggle`, `nav-howto`, `nav-menu` | the navigation's own buttons (sub-menu toggle, how-to entry, the phone's menu button) | as in `app.css`; only the navigation uses them |
 
 Rules for buttons:
@@ -215,6 +216,33 @@ card, so a person learns it once. The guard (`15_design`, rule block `dialogs` i
 centred, not 10 vh from the top, not rounded (8 to 12 px), has the wrong width (560 to 720 px, or the
 screen minus 32 px), has no close button with a name in its header, has a footer whose buttons are
 not on the right, a body that does not scroll by itself, or reaches the bottom edge of the screen.
+
+## The tile grid (the channel popup, #150)
+
+A **new pattern**, because nothing else in the app lists many things with a picture each in a grid. The
+search rows (#135) show one hit per line; the popup that opens from a YouTube hit's channel name shows every
+video of the channel, so a grid is what a person expects from a channel page.
+
+- It is a `dialog.modal` (#140): header with the channel's name (its logo when the account follows it)
+  and the close button, a body that scrolls, a footer with "Close" and the primary "Download (n)". Width
+  as every dialog (the guard keeps 560 to 720 px).
+- The grid is `ul.tile-grid`: `repeat(auto-fill, minmax(190px, 1fr))` (three columns in the dialog), **two
+  columns on a phone (360 px)**. No card and no frame around a tile (lines, not frames); a tile is its
+  picture, the title (two lines at most, the whole title is the tooltip), one small line ("3 weeks ago ·
+  1.2M views", "Live stream" for a finished stream) and, when it applies, "Already downloaded" (green) or
+  "Queued" (warn colour).
+- The picture is the search row's `.search-thumb` box (same loading, same missing-picture box, the duration
+  badge) and the round `search-thumb-download` icon on it: **no new button variant for it**. The tick box
+  sits on the picture's top left corner and is the row checkbox (`.search-select`, ink mark).
+- The switch "Videos | Livestreams" is two `ghost small` buttons with `aria-pressed`; the pressed one has
+  the existing "switched on" look (the Prio switch's). It shows only when the channel has finished live
+  streams.
+- More tiles load when the end of the list comes into view (a 24-tile page at a time); the "Load more"
+  button is the same thing for the keyboard and for a browser without the observer.
+- The channel name that opens the popup is `search-channel-link`: plain text in the link colour, no frame,
+  12 px, 24 px high with a mouse and 44 px on a phone; only that button (listed in the table above).
+- Guard screens: `search-results-channel-link`, `channel-popup`, `channel-popup-streams`,
+  `channel-popup-selected`, on a computer and on a phone.
 
 ## Download again (#138)
 

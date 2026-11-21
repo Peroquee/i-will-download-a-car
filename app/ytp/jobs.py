@@ -179,6 +179,29 @@ def submit_job(
         return Job.from_row(row), outcome
 
 
+def states_for(db: Database, job_type: str, external_ids: list[str]) -> dict[str, str]:
+    """The jobs the system already has for these things, by external id, for the "already
+    downloaded" mark of a tile (#150): `done` (finished; may be offered again, #138), `active`
+    (queued, downloading or being filed). A failed or cancelled job is no mark: it can be sent
+    again. One query, never the SQL text of a caller."""
+    wanted = list(dict.fromkeys(external_ids))
+    states: dict[str, str] = {}
+    for start in range(0, len(wanted), 400):
+        chunk = wanted[start : start + 400]
+        marks = ",".join("?" for _ in chunk)
+        rows = db.query(
+            f"SELECT external_id, status FROM jobs WHERE type = ? AND external_id IN ({marks})",
+            (job_type, *chunk),
+        )
+        for row in rows:
+            status = row["status"]
+            if status == "done":
+                states[row["external_id"]] = "done"
+            elif status in ("queued", "downloading", "organizing"):
+                states[row["external_id"]] = "active"
+    return states
+
+
 def can_redownload(job: Job) -> bool:
     """May a person ask to download this job again? (#138; one place for every answer.)"""
     return job.status in REDOWNLOADABLE

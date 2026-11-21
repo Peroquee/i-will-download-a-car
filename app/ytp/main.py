@@ -25,6 +25,7 @@ from .backcatalog import Backcatalog, BackcatalogManager
 from .bodylimit import BodyLimitMiddleware
 from .channel_images import LOOKUP_INTERVAL_SECONDS as CHANNEL_IMAGES_SECONDS
 from .channel_images import ChannelImageService
+from .channel_tiles import ChannelTiles
 from .channel_videos import ChannelLister
 from .channels import ChannelResolver
 from .clients.jellyfin import JellyfinClient, LibraryRefresher
@@ -106,6 +107,7 @@ class AppState:
     internet: InternetChecker | None = None
     youtube: YoutubeProbe | None = None
     channels: ChannelResolver | None = None
+    channel_tiles: ChannelTiles | None = None
     youtube_worker: YoutubeWorker | None = None
     youtube_worker_thread: threading.Thread | None = None
     podcast_worker_thread: threading.Thread | None = None
@@ -374,6 +376,7 @@ def _start_scheduler(state: AppState, settings: Settings) -> None:
             run_immediately=True,
         )
     lister = ChannelLister(state.youtube, cookie_file=youtube_cookies.cookie_path(settings))
+    state.channel_tiles = ChannelTiles(lister)  # the popup's tiles (#150)
     # The poller also serves the "check now" button, so it exists even when the schedule is off.
     state.poller = SubscriptionPoller(
         state.db,

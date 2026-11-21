@@ -45,6 +45,24 @@ episode" for why there is no `folder.jpg` from a thumbnail there).
   (without the address's query string) and never fails the download, the filing, the subscription
   or a poll. No YouTube cookies, no workaround for the bot check ("YouTube wants proof...").
 
+## The channel popup (#150)
+
+`ChannelLister.list_tiles(channel_id, tab, limit)` lists one tab of a channel for the popup: the flat
+listing of #137 (same yt-dlp restrictions, proxy and slots, no request per video) with yt-dlp's
+`extractor_args` `youtubetab:approximate_date`, which turns YouTube's own "3 weeks ago" into a coarse
+`timestamp` (days to weeks; several videos can share one). The popup shows it the way YouTube does,
+relative ("vor 3 Wochen"), and the data says `approx: true`.
+
+* **Tabs:** `videos` (no Shorts, no streams) and `streams` (live streams; a channel without live streams
+  has no Streams tab: `available: false`, no error). The Shorts tab is never asked for.
+* **Rules** (`video_filter.tile_skip_reason`): Shorts never; **finished live streams** (`was_live`) are
+  shown; running (`is_live`, `post_live`), upcoming streams and premieres are not. The poller's own rules
+  (`skip_reason`) are unchanged and still skip every stream.
+* **Paged and cached** (`channel_tiles.py`): 24 tiles a page, at most 1000 per channel; a listing is kept
+  ten minutes and grown on demand (it asks yt-dlp for more entries than the last time), so scrolling does
+  not list the channel again; one listing at a time per channel and tab. A bot check is not worked around:
+  the popup says it clearly.
+
 ## Probe: `POST /api/youtube/probe`
 
 ```bash

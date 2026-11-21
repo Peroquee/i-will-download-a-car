@@ -1,0 +1,379 @@
+/* The channel popup (issue #150): every video of a YouTube channel as tiles, newest first, in a
+   `dialog.modal` (docs/design.md, "The dialog" and "The tile grid").
+
+   Everything the server says about a tile is a hit of the search (the same fields), so the tiles go
+   into the one download dialog (#140) as they are and nothing here sends a download itself: the
+   page names the channel by a subscription or a hit of a recent search, never by a channel id, and
+   every picture is the app's own `/api/search/thumb` route (the browser fetches nothing from
+   YouTube). The server pages the list (24 tiles, scrolling loads the next page), marks what is
+   already downloaded or queued (#138) and says whether the channel has a Streams tab (finished
+   live streams): then a switch "Videos | Livestreams" shows, else it stays hidden. Shorts are never
+   in the list.
+
+   `create(options)` returns `{open, close, isOpen, onResult, refreshLanguage}`; the search page
+   (search.js) owns it and hands it the pieces it shares: `thumb(hit, button)` (the picture box),
+   `icon()` (the download arrow), `download(hits, opener)` (the one download dialog). */
+(function (root) {
+  "use strict";
+
+  var L = root.Logic;
+  var Modal = root.Modal;
+  var Collapse = root.Collapse;
+  var TABS = ["videos", "streams"];
+
+  function create(o) {
+    var t = o.t;
+    var $ = o.$;
+    var dialog = $("channel-popup");
+    var state = null;   // the open popup: {spec, tab, tabs, selected, opener, nodes, streams}
+    var observer = null;
+
+    function el(tag, className, text) {
+      var node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text != null) node.textContent = text;
+      return node;
+    }
+
+    function keyOf(hit) { return L.searchSelectionKey(hit); }
+    function current() { return state.tabs[state.tab]; }
+
+    function newTab() {
+      return { hits: [], more: false, loading: false, loaded: false, failed: "", available: true };
+    }
+
+    function isOpen() { return !!dialog.open; }
+
+    /* ------------------------------------------------------------ the header and the footer */
+
+    function setTitle() {
+      var name = state.name || "";
+      $("cp-title").textContent = name;
+      var logo = $("cp-logo");
+      var id = state.subscriptionId;
+      if (id && state.logo) {
+        $("cp-logo-img").setAttribute("src", "/api/subscriptions/" + encodeURIComponent(id) + "/logo");
+        logo.hidden = false;
+      } else {
+        $("cp-logo-img").removeAttribute("src");
+        logo.hidden = true;
+      }
+    }
+
+    function selectedHits() {
+      var hits = [];
+      TABS.forEach(function (tab) {
+        state.tabs[tab].hits.forEach(function (hit) {
+          if (state.selected[keyOf(hit)] === true) hits.push(hit);
+        });
+      });
+      return hits;
+    }
+
+    function updateFooter() {
+      var n = selectedHits().length;
+      var button = $("cp-download");
+      button.textContent = t("popup.download_n", { n: n });
+      button.disabled = n === 0 || !!state.busy;
+    }
+
+    function setStatus(text) { $("cp-status").textContent = text || ""; }
+
+    function errorText(reply) {
+      var data = reply && reply.data ? reply.data : {};
+      if (data.kind === "bot_check") return t("popup.bot_check");
+      if (typeof data.detail === "string" && data.detail) return data.detail;
+      return t("popup.failed");
+    }
+
+    function updateTabs() {
+      var show = state.streams === true;
+      $("cp-tabs").hidden = !show;
+      TABS.forEach(function (tab) {
+        $("cp-tab-" + tab).setAttribute("aria-pressed", state.tab === tab ? "true" : "false");
+      });
+    }
+
+    function updateMore() {
+      var tab = current();
+      $("cp-more").hidden = !tab.more || tab.loading;
+      $("cp-more").disabled = tab.loading;
+    }
+
+    /* ------------------------------------------------------------ one tile */
+
+    function dateText(hit) {
+      if (typeof hit.published !== "number" || !isFinite(hit.published)) return "";
+      return L.relativeDate(hit.published, Date.now() / 1000, o.lang());
+    }
+
+    function buildTile(hit) {
+      var key = keyOf(hit);
+      var item = el("li", "tile");
+      if (hit.state) item.setAttribute("data-state", hit.state);
+      var button = el("button", "search-download search-thumb-download");
+      button.type = "button";
+      button.setAttribute("aria-haspopup", "dialog");
+      var label = t("search.download_title", { title: hit.title });
+      button.setAttribute("aria-label", label);
+      button.title = label;
+      button.appendChild(o.icon());
+      button.addEventListener("click", function () { o.download([hit], button); });
+      var picture = el("div", "tile-picture");
+      picture.appendChild(o.thumb(hit, button));
+      var box = el("label", "tile-select");
+      var check = el("input");
+      check.type = "checkbox";
+      check.className = "search-select tile-check";
+      check.checked = state.selected[key] === true;
+      check.setAttribute("aria-label", t("search.select_hit", { title: hit.title }));
+      check.addEventListener("change", function () {
+        if (check.checked) state.selected[key] = true;
+        else delete state.selected[key];
+        updateFooter();
+      });
+      box.appendChild(check);
+      picture.appendChild(box);
+      item.appendChild(picture);
+      var title = el("h3", "tile-title", hit.title);
+      title.title = hit.title;
+      item.appendChild(title);
+      var meta = [];
+      if (hit.live === true) meta.push(t("popup.live"));
+      var date = dateText(hit);
+      if (date) meta.push(date);
+      if (typeof hit.views === "number" && isFinite(hit.views)) {
+        meta.push(t("popup.views", { n: L.compactCount(hit.views, o.lang()) }));
+      }
+      var line = el("p", "tile-meta", meta.join(" · "));
+      item.appendChild(line);
+      var mark = el("p", "tile-state");
+      mark.setAttribute("role", "status");
+      item.appendChild(mark);
+      var runtime = { item: item, check: check, mark: mark, meta: line, hit: hit };
+      state.nodes[key] = runtime;
+      showMark(runtime);
+      return item;
+    }
+
+    function showMark(runtime) {
+      var hit = runtime.hit;
+      runtime.mark.className = "tile-state";
+      if (runtime.result) {
+        runtime.mark.textContent = runtime.result.text;
+        runtime.mark.className = "tile-state result" + (runtime.result.kind ? " " + runtime.result.kind : "");
+      } else if (hit.state === "done") {
+        runtime.mark.textContent = t("popup.state_done");
+      } else if (hit.state === "active") {
+        runtime.mark.textContent = t("popup.state_active");
+      } else {
+        runtime.mark.textContent = "";
+      }
+    }
+
+    function render() {
+      var grid = $("cp-grid");
+      grid.textContent = "";
+      state.nodes = {};
+      var tab = current();
+      tab.hits.forEach(function (hit) { grid.appendChild(buildTile(hit)); });
+      statusFor(tab);
+      updateTabs();
+      updateMore();
+      updateFooter();
+    }
+
+    function statusFor(tab) {
+      $("cp-error").textContent = tab.failed || "";
+      if (tab.loading && !tab.hits.length) setStatus(t("popup.loading"));
+      else if (tab.loaded && !tab.hits.length && !tab.failed) {
+        setStatus(t(state.tab === "streams" ? "popup.empty_streams" : "popup.empty"));
+      } else setStatus("");
+    }
+
+    /* ------------------------------------------------------------ loading */
+
+    function body(tabName) {
+      var spec = state.spec;
+      var body = {};
+      if (spec.subscription != null) body.subscription = spec.subscription;
+      else { body.source = spec.source; body.item_id = spec.item_id; }
+      body.tab = tabName;
+      body.offset = state.tabs[tabName].hits.length;
+      body.limit = 24;
+      return body;
+    }
+
+    /* The next page of one tab. Resolves when it is in; a failure is the tab's message, the tiles
+       that are there stay. */
+    function load(tabName) {
+      var tab = state.tabs[tabName];
+      if (tab.loading) return Promise.resolve();
+      var mine = state;
+      tab.loading = true;
+      tab.failed = "";
+      if (state.tab === tabName) { statusFor(tab); updateMore(); }
+      return o.post("/api/channel/tiles", body(tabName)).then(function (reply) {
+        if (state !== mine) return;
+        tab.loading = false;
+        tab.loaded = true;
+        var data = reply && reply.data ? reply.data : {};
+        if (reply.status !== 200) {
+          tab.failed = errorText(reply);
+          if (tabName === "streams") { state.streams = false; }
+        } else {
+          var known = {};
+          tab.hits.forEach(function (hit) { known[keyOf(hit)] = true; });
+          var fresh = (Array.isArray(data.tiles) ? data.tiles : []).filter(function (hit) {
+            return hit && typeof hit === "object" && !known[keyOf(hit)];
+          });
+          tab.hits = tab.hits.concat(fresh);
+          tab.more = data.more === true;
+          tab.available = data.available !== false;
+          var info = data.channel && typeof data.channel === "object" ? data.channel : {};
+          if (!state.name && typeof info.name === "string") state.name = info.name;
+          if (info.subscription_id) { state.subscriptionId = info.subscription_id; state.logo = info.logo === true; }
+          setTitle();
+          if (tabName === "streams") {
+            state.streams = tab.available && (tab.hits.length > 0 || tab.more);
+          }
+          if (state.tab === tabName) {
+            var grid = $("cp-grid");
+            fresh.forEach(function (hit) { grid.appendChild(buildTile(hit)); });
+            keepFilling();
+          }
+        }
+        if (state.tab === tabName) { statusFor(tab); updateMore(); updateFooter(); }
+        updateTabs();
+        if (tabName === "videos" && !tab.failed && !state.askedStreams) {
+          state.askedStreams = true;
+          load("streams");   // quietly: only to know whether the switch is shown
+        }
+      }).catch(function () {
+        if (state !== mine) return;
+        tab.loading = false;
+        tab.failed = t("popup.failed");
+        if (state.tab === tabName) { statusFor(tab); updateMore(); }
+      });
+    }
+
+    function more() {
+      var tab = current();
+      if (tab.more && !tab.loading) load(state.tab);
+    }
+
+    /* The observer only fires when the sentinel comes into view; when a page is too short to push it
+       out of view (a wide screen, a few tiles), the next page is asked for at once. */
+    function keepFilling() {
+      if (typeof root.setTimeout !== "function") return;
+      root.setTimeout(function () {
+        var sentinel = $("cp-sentinel");
+        var body = $("cp-body");
+        if (!state || !current().more || current().loading || !isOpen()) return;
+        if (typeof sentinel.getBoundingClientRect !== "function") return;
+        var box = sentinel.getBoundingClientRect();
+        var frame = body.getBoundingClientRect();
+        if (frame.height > 0 && box.top <= frame.bottom + 240) more();
+      }, 60);
+    }
+
+    function watch() {
+      if (observer) { observer.disconnect(); observer = null; }
+      if (typeof root.IntersectionObserver !== "function") return;   // the button does it
+      observer = new root.IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) { if (entry.isIntersecting && state) more(); });
+      }, { root: $("cp-body"), rootMargin: "0px 0px 240px 0px" });
+      observer.observe($("cp-sentinel"));
+    }
+
+    function switchTab(tabName) {
+      if (!state || state.tab === tabName) return;
+      state.tab = tabName;
+      var tab = current();
+      render();
+      if (!tab.loaded && !tab.loading) load(tabName);
+    }
+
+    /* ------------------------------------------------------------ open and close */
+
+    /* `spec`: {subscription: id} or {source, item_id} (the hit whose channel it is), `name` for the
+       header while the first page is loading, `logo` when it has one (a subscription id too). */
+    function open(spec, opener) {
+      if (isOpen() || !spec) return;
+      state = {
+        spec: spec, name: spec.name || "", tab: "videos",
+        tabs: { videos: newTab(), streams: newTab() }, selected: {}, opener: opener || null,
+        nodes: {}, streams: null, askedStreams: false, busy: false,
+        subscriptionId: spec.subscription_id || spec.subscription || null, logo: spec.logo === true,
+      };
+      setTitle();
+      render();
+      document.body.classList.add("modal-open");
+      Modal.open(dialog);
+      watch();
+      $("cp-close").focus();
+      load("videos");
+    }
+
+    function afterClose() {
+      if (observer) { observer.disconnect(); observer = null; }
+      var back = state && state.opener;
+      state = null;
+      $("cp-grid").textContent = "";
+      document.body.classList.remove("modal-open");
+      if (back && typeof back.focus === "function" && document.body.contains(back)) back.focus();
+    }
+
+    function close() { Modal.close(dialog); }
+
+    dialog.addEventListener("close", function () { if (state) afterClose(); });
+    Modal.attach(dialog);
+    $("cp-close").addEventListener("click", close);
+    $("cp-cancel").addEventListener("click", close);
+    $("cp-more").addEventListener("click", more);
+    TABS.forEach(function (tab) {
+      $("cp-tab-" + tab).addEventListener("click", function () { switchTab(tab); });
+    });
+    $("cp-download").addEventListener("click", function () {
+      var hits = selectedHits();
+      if (hits.length) o.download(hits, $("cp-download"));
+    });
+    /* The download dialog opens on top and unlocks the page behind when it closes; the popup is
+       still open then. */
+    var downloadDialog = $("download-dialog");
+    if (downloadDialog) {
+      downloadDialog.addEventListener("close", function () {
+        if (state) document.body.classList.add("modal-open");
+        if (state) updateFooter();
+      });
+    }
+
+    /* The download dialog wrote a result for a hit (queued, already downloaded, failed). */
+    function onResult(hit, text, kind) {
+      if (!state) return;
+      var runtime = state.nodes[keyOf(hit)];
+      if (!runtime) return;
+      runtime.result = text ? { text: text, kind: kind } : null;
+      showMark(runtime);
+    }
+
+    function setBusy(busy) {
+      if (!state) return;
+      state.busy = !!busy;
+      updateFooter();
+    }
+
+    function refreshLanguage() {
+      if (!state) return;
+      setTitle();
+      render();
+    }
+
+    return {
+      open: open, close: close, isOpen: isOpen, onResult: onResult, setBusy: setBusy,
+      refreshLanguage: refreshLanguage, selected: function () { return state ? selectedHits() : []; },
+    };
+  }
+
+  root.ChannelPopup = { create: create };
+})(window);

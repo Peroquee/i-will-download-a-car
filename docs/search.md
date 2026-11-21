@@ -270,6 +270,21 @@ The Download button opens the download dialog with the metadata fields (title/ye
 download address. Changes to `static/search.js` keep the CSP (`script-src 'self'`, no inline
 code) as it is.
 
+## The channel popup (#150)
+
+The channel name of a YouTube hit opens a popup with every video of the channel as tiles (thumbnail,
+title, duration, date), newest first. The design is in [design.md](design.md#the-tile-grid-the-channel-popup-150);
+the rules of the listing in [youtube.md](youtube.md#the-channel-popup-150).
+
+* **Route:** `POST /api/channel/tiles` `{subscription | source + item_id, tab, offset, limit}`; the page
+  names the channel by a subscription it follows (an admin: any) or by a hit of a recent search, never by
+  a channel id. A tile is a hit of the search (the same fields) plus `views`, `approx`, `live` and the
+  `state` (`done` / `active`, #138), so it goes into the one download dialog (#140) unchanged: the
+  downloads use `POST /api/search/download` with the checks of every search download.
+* **Pictures** are the search's own `/api/search/thumb`: each tile's picture address is rebuilt from its
+  validated video id and put into the search's thumbnail index (only an https address on the source's own
+  thumbnail hosts is kept; a tile never widens them). The browser fetches nothing from YouTube.
+
 ## Thumbnails (issue #135)
 
 A hit of a source with pictures (YouTube, Internet Archive, Wikimedia Commons, LibriVox) is shown

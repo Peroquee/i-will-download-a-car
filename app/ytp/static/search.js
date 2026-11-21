@@ -50,6 +50,7 @@
     var selected = {};         // selection key -> true
     var bulkRunning = false;   // a download of the dialog is running (nothing else loads meanwhile)
     var sd = null;             // the download dialog's search part (search_dialog.js)
+    var popup = null;          // the channel popup (channel_popup.js, #150)
     var hitRuntime = {};       // selection key -> the DOM nodes of one hit
 
     function el(tag, className, text) {
@@ -65,6 +66,7 @@
 
     /* The result line under a hit's row, written by the download dialog for each hit it sends. */
     function onHitResult(hit, text, kind) {
+      if (popup) popup.onResult(hit, text, kind);   // the channel popup's tile of the same hit (#150)
       var runtime = hitRuntime[hitKey(hit)];
       if (!runtime) return;
       runtime.resultNode.textContent = text;
@@ -243,9 +245,15 @@
       t: t, $: $, dialog: ctx.dialog, post: ctx.post, refreshJobs: ctx.refreshJobs,
       errorText: errorText, onHitResult: onHitResult,
       subscribeBlock: ctx.subscribeBlock, subscribeAfter: ctx.subscribeAfter, onFollowed: onFollowed,
-      onBatchStart: function () { bulkRunning = true; updateGroupControls(); updateBulk(); },
+      onBatchStart: function () {
+        bulkRunning = true;
+        if (popup) popup.setBusy(true);
+        updateGroupControls();
+        updateBulk();
+      },
       onBatchDone: function (counts, total) {
         bulkRunning = false;
+        if (popup) popup.setBusy(false);
         updateGroupControls();
         updateBulk();
         if (total > 1) setBulkSummary(counts);
@@ -371,6 +379,14 @@
       svg.appendChild(path);
       return svg;
     }
+
+    /* The channel popup (#150): every video of a YouTube channel as tiles, from a hit's channel name
+       (here), the subscriptions page and the input page (app.js, through `openChannel`). It shares
+       the picture box, the icon and the one download dialog with the results above. */
+    popup = window.ChannelPopup && $("channel-popup") ? window.ChannelPopup.create({
+      t: t, $: $, lang: function () { return ctx.lang(); }, post: ctx.post,
+      thumb: buildThumb, icon: downloadIcon, download: openDownload,
+    }) : null;
 
     /* ------------------------------------------------ podcasts and subscriptions (#136) */
 
@@ -664,10 +680,24 @@
       }
       var extra = L.searchMeta(hit, ctx.lang(), { noDuration: withThumb });
       /* The creator of a hit, when the source named one (a YouTube video's channel, #139): plain
-         text from the server, set with textContent like every other field. */
+         text from the server, set with textContent like every other field. The channel of a YouTube
+         video is a button that opens the channel's popup with all its videos (#150). */
       var who = hit.suggested_metadata
         && (hit.suggested_metadata.channel || hit.suggested_metadata.author);
-      if (typeof who === "string" && who) extra = extra ? who + " \u00b7 " + extra : who;
+      var channelLink = null;
+      if (typeof who === "string" && who && popup && hit.subscribe === "channel") {
+        channelLink = el("button", "search-channel-link", who);
+        channelLink.type = "button";
+        channelLink.id = "search-channel-" + hitId;
+        channelLink.setAttribute("aria-haspopup", "dialog");
+        channelLink.setAttribute("aria-label", t("popup.open_title", { name: who }));
+        channelLink.addEventListener("click", function () {
+          popup.open({ source: hit.source, item_id: hit.item_id, name: who }, channelLink);
+        });
+        sub.appendChild(channelLink);
+      } else if (typeof who === "string" && who) {
+        extra = extra ? who + " \u00b7 " + extra : who;
+      }
       if (extra) sub.appendChild(el("p", "search-hit-meta", extra));
 
       /* Only a page address on the source's own, allowed hosts becomes a link. */
@@ -1357,6 +1387,7 @@
       else renderOptions();
       if (groups) renderResults();
       else updateBulk();
+      if (popup) popup.refreshLanguage();
       if (lastStatus && lastStatus.key) setStatus(lastStatus.key, lastStatus.vars, lastStatus.kind);
       else if (lastStatus) setStatusText(lastStatus.text, lastStatus.kind);
       if (lastBulkStatus && lastBulkStatus.summary) {
@@ -1393,6 +1424,8 @@
       dialogClosed: function () { if (sd) sd.closed(); },
       releaseDialog: function () { if (sd) sd.release(); },
       ownsDialog: function () { return !!sd && sd.isMine(); },
+      /* the channel popup for the other pages (#150): {subscription: id} or {source, item_id} */
+      openChannel: function (spec, opener) { if (popup) popup.open(spec, opener); },
     };
   }
 

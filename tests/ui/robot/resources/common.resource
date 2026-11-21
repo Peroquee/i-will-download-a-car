@@ -426,6 +426,12 @@ Search For Posters
     Wait Until Keyword Succeeds    20s    0.5s
     ...    Element Attribute Value Should Be    id:search-results    aria-busy    false
 
+The Tile Pictures Have Arrived
+    [Documentation]    Every picture of the channel popup's tiles has loaded (the stand-in serves a solid colour).
+    ${done}=    Execute Javascript
+    ...    return Array.from(document.querySelectorAll('#cp-grid img')).length > 0 && Array.from(document.querySelectorAll('#cp-grid img')).every(function (i) { return i.complete; });
+    Should Be True    ${done}
+
 Search For Podcasts
     [Documentation]    The query the podcast source answers ("podcasts"); the Archive answers it too, so its YouTube-like hit is
     ...    on the page as well (#136).
