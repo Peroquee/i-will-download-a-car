@@ -131,10 +131,15 @@ Every Download Dialog Follows The Design
     Select Checkbox    id:ch-whole
     Audit The Screen    ${kind}    dialog-channel
     Close The Dialog
+    Close The Channel Popup
     Open The Dialog    https://example.org/feed.xml    feed
     Wait Until Keyword Succeeds    20s    0.5s    Textfield Value Should Be    id:f-podcast    Seeded Podcast
     Audit The Screen    ${kind}    dialog-feed
     Close The Dialog
+    # The popup behind it: a podcast's episodes as tiles with "Subscribe" at the top (#150).
+    Wait Until Keyword Succeeds    10s    0.5s    The Visible Tile Pictures Have Arrived
+    Audit The Screen    ${kind}    channel-popup-podcast
+    Close The Channel Popup
     # The question of a link that is already downloaded (#138): the dialog's notice, "Download again" and "No".
     Stage Answer    /api/youtube/download    200    ${ASKED}    method=POST
     Reload Page

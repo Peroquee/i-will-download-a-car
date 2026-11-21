@@ -103,17 +103,17 @@ ${CONSOLE_IGNORE}    /api/search/download - Failed to load resource: the server 
 The Search Shows Three Hits And Warns About The Failing Source
     [Tags]    c43
     ${boxes}=    Source Boxes
-    # Eight fake sources since the pictures (#135) and podcasts (#136) sources: six are on, one is
-    # switched off and one has no API key.
-    Should Be Equal As Integers    ${boxes}    8
+    # Nine fake sources since the pictures (#135), podcasts (#136) and YouTube (#150) sources: seven are on,
+    # one is switched off and one has no API key.
+    Should Be Equal As Integers    ${boxes}    9
     Element Attribute Value Should Be    id:search-options-toggle    aria-expanded    false
     Element Should Not Be Visible    id:search-options-panel
-    Element Text Should Be    id:search-options-summary    6 sources
+    Element Text Should Be    id:search-options-summary    7 sources
     Open The Search Options
     ${disabled}=    Get Element Count    css:#search-sources input:disabled
     Should Be Equal As Integers    ${disabled}    2
     ${checked}=    Checked Sources
-    Should Be Equal As Integers    ${checked}    6
+    Should Be Equal As Integers    ${checked}    7
     Search For Bunny
     Element Should Be Focused    id:search-status
     Element Should Contain    id:search-status    hits
@@ -325,7 +325,7 @@ Load All Gets Every Hit Of A Source And Select All Takes Them
     Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='archive']
     Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='slow']
     Click Button    id:search-options-toggle
-    Element Text Should Be    id:search-options-summary    4 sources
+    Element Text Should Be    id:search-options-summary    5 sources
     Press Key    id:search-query    \\13
     Wait Until Keyword Succeeds    20s    0.5s    Group Should Hold Hits    many    10
     Wait For The Search To Finish

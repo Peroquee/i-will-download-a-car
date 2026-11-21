@@ -171,7 +171,10 @@ async def tiles(body: TilesRequest, request: Request) -> JSONResponse:
     # subscription has no hit, so its tiles are YouTube's.
     source = body.source if body.subscription is None else SOURCE
     results = [_result(entry, source or SOURCE, channel_id, name) for entry in page.tiles]
-    kept = service.remember_hits(source or SOURCE, results)
+    try:
+        kept = service.remember_hits(source or SOURCE, results)
+    except UnknownSource:
+        return problem(503, "the YouTube search source is not available; see /health")
     states = await asyncio.to_thread(
         jobs.states_for, db, JOB_TYPE, [job_external_id(r.item_id) for r in kept]
     )

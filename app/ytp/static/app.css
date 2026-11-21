@@ -844,6 +844,8 @@ dialog.channel-popup { width: min(1000px, 90vw); }
 .channel-popup .modal-head .modal-close { margin-left: auto; }
 .channel-popup-logo { flex: 0 0 auto; }
 .channel-popup-logo img { display: block; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.channel-popup-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.channel-popup-toolbar[hidden], .channel-popup-tabs[hidden] { display: none; }
 .channel-popup-tabs { display: flex; gap: 8px; }
 .channel-popup .modal-body { align-content: start; }
 .channel-popup .modal-foot { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }

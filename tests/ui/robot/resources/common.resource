@@ -110,8 +110,23 @@ Open The Dialog
     [Arguments]    ${link}    ${kind}
     Input Text    id:link    ${link}
     Submit The Form
+    # A channel link and a feed link open the popup with all videos / episodes (#150); its "Subscribe" opens this
+    # dialog. The popup stays open behind it (Close The Channel Popup).
+    IF    '${kind}' in ('channel', 'feed')
+        Wait Until Element Is Visible    id:cp-subscribe    timeout=15s
+        Click Button    id:cp-subscribe
+    END
     Wait Until Element Is Visible    id:download-dialog    timeout=15s
     Wait Until Element Is Visible    id:dl-${kind}    timeout=15s
+
+Close The Channel Popup
+    [Documentation]    Esc closes the popup when it is open (the page behind it is not usable while it is).
+    ${open}=    Run Keyword And Return Status    Element Should Be Visible    id:channel-popup
+    IF    ${open}
+        Press Keys    NONE    ESCAPE
+        Wait Until Element Is Not Visible    id:channel-popup
+        Wait For The Collapse
+    END
 
 Tick The Subscription If It Is Offered
     [Documentation]    The video dialog's "Subscribe to the channel" (#144): a channel the account follows already says so

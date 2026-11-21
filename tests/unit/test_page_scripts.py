@@ -61,6 +61,15 @@ ANSWERS = {
         "vpn": {"current": {"state": "ok"}, "history": []},
     },
     "POST /api/youtube/probe": PROBE,
+    # the popup of a channel / feed link (#150): no tiles, "Subscribe" opens the options
+    "POST /api/channel/tiles": {
+        "tiles": [],
+        "more": False,
+        "available": False,
+        "tab": "videos",
+        "channel": {},
+    },
+    "POST /api/podcast/tiles": {"tiles": [], "more": False, "podcast": {}},
     "POST /api/youtube/download": {
         "id": 1,
         "video_id": "aqz-KE-bpKQ",
@@ -96,9 +105,29 @@ def page(path="/", hash_="", language="en-US", steps=None, answers=None) -> dict
 MAGNET_LINK = "magnet:?xt=urn:btih:" + "a" * 40
 
 
+_CHANNEL_LINK = re.compile(r"^https?://([a-z0-9-]+\.)*youtube\.com/(channel/UC|@|c/|user/)", re.I)
+
+
+def opens_a_popup(link):
+    """A channel link and a podcast feed link open the popup with all videos / episodes (#150); a
+    video link and a magnet link open the download dialog."""
+    text = link.strip().lower()
+    if text.startswith("magnet:"):
+        return False
+    if _CHANNEL_LINK.match(link.strip()):
+        return True
+    if "youtube.com" in text or "youtu.be" in text:
+        return False
+    return text.startswith(("http://", "https://"))
+
+
 def open_dialog(link, *more):
-    """Paste an address and press "Continue": the download dialog (#140) opens."""
-    return [{"set": "#link", "value": link}, {"submit": "#form"}, *more]
+    """Paste an address and press "Continue": the download dialog (#140) opens. For a channel or a
+    feed link that is the popup's "Subscribe" (#150): its options are this same dialog."""
+    steps = [{"set": "#link", "value": link}, {"submit": "#form"}]
+    if opens_a_popup(link):
+        steps.append({"click": "#cp-subscribe"})
+    return [*steps, *more]
 
 
 def submit_dialog(*more):

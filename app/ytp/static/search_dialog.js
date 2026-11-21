@@ -150,6 +150,103 @@
       });
     }
 
+    /* The episodes a podcast popup selected (#150): the input page's own episode route, one request
+       after another, each tile gets its line, and "already downloaded" is ONE question at the end (the
+       search's batch asks the same, #138). The feed address is the page's (a pasted link or a
+       subscription's own); the app reads the feed itself and finds each episode by its key. */
+    function openEpisodes(podcast, episodes, opener, report) {
+      if (dialog.isOpen()) return;
+      state = {
+        mode: "episodes", podcast: podcast, episodes: episodes.slice(), report: report, sections: [],
+        count: episodes.length, running: false, finished: false, name: podcast.title || "",
+        counts: { queued: 0, duplicate: 0, failed: 0, reason: "" },
+      };
+      dialog.showKind("search");
+      dialog.showFields([]);
+      dialog.setTitle(t("popup.dialog_title", { n: episodes.length }));
+      dialog.setSource(podcast.title || "");
+      dialog.setNotice("");
+      dialog.setError("");
+      dialog.setLookup("", false);
+      dialog.setCancelLabel(t("btn.cancel"));
+      var body = $("dl-search-body");
+      unmountBlock();
+      body.textContent = "";
+      var box = el("section", "search-dialog-section");
+      box.appendChild(el("p", "note", t("popup.episodes_of", { n: episodes.length, show: podcast.title || "" })));
+      var folder = field(box, "sd-folder", "popup.folder", state.name, function (value) { state.name = value; });
+      body.appendChild(box);
+      dialog.setSubmit(t("search.download"), false);
+      dialog.open(opener);
+      if (folder && typeof folder.focus === "function") folder.focus();
+    }
+
+    function episodeBody(mine, hit, again) {
+      var body = { feed: mine.podcast.feed, key: hit.item_id };
+      if (nonEmpty(mine.name)) body.name = mine.name.trim();
+      return again ? L.withRedownload(body) : body;
+    }
+
+    function sendEpisodes(again) {
+      var mine = state;
+      var items = again || mine.episodes.map(function (hit) { return { hit: hit }; });
+      mine.running = true;
+      dialog.setBusy(true);
+      if (typeof ctx.onBatchStart === "function") ctx.onBatchStart();
+      var asked = [];
+      var queued = 0;
+      var failed = 0;
+      var done = 0;
+      var steps = Promise.resolve();
+      items.forEach(function (item) {
+        steps = steps.then(function () {
+          return ctx.post("/api/podcasts/episode", episodeBody(mine, item.hit, !!again)).then(function (reply) {
+            done += 1;
+            if (state === mine) dialog.setSource(t("popup.progress", { done: done, total: items.length }));
+            var data = reply.data || {};
+            if (reply.status === 200 && L.isRedownloadable(reply)) {
+              asked.push({ hit: item.hit, id: data.id });
+            } else if (reply.status === 201 || reply.status === 200) {
+              queued += 1;
+              var vars = { id: data.id != null ? data.id : "?", status: data.status ? t("status." + data.status) : "?" };
+              mine.report(item.hit, t(data.duplicate === true && !again ? "pc.queued_again" : "pc.queued", vars), "ok");
+            } else {
+              failed += 1;
+              mine.report(item.hit, ctx.errorText(reply, "search.download_failed"), "bad");
+            }
+          }).catch(function () {
+            failed += 1;
+            mine.report(item.hit, t("search.download_failed") + " " + t("result.network"), "bad");
+          });
+        });
+      });
+      steps.then(function () {
+        mine.running = false;
+        if (typeof ctx.onBatchDone === "function") ctx.onBatchDone({ queued: queued, duplicate: asked.length, failed: failed, reason: "" }, items.length);
+        if (typeof ctx.refreshJobs === "function" && queued) ctx.refreshJobs();
+        var open = state === mine;
+        if (open) { dialog.setBusy(false); dialog.setSource(mine.podcast.title || ""); }
+        if (asked.length && open) {
+          // ONE question for every episode that is already downloaded (#138)
+          mine.again = asked;
+          dialog.setNotice(L.redownloadNotice(asked.length, t));
+          dialog.setSubmit(t("redownload.yes"), false);
+          dialog.setCancelLabel(t("redownload.no"));
+          dialog.onCancel(function () {
+            dialog.onCancel(null);
+            asked.forEach(function (entry) { mine.report(entry.hit, t("redownload.already", { id: entry.id }), "ok"); });
+            dialog.close();
+          });
+          return;
+        }
+        asked.forEach(function (entry) { mine.report(entry.hit, t("redownload.already", { id: entry.id }), "ok"); });
+        if (open) {
+          if (failed && !queued) { dialog.setError(t("search.download_failed")); return; }
+          dialog.close();
+        }
+      });
+    }
+
     function focusFirst() {
       var first = $("dl-search").querySelector("select, input");
       if (first && typeof first.focus === "function") first.focus();
@@ -405,6 +502,17 @@
     function submit() {
       if (!state || state.running) return;
       if (state.mode === "episode") { dialog.setError(""); sendEpisode(); return; }
+      if (state.mode === "episodes") {
+        dialog.setError("");
+        if (state.again) {
+          var again = state.again;
+          state.again = null;
+          dialog.setNotice("");
+          dialog.onCancel(null);
+          sendEpisodes(again);
+        } else if (state.finished) { dialog.close(); } else sendEpisodes(null);
+        return;
+      }
       if (state.again) { sendAgain(); return; }
       if (state.finished) { dialog.close(); return; }
       dialog.setError("");
@@ -594,7 +702,7 @@
     /* The dialog goes on as another one (the question of #137): it is no longer the search's. */
     function release() { state = null; }
 
-    return { open: open, openEpisode: openEpisode, submit: submit, closed: closed, isMine: isMine, release: release };
+    return { open: open, openEpisode: openEpisode, openEpisodes: openEpisodes, submit: submit, closed: closed, isMine: isMine, release: release };
   }
 
   root.SearchDialog = { create: create };

@@ -483,9 +483,13 @@
       <button type="button" id="cp-close" class="ghost small modal-close" data-i18n-label="modal.close">&times;</button>
     </div>
     <div id="cp-body" class="modal-body">
-      <div id="cp-tabs" class="channel-popup-tabs" role="group" data-i18n-label="popup.tabs" hidden>
-        <button type="button" id="cp-tab-videos" class="ghost small channel-popup-tab" aria-pressed="true" data-i18n="popup.tab_videos"></button>
-        <button type="button" id="cp-tab-streams" class="ghost small channel-popup-tab" aria-pressed="false" data-i18n="popup.tab_streams"></button>
+      <div id="cp-toolbar" class="channel-popup-toolbar" hidden>
+        <div id="cp-tabs" class="channel-popup-tabs" role="group" data-i18n-label="popup.tabs" hidden>
+          <button type="button" id="cp-tab-videos" class="ghost small channel-popup-tab" aria-pressed="true" data-i18n="popup.tab_videos"></button>
+          <button type="button" id="cp-tab-streams" class="ghost small channel-popup-tab" aria-pressed="false" data-i18n="popup.tab_streams"></button>
+        </div>
+        <button type="button" id="cp-subscribe" class="ghost small" aria-haspopup="dialog" data-i18n="popup.subscribe" hidden></button>
+        <span id="cp-subscribed" class="note" data-i18n="popup.subscribed" hidden></span>
       </div>
       <p id="cp-status" class="note" role="status" aria-live="polite"></p>
       <p id="cp-error" class="error" role="alert"></p>
@@ -537,6 +541,9 @@
             <label class="field" id="yt-channel-label" for="f-channel" data-i18n="yt.channel"></label>
             <input id="f-channel" name="channel" type="text" maxlength="200" aria-describedby="f-channel-error">
             <p id="f-channel-error" class="error" role="alert"></p>
+          </div>
+          <div class="row" data-dlg="allvideos">
+            <button type="button" id="yt-all-videos" class="ghost small" aria-haspopup="dialog" data-i18n="popup.all_videos"></button>
           </div>
           <div class="row" data-dlg="title">
             <label class="field" id="yt-title-label" for="f-yt-title" data-i18n="yt.title"></label>
@@ -1397,6 +1404,15 @@
     "search.bulk_missing": "Bitte ergänzen: {title}",
     "search.group_counter": "{n} von {total}",
     "search.group_counter_more": "{n} · weitere verfügbar",
+    "popup.subscribe": "Abonnieren",
+    "popup.subscribed": "Abonniert",
+    "popup.dialog_title": "{n} Folgen herunterladen",
+    "popup.episodes_of": "{n} Folgen von {show}",
+    "popup.folder": "Ordner (Name des Podcasts)",
+    "popup.progress": "{done} von {total} …",
+    "popup.all_videos": "Alle Videos des Kanals",
+    "popup.all_episodes": "Alle Folgen",
+    "popup.all_videos_row": "Alle Videos",
     "popup.tabs": "Ansicht",
     "popup.tab_videos": "Videos",
     "popup.tab_streams": "Livestreams",
@@ -2174,6 +2190,15 @@
     "search.bulk_missing": "Please complete: {title}",
     "search.group_counter": "{n} of {total}",
     "search.group_counter_more": "{n} · more available",
+    "popup.subscribe": "Subscribe",
+    "popup.subscribed": "Subscribed",
+    "popup.dialog_title": "Download {n} episodes",
+    "popup.episodes_of": "{n} episodes of {show}",
+    "popup.folder": "Folder (the podcast's name)",
+    "popup.progress": "{done} of {total} …",
+    "popup.all_videos": "All videos of the channel",
+    "popup.all_episodes": "All episodes",
+    "popup.all_videos_row": "All videos",
     "popup.tabs": "View",
     "popup.tab_videos": "Videos",
     "popup.tab_streams": "Livestreams",

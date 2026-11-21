@@ -252,6 +252,9 @@ video of the channel, so a grid is what a person expects from a channel page.
   button is the same thing for the keyboard and for a browser without the observer.
 - The channel name that opens the popup is `search-channel-link`: plain text in the link colour, no frame,
   12 px, as high as its line, with a touch reach around the text; only that button (listed in the table above).
+- The popup also shows a podcast's episodes (the same grid, no Livestreams switch, the duration badge is the
+  episode's). "Subscribe" sits in a toolbar line at the top of the body (a `ghost small` button; "Subscribed" as
+  a plain note once the account follows it).
 - Guard screens: `search-results-channel-link`, `channel-popup`, `channel-popup-streams`,
   `channel-popup-selected`, on a computer and on a phone.
 

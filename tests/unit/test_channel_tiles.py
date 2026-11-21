@@ -796,3 +796,13 @@ def test_a_failed_lookup_is_not_remembered(tmp_path):
         resolver.error = None
         assert tiles_request(boss, channel=CHANNEL).status_code == 200
         assert len(resolver.asked) == 2
+
+
+def test_without_the_youtube_source_an_address_gives_a_503_not_a_crash(tmp_path):
+    with auth_running(tmp_path) as base:
+        resolver, _ = with_resolver(base)
+        base.app.state.search = SearchService(
+            fake_registry(), base.app.state.settings, lambda: base.app.state.db, context()
+        )
+        assert tiles_request(client_for(base, "boss"), channel=CHANNEL).status_code == 503
+        assert resolver.asked

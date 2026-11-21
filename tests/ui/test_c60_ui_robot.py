@@ -266,11 +266,29 @@ def search_service(app) -> SearchService:
             for n in range(1, 61)
         },
     }
+    # The YouTube search source that the channel popup's tiles belong to when the page names a channel
+    # by its address or by a subscription (#150); it has no hits of its own here.
+    youtube = FakeAdapter(
+        spec_for(
+            "youtube",
+            label="YouTube",
+            kinds=("youtube",),
+            default_target="video",
+            thumbnail_hosts=("i.ytimg.com",),
+        ),
+    )
+    youtube.plans = {
+        f"pop{n:08d}": DownloadPlan(
+            "youtube", f"https://www.youtube.com/watch?v=pop{n:08d}", f"Popup video {n}"
+        )
+        for n in range(1, 61)
+    }
     slow = FakeAdapter(spec_for("slow", label="Slow"), delay=5.0)
     off = FakeAdapter(spec_for("off", label="Off", enabled_by_default=False))
     return SearchService(
         fake_registry(
             archive,
+            youtube,
             slow,
             off,
             mediathek_adapter(),
@@ -347,12 +365,15 @@ class OfflineInternet:
 
 
 RSS = b"""<?xml version="1.0"?>
-<rss version="2.0"><channel><title>Seeded Podcast</title>
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+<channel><title>Seeded Podcast</title>
 <item><title>Episode One</title><guid>one</guid>
 <pubDate>Tue, 03 Nov 2026 10:00:00 +0000</pubDate>
+<itunes:duration>1:02:05</itunes:duration><itunes:image href="https://img.pics.example/episode-one.png"/>
 <enclosure url="https://example.invalid/one.mp3" type="audio/mpeg" length="12345"/></item>
 <item><title>Episode Two</title><guid>two</guid>
 <pubDate>Mon, 02 Nov 2026 10:00:00 +0000</pubDate>
+<itunes:duration>45:10</itunes:duration>
 <enclosure url="https://example.invalid/two.mp3" type="audio/mpeg" length="23456"/></item>
 </channel></rss>"""
 

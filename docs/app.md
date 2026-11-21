@@ -381,6 +381,11 @@ scripts and styles.
   `POST /api/subscriptions` with the video's address and the confirmed channel name once the
   download is queued (see youtube.md, "Subscriptions"); the result line says whether it worked,
   and a failed subscription never undoes the download.
+- **Channel and feed links (#150):** a **channel link** (or `@handle` address) and a **podcast feed
+  link** open the popup with all the channel's videos / the feed's episodes as tiles, with
+  "Subscribe" at the top (it opens the subscribe options, which are the former subscribe-only dialog).
+  A **video link** keeps its dialog and offers "All videos of the channel", which switches to the popup.
+  See [search.md](search.md#the-channel-popup-150).
 - **Target (issues #35, #36):** a YouTube download can be filed as a *Podcast episode* or as
   *Music* (artist, track, album) instead of a video, optionally *Audio only*; the two name fields
   then mean podcast and episode, or artist and track. The

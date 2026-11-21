@@ -58,6 +58,11 @@ relative ("vor 3 Wochen"), and the data says `approx: true`.
 * **Rules** (`video_filter.tile_skip_reason`): Shorts never; **finished live streams** (`was_live`) are
   shown; running (`is_live`, `post_live`), upcoming streams and premieres are not. The poller's own rules
   (`skip_reason`) are unchanged and still skip every stream.
+* **Where it opens (MR B):** the channel name of a search hit; a **channel link** on the input page (the
+  popup opens directly, "Subscribe" at the top); the **video link's dialog** has "All videos of the
+  channel", which closes the dialog and opens the popup; every **subscription row** has "All videos". From
+  the input page the page sends the pasted address (`channel`), which the server resolves with the
+  subscription's own lookup and limits (kept ten minutes); a browser-sent `channel_id` is refused.
 * **Paged and cached** (`channel_tiles.py`): 24 tiles a page, at most 1000 per channel; a listing is kept
   ten minutes and grown on demand (it asks yt-dlp for more entries than the last time), so scrolling does
   not list the channel again; one listing at a time per channel and tab. A bot check is not worked around:
@@ -163,8 +168,9 @@ so the id is looked up **once**, when subscribing, and stored.
   channel id, an `@handle`, a `youtube.com/channel/UC...`, `youtube.com/@handle` or the old-style
   `youtube.com/c/name` / `youtube.com/user/name` address (optionally with a tab like `/videos`),
   or the address of **one video** (which is how a video's "Subscribe to the channel" tick works:
-  the channel is read from the video). The input page also takes a channel address itself (#140):
-  it opens the subscribe dialog, which offers "Load whole channel". A single video's dialog offers it
+  the channel is read from the video). The input page also takes a channel address itself: it opens
+  the channel's popup with all its videos (#150), whose "Subscribe" opens the subscribe options (the
+  dialog of #140), which offer "Load whole channel". A single video's dialog offers it
   too, next to its subscription tick, and for a channel that is already followed instead of the tick
   (#144; the subscriptions page offers it as well). All of them end in the same stored `UC...` id (`tests/system/test_c20_channel_listing.py`
   checks `@mkbhd`, `/c/mkbhd`, `/user/marquesbrownlee`, `/channel/UC...` against real YouTube).
