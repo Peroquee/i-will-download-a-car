@@ -28,3 +28,8 @@ shows on example hosts. `hostile.json` and `hostile_episodes.json` hold the nast
 a title, `javascript:` and `file:` addresses, a login in an address, wrong types). The owner can
 record real answers with `scripts/dev/record_search_podcastindex.py` once the key is set in the
 environment (`PODCASTINDEX_API_KEY`, `PODCASTINDEX_API_SECRET`); the recorder never writes the key.
+
+`wikimedia_commons/search_thumbs.json` (#141) is a real answer for "nature filetype:video|audio" with
+`iiurlwidth=240` (2026-11-21), cut to three hits without `extmetadata`: two videos whose `thumburl` is on
+`thumb.wikimedia.org` and one sound file whose `thumburl` is Commons' generic file-type icon on
+`commons.wikimedia.org`. It is the shape the API has today; `search.json` has no `thumburl`.
