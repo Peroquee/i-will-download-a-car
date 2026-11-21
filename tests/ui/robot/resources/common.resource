@@ -132,13 +132,21 @@ Tick The Subscription If It Is Offered
     [Documentation]    The video dialog's "Subscribe to the channel" (#144): a channel the account follows already says so
     ...    instead of offering the checkbox, and the suites share one app, so a case that only needs the dialog
     ...    long (the geometry cases) ticks it when it is there.
-    ${offered}=    Run Keyword And Return Status    Element Should Be Visible    id:subscribe
-    IF    ${offered}
-        Select Checkbox    id:subscribe
-        Wait Until Element Is Visible    id:yt-backfill-row
-    ELSE
-        Wait Until Element Is Visible    id:yt-followed
-    END
+    # Two requests decide which of the two it is: the video's lookup fills the title, THEN the list of subscriptions
+    # says whether its channel is followed (and replaces the checkbox). So a tick that fails, or a backfill row that
+    # goes away again, is tried once more until the dialog has settled.
+    Wait Until Keyword Succeeds    20s    0.5s    The Video Lookup Has Filled The Title
+    Wait Until Keyword Succeeds    15s    0.5s    Tick Or See That It Is Followed
+
+Tick Or See That It Is Followed
+    ${followed}=    Run Keyword And Return Status    Element Should Be Visible    id:yt-followed
+    IF    ${followed}    RETURN
+    Select Checkbox    id:subscribe
+    Wait Until Element Is Visible    id:yt-backfill-row    timeout=2s
+
+The Video Lookup Has Filled The Title
+    ${title}=    Get Value    id:f-yt-title
+    Should Not Be Empty    ${title}
 
 The Video Channel Is Not Followed
     [Documentation]    Arrangement of the cases that need the video dialog's checkbox: the channel of the test app's video
