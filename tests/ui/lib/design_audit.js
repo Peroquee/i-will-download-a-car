@@ -281,8 +281,12 @@
         if (Math.abs(rect.left - rules.phoneMargin) > 2) {
           found.push("dialog: " + name + " has a side margin of " + Math.round(rect.left) + " px on a phone, not " + rules.phoneMargin);
         }
-      } else if (rect.width < rules.width[0] || rect.width > rules.width[1]) {
-        found.push("dialog: " + name + " is " + Math.round(rect.width) + " px wide, not " + rules.width.join("-"));
+      } else {
+        /* the channel popup is a grid of tiles and may be wider (#150): its own range */
+        var range = rules.wide && dialog.matches(rules.wide.selector) ? rules.wide.width : rules.width;
+        if (rect.width < range[0] || rect.width > range[1]) {
+          found.push("dialog: " + name + " is " + Math.round(rect.width) + " px wide, not " + range.join("-"));
+        }
       }
       if (rect.bottom > vh - rules.bottomGap) {
         found.push("dialog: " + name + " reaches the bottom edge of the screen (a sheet is not allowed)");

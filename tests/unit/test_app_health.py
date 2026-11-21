@@ -153,6 +153,7 @@ def test_the_app_exposes_only_the_known_routes(tmp_path):
         "/api/search/episode-download",
         "/api/search/download",
         "/api/channel/tiles",  # the channel popup (#150)
+        "/api/podcast/tiles",  # the podcast popup (#150)
         "/api/settings/search",  # a source's on/off switch, admins
         "/api/accounts",
         "/api/accounts/{account_id}",

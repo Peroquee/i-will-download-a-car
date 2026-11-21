@@ -46,6 +46,7 @@ from .podcast_backlog import FEEDER_SECONDS as BACKLOG_SECONDS
 from .podcast_backlog import BacklogFeeder
 from .podcast_jobs import POLL_JOB_ID as PODCAST_POLL_JOB_ID
 from .podcast_jobs import PodcastPoller, PodcastWorker
+from .podcast_tiles_api import FeedCache
 from .podcasts import PodcastFeedClient
 from .priority import PRIORITY_JOB_ID, PRIORITY_SECONDS, PriorityManager
 from .reconciler import RECONCILE_JOB_ID, RECONCILE_SECONDS, Reconciler
@@ -108,6 +109,7 @@ class AppState:
     youtube: YoutubeProbe | None = None
     channels: ChannelResolver | None = None
     channel_tiles: ChannelTiles | None = None
+    feed_cache: FeedCache | None = None
     youtube_worker: YoutubeWorker | None = None
     youtube_worker_thread: threading.Thread | None = None
     podcast_worker_thread: threading.Thread | None = None
@@ -208,6 +210,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     fetcher = SafeFetcher(settings.podcast_proxy, blocked_networks=settings.fetch_blocked_networks)
     state.fetcher = fetcher
     state.podcast_feeds = PodcastFeedClient(fetcher)
+    state.feed_cache = FeedCache()  # the episodes of the popup (#150)
     # Subscription logos (#133): a podcast logo takes the feed's egress (PODCAST_PROXY), a channel
     # logo the channel lookup's (YTDLP_PROXY). SafeFetcher speaks HTTP proxies only; with a
     # socks5 proxy configured for yt-dlp, channel logos are simply not fetched rather than sent

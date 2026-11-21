@@ -1154,7 +1154,7 @@
     var names = [];
     if (kind === "video") {
       var audio = v.target !== "video" && !!v.audioOnly;
-      names = ["target", "channel", "title", "duration"];
+      names = ["target", "channel", "allvideos", "title", "duration"];
       if (v.target !== "podcast" && !audio) names.push("resolution");
       if (v.target !== "video") names.push("audio");
       if (v.target === "music") names.push("album");

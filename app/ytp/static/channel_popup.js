@@ -10,9 +10,19 @@
    live streams): then a switch "Videos | Livestreams" shows, else it stays hidden. Shorts are never
    in the list.
 
+   The same popup shows the episodes of a podcast (`spec.kind === "podcast"`, `POST
+   /api/podcast/tiles`): no Videos | Livestreams switch, the show's cover as the logo, and the
+   download goes through `downloadEpisodes` (the input page's own episode route, sent one after
+   another from the one download dialog, with ONE "already downloaded" question).
+
+   "Subscribe" at the top (when the entry point can: `spec.subscribe(opener)` opens the existing
+   subscribe options) turns into "Subscribed" once the account follows it; the popup asks the server
+   again when that dialog closes.
+
    `create(options)` returns `{open, close, isOpen, onResult, refreshLanguage}`; the search page
    (search.js) owns it and hands it the pieces it shares: `thumb(hit, button)` (the picture box),
-   `icon()` (the download arrow), `download(hits, opener)` (the one download dialog). */
+   `icon()` (the download arrow), `download(hits, opener)` (the one download dialog) and
+   `downloadEpisodes(podcast, hits, opener)`. */
 (function (root) {
   "use strict";
 
@@ -43,6 +53,7 @@
     }
 
     function isOpen() { return !!dialog.open; }
+    function isPodcast() { return !!state && state.spec.kind === "podcast"; }
 
     /* ------------------------------------------------------------ the header and the footer */
 
@@ -52,7 +63,8 @@
       var logo = $("cp-logo");
       var id = state.subscriptionId;
       if (id && state.logo) {
-        $("cp-logo-img").setAttribute("src", "/api/subscriptions/" + encodeURIComponent(id) + "/logo");
+        var path = isPodcast() ? "/api/podcasts/" : "/api/subscriptions/";
+        $("cp-logo-img").setAttribute("src", path + encodeURIComponent(id) + "/logo");
         logo.hidden = false;
       } else {
         $("cp-logo-img").removeAttribute("src");
@@ -92,6 +104,7 @@
       TABS.forEach(function (tab) {
         $("cp-tab-" + tab).setAttribute("aria-pressed", state.tab === tab ? "true" : "false");
       });
+      showSubscribe();
     }
 
     function updateMore() {
@@ -197,8 +210,10 @@
       var spec = state.spec;
       var body = {};
       if (spec.subscription != null) body.subscription = spec.subscription;
+      else if (spec.feed) body.feed = spec.feed;
+      else if (spec.channel) body.channel = spec.channel;
       else { body.source = spec.source; body.item_id = spec.item_id; }
-      body.tab = tabName;
+      if (!isPodcast()) body.tab = tabName;
       body.offset = state.tabs[tabName].hits.length;
       body.limit = 24;
       return body;
@@ -213,7 +228,8 @@
       tab.loading = true;
       tab.failed = "";
       if (state.tab === tabName) { statusFor(tab); updateMore(); }
-      return o.post("/api/channel/tiles", body(tabName)).then(function (reply) {
+      var url = isPodcast() ? "/api/podcast/tiles" : "/api/channel/tiles";
+      return o.post(url, body(tabName)).then(function (reply) {
         if (state !== mine) return;
         tab.loading = false;
         tab.loaded = true;
@@ -230,10 +246,13 @@
           tab.hits = tab.hits.concat(fresh);
           tab.more = data.more === true;
           tab.available = data.available !== false;
-          var info = data.channel && typeof data.channel === "object" ? data.channel : {};
-          if (!state.name && typeof info.name === "string") state.name = info.name;
+          var info = (isPodcast() ? data.podcast : data.channel);
+          info = info && typeof info === "object" ? info : {};
+          var named = typeof info.name === "string" ? info.name : (typeof info.title === "string" ? info.title : "");
+          if (!state.name && named) state.name = named;
           if (info.subscription_id) { state.subscriptionId = info.subscription_id; state.logo = info.logo === true; }
           setTitle();
+          showSubscribe();
           if (tabName === "streams") {
             state.streams = tab.available && (tab.hits.length > 0 || tab.more);
           }
@@ -245,7 +264,7 @@
         }
         if (state.tab === tabName) { statusFor(tab); updateMore(); updateFooter(); }
         updateTabs();
-        if (tabName === "videos" && !tab.failed && !state.askedStreams) {
+        if (tabName === "videos" && !tab.failed && !state.askedStreams && !isPodcast()) {
           state.askedStreams = true;
           load("streams");   // quietly: only to know whether the switch is shown
         }
@@ -294,6 +313,40 @@
       if (!tab.loaded && !tab.loading) load(tabName);
     }
 
+    /* ------------------------------------------------------------ subscribing */
+
+    function showSubscribe() {
+      var button = $("cp-subscribe");
+      var done = $("cp-subscribed");
+      var followed = !!state.subscriptionId;
+      done.hidden = !followed;
+      button.hidden = followed || typeof state.spec.subscribe !== "function";
+      $("cp-toolbar").hidden = $("cp-tabs").hidden && button.hidden && done.hidden;
+    }
+
+    /* The subscribe options (the existing dialog) were closed: whether the account follows it now is the
+       server's answer, so the first tile is asked for again, quietly. */
+    function askFollowed() {
+      var mine = state;
+      if (!mine || !mine.awaitingSubscribe) return;
+      mine.awaitingSubscribe = false;
+      var request = body(isPodcast() ? "videos" : "videos");
+      request.offset = 0;
+      request.limit = 1;
+      var url = isPodcast() ? "/api/podcast/tiles" : "/api/channel/tiles";
+      o.post(url, request).then(function (reply) {
+        if (state !== mine || !reply || reply.status !== 200) return;
+        var data = reply.data || {};
+        var info = (isPodcast() ? data.podcast : data.channel) || {};
+        if (info.subscription_id) {
+          mine.subscriptionId = info.subscription_id;
+          mine.logo = info.logo === true;
+          setTitle();
+          showSubscribe();
+        }
+      }).catch(function () { /* the button stays; nothing is lost */ });
+    }
+
     /* ------------------------------------------------------------ open and close */
 
     /* `spec`: {subscription: id} or {source, item_id} (the hit whose channel it is), `name` for the
@@ -303,10 +356,12 @@
       state = {
         spec: spec, name: spec.name || "", tab: "videos",
         tabs: { videos: newTab(), streams: newTab() }, selected: {}, opener: opener || null,
-        nodes: {}, streams: null, askedStreams: false, busy: false,
+        nodes: {}, streams: spec.kind === "podcast" ? false : null, askedStreams: false, busy: false,
         subscriptionId: spec.subscription_id || spec.subscription || null, logo: spec.logo === true,
+        awaitingSubscribe: false,
       };
       setTitle();
+      showSubscribe();
       render();
       document.body.classList.add("modal-open");
       Modal.open(dialog);
@@ -336,7 +391,14 @@
     });
     $("cp-download").addEventListener("click", function () {
       var hits = selectedHits();
-      if (hits.length) o.download(hits, $("cp-download"));
+      if (!hits.length) return;
+      if (isPodcast()) o.downloadEpisodes({ feed: state.spec.feed, title: state.name }, hits, $("cp-download"));
+      else o.download(hits, $("cp-download"));
+    });
+    $("cp-subscribe").addEventListener("click", function () {
+      if (!state || typeof state.spec.subscribe !== "function") return;
+      state.awaitingSubscribe = true;
+      state.spec.subscribe($("cp-subscribe"));
     });
     /* The download dialog opens on top and unlocks the page behind when it closes; the popup is
        still open then. */
@@ -345,6 +407,7 @@
       downloadDialog.addEventListener("close", function () {
         if (state) document.body.classList.add("modal-open");
         if (state) updateFooter();
+        askFollowed();
       });
     }
 

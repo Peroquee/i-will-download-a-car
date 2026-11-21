@@ -234,8 +234,10 @@ video of the channel, so a grid is what a person expects from a channel page.
 
 - It is a `dialog.modal` (#140): header with the channel's name (its logo when the account follows it)
   and the close button, a body that scrolls, a footer with "Close" and the primary "Download (n)". Width
-  as every dialog (the guard keeps 560 to 720 px).
-- The grid is `ul.tile-grid`: `repeat(auto-fill, minmax(190px, 1fr))` (three columns in the dialog), **two
+  as every dialog, but **wider on a computer: up to 1000 px (90 vw on a smaller screen)**, so it shows four or
+  more columns like a channel page; the guard allows 560 to 1000 px for `dialog.modal.channel-popup` only (every
+  other dialog stays 560 to 720). On a phone it is the screen minus 16 px on each side, like every dialog.
+- The grid is `ul.tile-grid`: `repeat(auto-fill, minmax(190px, 1fr))` (four or more in the wide dialog), **two
   columns on a phone (360 px)**. No card and no frame around a tile (lines, not frames); a tile is its
   picture, the title (two lines at most, the whole title is the tooltip), one small line ("3 weeks ago ·
   1.2M views", "Live stream" for a finished stream) and, when it applies, "Already downloaded" (green) or
@@ -250,6 +252,9 @@ video of the channel, so a grid is what a person expects from a channel page.
   button is the same thing for the keyboard and for a browser without the observer.
 - The channel name that opens the popup is `search-channel-link`: plain text in the link colour, no frame,
   12 px, as high as its line, with a touch reach around the text; only that button (listed in the table above).
+- The popup also shows a podcast's episodes (the same grid, no Livestreams switch, the duration badge is the
+  episode's). "Subscribe" sits in a toolbar line at the top of the body (a `ghost small` button; "Subscribed" as
+  a plain note once the account follows it).
 - Guard screens: `search-results-channel-link`, `channel-popup`, `channel-popup-streams`,
   `channel-popup-selected`, on a computer and on a phone.
 

@@ -86,6 +86,7 @@ VIDEO_BASE = {"target": "video", "audioOnly": False, "subscribe": False, "canCho
             [
                 "target",
                 "channel",
+                "allvideos",
                 "title",
                 "duration",
                 "resolution",
@@ -100,6 +101,7 @@ VIDEO_BASE = {"target": "video", "audioOnly": False, "subscribe": False, "canCho
             [
                 "target",
                 "channel",
+                "allvideos",
                 "title",
                 "duration",
                 "resolution",
@@ -117,6 +119,7 @@ VIDEO_BASE = {"target": "video", "audioOnly": False, "subscribe": False, "canCho
             [
                 "target",
                 "channel",
+                "allvideos",
                 "title",
                 "duration",
                 "resolution",
@@ -130,7 +133,17 @@ VIDEO_BASE = {"target": "video", "audioOnly": False, "subscribe": False, "canCho
         (
             "video",
             {**VIDEO_BASE, "target": "podcast"},
-            ["target", "channel", "title", "duration", "audio", "subscribe", "follow", "priority"],
+            [
+                "target",
+                "channel",
+                "allvideos",
+                "title",
+                "duration",
+                "audio",
+                "subscribe",
+                "follow",
+                "priority",
+            ],
         ),
         (
             "video",
@@ -138,6 +151,7 @@ VIDEO_BASE = {"target": "video", "audioOnly": False, "subscribe": False, "canCho
             [
                 "target",
                 "channel",
+                "allvideos",
                 "title",
                 "duration",
                 "audio",
@@ -151,17 +165,37 @@ VIDEO_BASE = {"target": "video", "audioOnly": False, "subscribe": False, "canCho
         (
             "video",
             {**VIDEO_BASE, "target": "podcast", "audioOnly": True},
-            ["target", "channel", "title", "duration", "audio", "subscribe", "follow", "priority"],
+            [
+                "target",
+                "channel",
+                "allvideos",
+                "title",
+                "duration",
+                "audio",
+                "subscribe",
+                "follow",
+                "priority",
+            ],
         ),
         (
             "video",
             {**VIDEO_BASE, "target": "music"},
-            ["target", "channel", "title", "duration", "resolution", "audio", "album", "priority"],
+            [
+                "target",
+                "channel",
+                "allvideos",
+                "title",
+                "duration",
+                "resolution",
+                "audio",
+                "album",
+                "priority",
+            ],
         ),
         (
             "video",
             {**VIDEO_BASE, "target": "music", "audioOnly": True, "subscribe": True},
-            ["target", "channel", "title", "duration", "audio", "album", "priority"],
+            ["target", "channel", "allvideos", "title", "duration", "audio", "album", "priority"],
         ),
         (
             "video",
@@ -169,6 +203,7 @@ VIDEO_BASE = {"target": "video", "audioOnly": False, "subscribe": False, "canCho
             [
                 "target",
                 "channel",
+                "allvideos",
                 "title",
                 "duration",
                 "resolution",
@@ -184,6 +219,7 @@ VIDEO_BASE = {"target": "video", "audioOnly": False, "subscribe": False, "canCho
             [
                 "target",
                 "channel",
+                "allvideos",
                 "title",
                 "duration",
                 "resolution",
@@ -202,6 +238,7 @@ VIDEO_BASE = {"target": "video", "audioOnly": False, "subscribe": False, "canCho
             [
                 "target",
                 "channel",
+                "allvideos",
                 "title",
                 "duration",
                 "resolution",
@@ -217,6 +254,7 @@ VIDEO_BASE = {"target": "video", "audioOnly": False, "subscribe": False, "canCho
             [
                 "target",
                 "channel",
+                "allvideos",
                 "title",
                 "duration",
                 "resolution",
@@ -229,7 +267,17 @@ VIDEO_BASE = {"target": "video", "audioOnly": False, "subscribe": False, "canCho
         (
             "video",
             {**VIDEO_BASE, "target": "music", "followed": {"id": 4, "run": None}},
-            ["target", "channel", "title", "duration", "resolution", "audio", "album", "priority"],
+            [
+                "target",
+                "channel",
+                "allvideos",
+                "title",
+                "duration",
+                "resolution",
+                "audio",
+                "album",
+                "priority",
+            ],
         ),
         (
             "channel",

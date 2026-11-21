@@ -52,6 +52,7 @@ from . import (
     dashboard_api,
     jobs,
     jobs_api,
+    podcast_tiles_api,
     podcasts_api,
     resolution,
     search_api,
@@ -402,3 +403,4 @@ def register(app: FastAPI) -> None:
     settings_api.register(app)
     search_api.register(app)
     channel_tiles_api.register(app)
+    podcast_tiles_api.register(app)

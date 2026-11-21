@@ -200,6 +200,26 @@ All settings: [configuration.md](configuration.md).
 OPML import, feeds that need a login, Atom-only "podcasts", episodes without a publication date
 (skipped), chapters/transcripts, tag rewriting of downloaded files, deleting old episodes.
 
+## The podcast popup: all episodes as tiles (#150)
+
+A podcast's episodes are shown as tiles (cover or episode picture, title, duration, date), newest first, 24
+at a time, in the same popup as a channel's (docs/design.md, "The tile grid"): from a **feed link** on the
+input page (directly, with "Subscribe" at the top) and from "All episodes" of a podcast subscription.
+
+* `POST /api/podcast/tiles {subscription | feed, offset, limit}`: a podcast subscription the account
+  follows (an admin: any; another's is a 404) or the feed address pasted on the input page, validated like
+  `POST /api/podcasts/probe` (`normalise_feed_url`, the feed client's checks and limits, the same cap on
+  parallel lookups). The parsed feed is kept ten minutes, so scrolling does not read it again.
+* The feed parser now also reads `itunes:duration` (`3725`, `62:05`, `1:02:05`) and an episode's own
+  `itunes:image`; the show's cover is the fallback picture. Pictures only through the thumbnail service
+  (the Podcast Index source's rule: https, public addresses, the fetcher's limits), the browser fetches
+  nothing from the podcast host.
+* Tiles carry the #138 mark (`done` / `active`). **Downloads** use the input page's own route, `POST
+  /api/podcasts/episode` (the app reads the feed itself and finds each episode by its key), one request
+  after another from the one download dialog ("Download n episodes", the folder name editable). Episodes
+  that are already downloaded are asked about ONCE for the whole selection; Yes repeats exactly those with
+  `redownload: true`.
+
 ## Downloading an episode again (#138)
 
 A single episode (the input page's feed dialog, a show's episode in the search) that belongs to a

@@ -83,7 +83,7 @@ A Failed YouTube Lookup Says Why And Channel And Title Can Be Typed
     ${new}=    The New Job Of The Result    ${before}
     Should Be Equal    ${new}[type]    youtube
 
-A Channel Address Opens The Subscribe Dialog And Only It Offers The Whole Channel
+A Channel Address Opens The Popup Whose Subscribe Opens The Dialog That Alone Offers The Whole Channel
     [Documentation]    The back catalogue (#137) belongs to subscribing to a channel, never to a single video.
     Open The Dialog    ${CHANNEL}    channel
     Element Should Contain    id:dl-title    Subscribe to a channel
@@ -91,6 +91,7 @@ A Channel Address Opens The Subscribe Dialog And Only It Offers The Whole Channe
     Element Should Be Visible    id:ch-backfill
     Element Should Not Be Visible    id:f-yt-title
     Close The Dialog
+    Close The Channel Popup
     Open The Dialog    ${VIDEO}    video
     Element Should Not Be Visible    id:ch-whole
     Tick The Subscription If It Is Offered
@@ -111,6 +112,7 @@ Subscribing To A Channel Can Ask About The Whole Back Catalogue In The Dialog
     Click Button    id:dl-cancel
     Wait Until Element Is Not Visible    id:download-dialog
     Element Should Contain    id:result    Subscribed to the channel
+    Close The Channel Popup
     Open Subscriptions Page
     Wait Until Keyword Succeeds    15s    0.5s    Element Should Contain    id:subs-youtube-list    Search Hit Channel
 

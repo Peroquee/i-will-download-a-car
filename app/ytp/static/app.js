@@ -560,7 +560,50 @@
       $("link").focus();
       return;
     }
-    openDialog(found.kind, $("link").value.trim());
+    var link = $("link").value.trim();
+    /* A channel link or a podcast feed link opens the popup with all its videos / episodes directly
+       (#150), "Subscribe" at the top; a video link keeps the dialog (with a switch to the popup). */
+    if (searchPage && found.kind === "channel") { openChannelPopup(link, $("submit")); return; }
+    if (searchPage && found.kind === "feed") { openFeedPopup(link, $("submit")); return; }
+    openDialog(found.kind, link);
+  }
+
+  /* The popup of a channel address (a channel link, or the link of one of its videos): the server
+     resolves it. "Subscribe" opens the existing channel options with the same address. */
+  function openChannelPopup(link, opener) {
+    searchPage.openChannel({
+      channel: link,
+      subscribe: function (from) { openDialog("channel", link, from); },
+    }, opener);
+  }
+
+  function openFeedPopup(link, opener) {
+    searchPage.openChannel({
+      kind: "podcast",
+      feed: link,
+      subscribe: function (from) { openDialog("feed", link, from); },
+    }, opener);
+  }
+
+  /* The video dialog's "All videos of the channel": the dialog goes, the channel's popup comes. */
+  function switchToChannelPopup() {
+    var link = dlLink;
+    if (!searchPage || !link || dlKind !== "video") return;
+    dlg.close();
+    window.setTimeout(function () { openChannelPopup(link, $("submit")); }, 0);
+  }
+
+  /* A subscription's own popup (#150): all its videos or episodes. */
+  function openSubscriptionPopup(sub, opener) {
+    if (!searchPage) return;
+    var spec = {
+      subscription: sub.id,
+      subscription_id: sub.id,
+      name: subName(sub),
+      logo: sub.logo === true,
+    };
+    if (sub.kind === "podcast") { spec.kind = "podcast"; spec.feed = sub.feed_url; }
+    searchPage.openChannel(spec, opener);
   }
 
   function shortLink(link) { return link.length > 90 ? link.slice(0, 87) + "…" : link; }
@@ -598,7 +641,7 @@
     clearErrors();
   }
 
-  function openDialog(kind, link) {
+  function openDialog(kind, link, opener) {
     dlKind = kind;
     dlLink = link;
     dlBusy = false;
@@ -615,7 +658,7 @@
     dlg.setSubmit(t(kind === "channel" ? "dl.subscribe" : "btn.submit"), kind === "magnet");
     applyTarget();
     refreshDialog();
-    dlg.open($("submit"));
+    dlg.open(opener || $("submit"));
     if (kind === "video") runProbe(link);
     if (kind === "feed") runFeedProbe(link);
   }
@@ -1562,6 +1605,17 @@
     settings.textContent = t("subs.settings");
     settings.addEventListener("click", function () { openSettings(sub, settings.id); });
     buttons.appendChild(poll);
+    if (searchPage) {
+      var all = document.createElement("button");
+      all.type = "button";
+      all.id = "subs-all-" + sub.kind + "-" + sub.id;
+      all.className = "ghost small";
+      all.disabled = !!busy;
+      all.setAttribute("aria-haspopup", "dialog");
+      all.textContent = t(sub.kind === "podcast" ? "popup.all_episodes" : "popup.all_videos_row");
+      all.addEventListener("click", function () { openSubscriptionPopup(sub, all); });
+      buttons.appendChild(all);
+    }
     if (sub.kind !== "podcast") {
       catalogueButtons(sub, rowKey, busy).forEach(function (button) { buttons.appendChild(button); });
     }
@@ -2292,6 +2346,7 @@
     $("yt-target").addEventListener("change", applyTarget);
     $("yt-audio").addEventListener("change", applyTarget);
     $("subscribe").addEventListener("change", showBackfill);
+    $("yt-all-videos").addEventListener("click", switchToChannelPopup);
     $("pack").addEventListener("change", function () {
       $("f-episode").disabled = $("pack").checked;
       if ($("pack").checked) $("f-episode").value = "";

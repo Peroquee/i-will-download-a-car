@@ -75,6 +75,8 @@ class Episode:
     enclosure_url: str
     media_type: str  # as declared by the feed, may be empty
     size: int | None  # as declared, only for display
+    duration: int | None = None  # seconds, from `itunes:duration` (#150), only for display
+    image_url: str | None = None  # the episode's own `itunes:image` (#150), else the show's cover
 
 
 @dataclass(frozen=True)
@@ -111,6 +113,23 @@ def _public_url(value: str | None) -> str | None:
         return check_url(value).url
     except FetchError:
         return None
+
+
+MAX_EPISODE_SECONDS = 7 * 24 * 3600
+
+
+def parse_duration(text: str) -> int | None:
+    """`itunes:duration` as seconds: "3725", "62:05" or "1:02:05"; None for anything else."""
+    value = (text or "").strip()
+    if not value:
+        return None
+    parts = value.split(":")
+    if not 1 <= len(parts) <= 3 or not all(part.isdigit() and len(part) <= 6 for part in parts):
+        return None
+    seconds = 0
+    for part in parts:
+        seconds = seconds * 60 + int(part)
+    return seconds if 0 < seconds <= MAX_EPISODE_SECONDS else None
 
 
 def parse_date(text: str) -> datetime | None:
@@ -161,6 +180,7 @@ def parse_podcast(data: bytes, feed_url: str) -> Podcast:
         key = episode_key(feed_url, guid[:500] or url)
         length = (enclosure.get("length") or "").strip()
         episode_title = _text(item, "title") or f"Episode {published.date().isoformat()}"
+        item_image = item.find(f"{ITUNES}image")
         episodes.setdefault(
             key,
             Episode(
@@ -170,6 +190,8 @@ def parse_podcast(data: bytes, feed_url: str) -> Podcast:
                 enclosure_url=url,
                 media_type=(enclosure.get("type") or "").split(";")[0].strip().lower(),
                 size=int(length) if length.isdigit() else None,
+                duration=parse_duration(item.findtext(f"{ITUNES}duration") or ""),
+                image_url=_public_url(item_image.get("href")) if item_image is not None else None,
             ),
         )
     ordered = sorted(episodes.values(), key=lambda e: e.published, reverse=True)

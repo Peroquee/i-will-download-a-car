@@ -18,6 +18,7 @@ from tests.helpers.fake_search import FakeAdapter, context, fake_registry, spec_
 from ytp import accounts, jobs, subscriptions
 from ytp.channel_tiles import FIRST_RAW, MAX_TILES, PAGE_SIZE, ChannelTiles
 from ytp.channel_videos import ChannelLister, TileEntry, TileListing
+from ytp.channels import Channel
 from ytp.search.service import HitRef, SearchService
 from ytp.video_filter import VideoTraits, tile_skip_reason
 from ytp.youtube import ProbeError
@@ -459,10 +460,9 @@ def test_the_page_never_names_a_channel_by_its_id(tmp_path):
         remember_hit(service)
         boss = client_for(base, "boss")
         for body in (
-            {"channel": CHANNEL},
             {"channel_id": CHANNEL},
             {"source": "youtube", "item_id": "hitvideo001", "channel_id": OTHER_CHANNEL},
-            {"subscription": 1, "channel": CHANNEL},
+            {"subscription": 1, "channel_id": CHANNEL},
         ):
             assert tiles_request(boss, **body).status_code == 422, body
         assert fake.calls == []
@@ -693,3 +693,116 @@ def test_the_tile_hits_can_be_named_for_a_download_and_a_subscription(tmp_path):
         assert ref is not None
         assert ref.kind == "channel"
         assert ref.channel_id == CHANNEL
+
+
+# --- an address from the input page ---------------------------------------------------------------
+
+
+class Resolver:
+    """What `ChannelResolver.resolve` gives: the channel of an address, without yt-dlp."""
+
+    def __init__(self, error=None):
+        self.asked = []
+        self.error = error
+
+    async def resolve(self, ref):
+        self.asked.append((ref.kind, ref.value))
+        if self.error is not None:
+            raise self.error
+        return Channel(CHANNEL, "Resolved Channel", None)
+
+
+def with_resolver(base, error=None):
+    _service, fake = wire(base)
+    resolver = Resolver(error)
+    base.app.state.channels = resolver
+    return resolver, fake
+
+
+@pytest.mark.parametrize(
+    ("address", "kind", "value"),
+    [
+        (f"https://www.youtube.com/channel/{CHANNEL}", "id", CHANNEL),
+        (CHANNEL, "id", CHANNEL),
+        ("https://www.youtube.com/@Blender", "handle", "@Blender"),
+        ("https://www.youtube.com/watch?v=aqz-KE-bpKQ", "video", "aqz-KE-bpKQ"),
+        ("https://youtu.be/aqz-KE-bpKQ", "video", "aqz-KE-bpKQ"),
+    ],
+)
+def test_a_pasted_address_is_resolved_by_the_server_and_its_tiles_listed(
+    tmp_path, address, kind, value
+):
+    with auth_running(tmp_path) as base:
+        resolver, fake = with_resolver(base)
+        reply = tiles_request(client_for(base, "boss"), channel=address)
+        assert reply.status_code == 200, reply.text
+        assert resolver.asked == [(kind, value)]
+        assert fake.calls[0][0] == CHANNEL, "the listing used the id the server's lookup gave"
+        assert reply.json()["channel"]["name"] == "Resolved Channel"
+        assert len(reply.json()["tiles"]) == PAGE_SIZE
+
+
+def test_the_lookup_is_made_once_while_the_pages_are_scrolled(tmp_path):
+    with auth_running(tmp_path) as base:
+        resolver, _ = with_resolver(base)
+        boss = client_for(base, "boss")
+        for offset in (0, 24, 48):
+            assert tiles_request(boss, channel=CHANNEL, offset=offset).status_code == 200
+        assert tiles_request(boss, channel=CHANNEL, tab="streams").status_code == 200
+        assert len(resolver.asked) == 1
+
+
+def test_an_account_that_is_no_admin_may_open_a_pasted_channel_too(tmp_path):
+    with auth_running(tmp_path) as base:
+        with_resolver(base)
+        bob = add_account(base, "bob")
+        assert tiles_request(client_for(base, bob), channel=CHANNEL).status_code == 200
+
+
+@pytest.mark.parametrize("address", ["hello", "https://example.org/x", "magnet:?xt=urn:btih:a", ""])
+def test_an_address_that_is_no_channel_is_a_422_and_nothing_is_looked_up(tmp_path, address):
+    with auth_running(tmp_path) as base:
+        resolver, fake = with_resolver(base)
+        assert tiles_request(client_for(base, "boss"), channel=address).status_code == 422
+        assert resolver.asked == []
+        assert fake.calls == []
+
+
+def test_an_address_and_a_hit_at_once_are_refused(tmp_path):
+    with auth_running(tmp_path) as base:
+        with_resolver(base)
+        reply = tiles_request(
+            client_for(base, "boss"), channel=CHANNEL, source="youtube", item_id="hitvideo001"
+        )
+        assert reply.status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("kind", "status"), [("not_found", 404), ("bot_check", 502), ("network", 502), ("timeout", 504)]
+)
+def test_an_address_that_cannot_be_resolved_says_why(tmp_path, kind, status):
+    with auth_running(tmp_path) as base:
+        with_resolver(base, ProbeError(kind, f"lookup {kind}"))
+        reply = tiles_request(client_for(base, "boss"), channel=CHANNEL)
+        assert reply.status_code == status
+        assert reply.json() == {"detail": f"lookup {kind}", "kind": kind}
+
+
+def test_a_failed_lookup_is_not_remembered(tmp_path):
+    with auth_running(tmp_path) as base:
+        resolver, _ = with_resolver(base, ProbeError("network", "down"))
+        boss = client_for(base, "boss")
+        assert tiles_request(boss, channel=CHANNEL).status_code == 502
+        resolver.error = None
+        assert tiles_request(boss, channel=CHANNEL).status_code == 200
+        assert len(resolver.asked) == 2
+
+
+def test_without_the_youtube_source_an_address_gives_a_503_not_a_crash(tmp_path):
+    with auth_running(tmp_path) as base:
+        resolver, _ = with_resolver(base)
+        base.app.state.search = SearchService(
+            fake_registry(), base.app.state.settings, lambda: base.app.state.db, context()
+        )
+        assert tiles_request(client_for(base, "boss"), channel=CHANNEL).status_code == 503
+        assert resolver.asked

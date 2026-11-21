@@ -389,6 +389,11 @@
     popup = window.ChannelPopup && $("channel-popup") ? window.ChannelPopup.create({
       t: t, $: $, lang: function () { return ctx.lang(); }, post: ctx.post,
       thumb: buildThumb, icon: downloadIcon, download: openDownload,
+      downloadEpisodes: function (podcast, hits, opener) {
+        if (!sd || bulkRunning) return;
+        hits.forEach(function (hit) { popup.onResult(hit, "", ""); });
+        sd.openEpisodes(podcast, hits, opener, function (hit, text, kind) { popup.onResult(hit, text, kind); });
+      },
     }) : null;
 
     /* ------------------------------------------------ podcasts and subscriptions (#136) */
@@ -695,7 +700,18 @@
         channelLink.setAttribute("aria-haspopup", "dialog");
         channelLink.setAttribute("aria-label", t("popup.open_title", { name: who }));
         channelLink.addEventListener("click", function () {
-          popup.open({ source: hit.source, item_id: hit.item_id, name: who }, channelLink);
+          popup.open({
+            source: hit.source, item_id: hit.item_id, name: who,
+            subscription_id: hit.subscribed === true ? hit.subscription_id : null,
+            subscribe: typeof ctx.openSubscribe === "function" ? function (opener) {
+              ctx.openSubscribe(hit, "channel", opener, function (text, ok) {
+                if (!ok) return;
+                hit.subscribed = true;
+                var runtime = hitRuntime[hitKey(hit)];
+                if (runtime && runtime.markFollowed) runtime.markFollowed();
+              });
+            } : null,
+          }, channelLink);
         });
         sub.appendChild(channelLink);
       } else if (typeof who === "string" && who) {
