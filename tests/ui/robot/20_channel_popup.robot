@@ -66,6 +66,23 @@ The Pictures Are The Apps Own And Nothing Is Fetched From YouTube
         Should Start With    ${src}    /api/search/thumb?source=archive&item_id=pop
     END
 
+A Tile Whose Picture Is Missing Is Not A Hole
+    [Documentation]    The picture box has its own surface (not the dialog's colour) and shows the channel's letter; the
+    ...    duration badge stays on top of it. (The stand-in serves every picture, so two are made "missing" here.)
+    Wait Until Keyword Succeeds    10s    0.5s    The Visible Tile Pictures Have Arrived
+    Make Two Pictures Missing
+    ${tile}=    Tile With Title    Popup video 5
+    Element Should Be Visible    ${tile}//span[contains(@class,'tile-fallback-letter')]
+    Element Text Should Be    ${tile}//span[contains(@class,'tile-fallback-letter')]    B
+    Element Should Be Visible    ${tile}//span[contains(@class,'search-thumb-duration')]
+    ${box}=    Execute Javascript    return getComputedStyle(document.querySelector('#cp-grid li:nth-child(5) .search-thumb')).backgroundColor;
+    ${dialog}=    Execute Javascript    return getComputedStyle(document.getElementById('channel-popup')).backgroundColor;
+    Should Not Be Equal    ${box}    ${dialog}    msg=The picture box has the dialog's own colour: it is a hole.
+    # the badge is painted above the fallback: the element at the badge's centre is the badge
+    ${top}=    Execute Javascript
+    ...    var b = document.querySelector('#cp-grid li:nth-child(5) .search-thumb-duration'); var r = b.getBoundingClientRect(); var e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return e === b;
+    Should Be True    ${top}
+
 The Video That Is Already Downloaded Is Marked
     [Documentation]    Popup video 2 has a finished job (seeded); the "Queued" mark is in the unit and node tests, a waiting
     ...    download would change what the dashboard suite counts.
@@ -157,6 +174,10 @@ On A Phone The Tiles Are Two Columns And Nothing Scrolls Sideways
     Page Should Not Scroll Sideways    The channel popup    360    strict=${TRUE}
 
 *** Keywords ***
+Make Two Pictures Missing
+    [Documentation]    What a picture that never arrives looks like: no loaded mark, the box's own "missing" class.
+    Execute Javascript    document.querySelectorAll('#cp-grid li:nth-child(5) .search-thumb, #cp-grid li:nth-child(6) .search-thumb').forEach(function (box) { box.classList.remove('tile-loaded'); box.classList.add('search-thumb-missing'); });
+
 Tile Count Should Be
     [Arguments]    ${expected}
     ${n}=    Tile Count

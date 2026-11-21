@@ -120,6 +120,47 @@
       return L.relativeDate(hit.published, Date.now() / 1000, o.lang());
     }
 
+    /* A tile whose picture has not loaded (yet), has none or failed is not an empty hole: the picture
+       box has its own surface (CSS) and shows the cover of the show (a podcast) or the channel's logo
+       (a YouTube channel) when the app has stored one, else its first letter, as the subscriptions
+       page does. The duration badge and the download icon stay on top of it. The fallback goes away
+       when the picture has loaded. */
+    function fallbackNode() {
+      var holder = el("span", "tile-fallback");
+      holder.setAttribute("aria-hidden", "true");
+      var name = (state.name || "").trim();
+      function letter() {
+        var circle = el("span", "sub-logo sub-logo-fallback tile-fallback-letter");
+        circle.textContent = (Array.from(name)[0] || "?").toUpperCase();
+        return circle;
+      }
+      if (state.subscriptionId && state.logo) {
+        var path = isPodcast() ? "/api/podcasts/" : "/api/subscriptions/";
+        var image = el("img", isPodcast() ? "tile-fallback-cover" : "sub-logo tile-fallback-logo");
+        image.setAttribute("alt", "");
+        image.setAttribute("src", path + encodeURIComponent(state.subscriptionId) + "/logo");
+        image.addEventListener("error", function () {
+          holder.removeChild(image);
+          holder.appendChild(letter());
+        });
+        holder.appendChild(image);
+      } else {
+        holder.appendChild(letter());
+      }
+      return holder;
+    }
+
+    function withFallback(box) {
+      var image = box.firstChild && box.firstChild.tagName === "IMG" ? box.firstChild : null;
+      box.insertBefore(fallbackNode(), image ? image.nextSibling : box.firstChild);
+      if (image) {
+        var loaded = function () { box.classList.add("tile-loaded"); };
+        image.addEventListener("load", loaded);
+        if (image.complete === true && image.naturalWidth > 0) loaded();
+      }
+      return box;
+    }
+
     function buildTile(hit) {
       var key = keyOf(hit);
       var item = el("li", "tile");
@@ -133,7 +174,7 @@
       button.appendChild(o.icon());
       button.addEventListener("click", function () { o.download([hit], button); });
       var picture = el("div", "tile-picture");
-      picture.appendChild(o.thumb(hit, button));
+      picture.appendChild(withFallback(o.thumb(hit, button)));
       var box = el("label", "tile-select");
       var check = el("input");
       check.type = "checkbox";
