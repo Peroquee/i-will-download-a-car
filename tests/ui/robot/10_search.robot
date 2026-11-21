@@ -15,17 +15,6 @@ Open Search Page
     Wait Until Element Is Visible    id:search-options-toggle
     Wait Until Keyword Succeeds    10s    0.5s    Element Should Contain    id:search-options-summary    sources
 
-Open The Search Options
-    ${state}=    Get Element Attribute    id:search-options-toggle    aria-expanded
-    IF    '${state}' != 'true'
-        Scroll Element Into The Middle    id:search-options-toggle
-        Click Button    id:search-options-toggle
-    END
-    Wait Until Element Is Visible    xpath=//div[@id='search-sources']//input[@type='checkbox']
-    # The panel opens with a short height/opacity animation (#139): interacting with a checkbox
-    # while it is still 0 px high makes a click land nowhere. Let it finish.
-    Wait For The Collapse
-
 Group Should Hold Hits
     [Arguments]    ${source}    ${count}
     ${found}=    Get Element Count    xpath=//*[@id='search-group-${source}-hits']/li

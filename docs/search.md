@@ -270,6 +270,39 @@ The Download button opens the download dialog with the metadata fields (title/ye
 download address. Changes to `static/search.js` keep the CSP (`script-src 'self'`, no inline
 code) as it is.
 
+## The episodes of a season, grouped (#149)
+
+A search for a series finds the same episodes in many releases. The server recognises, per hit,
+which series, season and episode(s) its title names, and the page groups them.
+
+* **One parser, server side:** `ytp/search/episodes.py` (`recognise`, `for_hit`). It reads `S01E03`,
+  `s1e3`, `S1 E3`, `S01.E03`, a double episode (`S01E03-E04`, `S01E03E04`, a range `S01E03-E05`),
+  `1x03`, `Staffel 1 Folge 3` / `Season 1 Episode 3` and a whole season (`S01`, `Staffel 1`,
+  `Season 1 Complete`). It does not read a resolution (`1080p`, `1920x1080`), a codec (`x264`), `S1`
+  inside a word, a year or a film called "Episode 1" (an episode number needs a season). The series
+  name is the text before the marker (separators to spaces, brackets, a trailing year and release
+  tags removed); its `key` ignores case, accents and punctuation. For a hit that suggests a series
+  its `suggested_metadata.title` is the name (what the download dialog uses already), and the
+  adapter's own season and episode fill in when the title says none (Mediathek's `Folge 3`).
+* **Which hits:** only `torrent` and `direct` hits that suggest `series` or `movies` (The Pirate Bay,
+  MediathekView, the Internet Archive, ...), never a YouTube video, a podcast or a sound file. The
+  hit view gets `episode: {series, key, season, episodes, pack}` only when the title is recognised;
+  the organizer's file parser and the adapters' own metadata are unchanged.
+* **Groups** (`Logic.searchSeasons`, in the page): inside ONE source, two or more hits with the same
+  key and season form a group, "X · Season 1 · 10 episodes" (a pack in it is told by its own "Complete season" line).
+  One hit stays a plain row; hits that are no episodes keep exactly their order; the group sits where
+  its best-ranked hit was. Inside: the pack first ("Complete season"), then the episodes by number,
+  several releases of an episode side by side in the source's order. A row inside a group drops the
+  series name the header says ("S01E02 HD"), so a phone shows the part that differs; the whole title
+  stays its tooltip and accessible name, and a title that does not start with the name is kept whole. More hits (paging, streaming)
+  re-run the grouping, so a group grows; its selection and open state stay.
+* **Select the season:** the group's box picks ONE release per episode (the first in the source's
+  order; a double episode covers both numbers and is only taken beside single releases when no
+  other release of that number exists). The pack is never part of it; every row stays pickable.
+* **The download dialog** is filled from the recognition: for a series hit the show name, the
+  season and, for a single episode, its number, whatever the source's own metadata left empty; the
+  person can change each of them.
+
 ## Thumbnails (issue #135)
 
 A hit of a source with pictures (YouTube, Internet Archive, Wikimedia Commons, LibriVox) is shown

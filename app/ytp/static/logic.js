@@ -773,6 +773,120 @@
       String(hit && hit.item_id != null ? hit.item_id : "");
   }
 
+  /* ---- the episodes of a season (#149) ---- */
+
+  /* The `episode` the server recognised in a hit's title, or null when it is missing or odd: a
+     string key, a season number, a list of episode numbers and a pack flag. */
+  function hitEpisode(hit) {
+    var e = hit && typeof hit === "object" ? hit.episode : null;
+    if (!e || typeof e !== "object" || typeof e.key !== "string" || e.key === "") return null;
+    if (typeof e.season !== "number" || !isFinite(e.season) || e.season < 0) return null;
+    var numbers = Array.isArray(e.episodes) ? e.episodes.filter(function (n) {
+      return typeof n === "number" && isFinite(n) && n >= 1;
+    }) : [];
+    var pack = e.pack === true;
+    if (!pack && !numbers.length) return null;
+    return {
+      key: e.key, series: typeof e.series === "string" ? e.series : "", season: e.season,
+      episodes: numbers.slice().sort(function (a, b) { return a - b; }), pack: pack,
+    };
+  }
+
+  /* One source's hits (in the order they are shown) as the rows of the list: a plain hit, or a
+     season that two or more hits of one series and season form. A season takes the position of
+     its best-ranked (first) hit; the hits that are no episodes keep exactly their order. Inside a
+     season the packs come first, then the episodes by their first number, releases of one episode
+     side by side in the source's order. `count` is how many different episodes the season has. */
+  function searchSeasons(hits) {
+    var list = Array.isArray(hits) ? hits : [];
+    var seasons = {};
+    var rows = [];
+    list.forEach(function (hit, index) {
+      var e = hitEpisode(hit);
+      if (!e) { rows.push({ type: "hit", hit: hit }); return; }
+      var id = e.key + "|" + e.season;
+      var season = seasons[id];
+      if (!season) {
+        season = seasons[id] = {
+          type: "season", id: id, key: e.key, series: e.series, season: e.season,
+          members: [], at: rows.length,
+        };
+        rows.push(season);
+      }
+      season.members.push({ hit: hit, episode: e, index: index });
+    });
+    return rows.map(function (row) {
+      if (row.type !== "season") return row;
+      if (row.members.length < 2) return { type: "hit", hit: row.members[0].hit };
+      var packs = row.members.filter(function (m) { return m.episode.pack; });
+      var episodes = row.members.filter(function (m) { return !m.episode.pack; });
+      episodes.sort(function (a, b) {
+        return a.episode.episodes[0] - b.episode.episodes[0] || a.index - b.index;
+      });
+      var covered = {};
+      episodes.forEach(function (m) {
+        m.episode.episodes.forEach(function (n) { covered[n] = true; });
+      });
+      var series = row.series;
+      for (var i = 0; i < row.members.length && !series; i += 1) series = row.members[i].episode.series;
+      return {
+        type: "season", id: row.id, key: row.key, series: series, season: row.season,
+        packs: packs.map(function (m) { return m.hit; }),
+        episodes: episodes.map(function (m) { return m.hit; }),
+        hits: packs.concat(episodes).map(function (m) { return m.hit; }),
+        count: Object.keys(covered).length,
+      };
+    });
+  }
+
+  /* The title of a row inside a season group without the series name the header says (#149):
+     "Die.Serie S01E02 HD" under "Die Serie" is "S01E02 HD". Case does not matter, dots, underscores
+     and dashes count as the spaces between the words, and a separator after the name goes too.
+     When the title does not start with the series name, or nothing would be left, it is kept whole. */
+  function searchSeasonRowTitle(title, series) {
+    var text = String(title == null ? "" : title);
+    var words = String(series == null ? "" : series).split(/[\s._-]+/).filter(function (w) { return w !== ""; });
+    if (!words.length) return text;
+    var escaped = words.map(function (w) { return w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); });
+    var found = new RegExp("^\\s*" + escaped.join("[\\s._-]+") + "(?![0-9A-Za-z\\u00c4\\u00d6\\u00dc\\u00e4\\u00f6\\u00fc\\u00df])[\\s._:\\u2013-]*", "i").exec(text);
+    if (!found) return text;
+    var rest = text.slice(found[0].length).trim();
+    return rest === "" ? text : rest;
+  }
+
+  /* "Select the season": one release per episode, the first in the source's order. A double episode
+     covers both numbers, so the walk is by episode number. The pack is never part of it. */
+  function searchSeasonPick(season) {
+    var members = (season && season.episodes ? season.episodes : []).map(function (hit, order) {
+      return { hit: hit, numbers: hitEpisode(hit).episodes, order: order };
+    });
+    var numbers = [];
+    members.forEach(function (m) {
+      m.numbers.forEach(function (n) { if (numbers.indexOf(n) < 0) numbers.push(n); });
+    });
+    numbers.sort(function (a, b) { return a - b; });
+    var picked = [];
+    var done = {};
+    numbers.forEach(function (n) {
+      if (done[n]) return;
+      /* The first release that covers this number and nothing that is already picked; a double
+         episode is only taken twice when no other release is left. */
+      var best = null;
+      var fallback = null;
+      members.forEach(function (m) {
+        if (m.numbers.indexOf(n) < 0) return;
+        if (fallback === null || m.order < fallback.order) fallback = m;
+        var overlaps = m.numbers.some(function (x) { return done[x]; });
+        if (!overlaps && (best === null || m.order < best.order)) best = m;
+      });
+      if (best === null) best = fallback;
+      if (best === null) return;
+      picked.push(best.hit);
+      best.numbers.forEach(function (x) { done[x] = true; });
+    });
+    return picked;
+  }
+
   /* The targets every selected hit can take. Empty when the kinds do not overlap. */
   function searchCommonTargets(hits) {
     if (!Array.isArray(hits) || !hits.length) return [];
@@ -827,6 +941,17 @@
       if (value == null && key === "channel") value = suggested.channel;
       values[key] = value == null ? "" : String(value);
     });
+    /* A hit the server recognised as an episode of a season (#149) fills in what the source's own
+       metadata left empty: the series name, the season and, for a single episode, its number. The
+       person can still change every one of them. */
+    var episode = target === "series" ? hitEpisode(hit) : null;
+    if (episode) {
+      if ("title" in values && values.title === hit.title && episode.series) values.title = episode.series;
+      if ("season" in values && values.season === "") values.season = String(episode.season);
+      if ("episode" in values && values.episode === "" && !episode.pack && episode.episodes.length) {
+        values.episode = String(episode.episodes[0]);
+      }
+    }
     return values;
   }
 
@@ -1238,6 +1363,9 @@
     searchCounter: searchCounter,
     searchOptionsSummary: searchOptionsSummary,
     searchSelectionKey: searchSelectionKey,
+    searchSeasons: searchSeasons,
+    searchSeasonPick: searchSeasonPick,
+    searchSeasonRowTitle: searchSeasonRowTitle,
     searchCommonTargets: searchCommonTargets,
     searchSharedFields: searchSharedFields,
     searchSummary: searchSummary,

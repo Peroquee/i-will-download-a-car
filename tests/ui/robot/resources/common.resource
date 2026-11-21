@@ -426,6 +426,29 @@ Search For Posters
     Wait Until Keyword Succeeds    20s    0.5s
     ...    Element Attribute Value Should Be    id:search-results    aria-busy    false
 
+Open The Search Options
+    ${state}=    Get Element Attribute    id:search-options-toggle    aria-expanded
+    IF    '${state}' != 'true'
+        Scroll Element Into The Middle    id:search-options-toggle
+        Click Button    id:search-options-toggle
+    END
+    Wait Until Element Is Visible    xpath=//div[@id='search-sources']//input[@type='checkbox']
+    # The panel opens with a short height/opacity animation (#139): interacting with a checkbox
+    # while it is still 0 px high makes a click land nowhere. Let it finish.
+    Wait For The Collapse
+
+Search For A Season
+    [Documentation]    The query the Mediathek stand-in answers with one season (#149): four episodes of "Die Serie" (one of
+    ...    them in two releases), a pack and a film. The other sources are switched off so only that section is there.
+    Open The Search Options
+    Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='archive']
+    Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='slow']
+    Input Text    id:search-query    staffelsuche
+    Press Key    id:search-query    \\13
+    Wait Until Keyword Succeeds    20s    0.5s    Element Should Be Visible    css:#search-group-mediathek-hits .search-season
+    Wait Until Keyword Succeeds    20s    0.5s
+    ...    Element Attribute Value Should Be    id:search-results    aria-busy    false
+
 Search For Podcasts
     [Documentation]    The query the podcast source answers ("podcasts"); the Archive answers it too, so its YouTube-like hit is
     ...    on the page as well (#136).
