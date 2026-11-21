@@ -118,6 +118,15 @@ the name or the arrow toggles. Rules:
   remembered.
 - No frame and no card: the section is separated by a line above it (`border-top`), as before.
 
+**The episodes of one season (#149)** are grouped inside a source's list with the same pattern, not a
+new one: a row with the hit checkbox (the box that selects the season), the section header's text
+button (`search-group-toggle`, so the `section header toggle` look of the guard is reused: no new
+button variant) with the chevron, and the 180 ms collapse of #139; its rows are the ordinary hit rows,
+indented under it, with a small "Complete season" line over the pack hits. Lines, not frames: no
+border, no card. The group's text wraps on a phone (the header is a 44 px touch target), the rows
+stay inside 360 px, and Tab / Enter / Space work as on any section. The guard screens are
+`search-season-group`, `-selected` and `-collapsed`.
+
 **Every disclosure animates the same way (#139).** "Search options", a source section, the
 episodes of a podcast and the navigation's sub-menu all use
 one helper (`app/ytp/static/collapse.js`): the panel's height and opacity change over 180 ms

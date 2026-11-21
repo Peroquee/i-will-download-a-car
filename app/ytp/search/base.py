@@ -23,6 +23,7 @@ from typing import Any, Protocol, runtime_checkable
 
 from ..metadata import MIN_YEAR
 from ..targets import TARGETS
+from .episodes import for_hit
 
 # What a result is and how it is downloaded: a .torrent file (qBittorrent behind the VPN), a
 # plain file over HTTP (the DirectWorker, through the VPN proxy), a YouTube video (yt-dlp), or a
@@ -370,6 +371,9 @@ class SearchResult:
             data["episode_count"] = self.episode_count
         if self.description:
             data["description"] = self.description
+        episode = for_hit(self.title, self.kind, self.suggested_target, self.suggested_metadata)
+        if episode is not None:  # the season it belongs to, for the page's groups (#149)
+            data["episode"] = episode.as_dict()
         return data
 
 

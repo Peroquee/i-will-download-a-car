@@ -118,17 +118,27 @@ def context() -> AdapterContext:
 
 
 MEDIATHEK_QUERY = "mediathek"
+SEASON_QUERY = (
+    "staffelsuche"  # four episodes of one season, one of them twice, a pack, a film (#149)
+)
 
 
+@dataclass
 class FakeMediathek(FakeAdapter):
     """A stand-in for MediathekView (#101): three episodes of one series, none of them numbered,
     listed newest first as the real API does. It answers only the query "mediathek" (and nothing
     for any other), so the other search tests keep their three hits; a download plan exists for
     each, and nothing is fetched (the test apps do not run the direct worker)."""
 
+    season_results: list[SearchResult] = field(default_factory=list)
+
     def search(
         self, query: str, limit: int, deadline: float, offset: int = 0
     ) -> list[SearchResult]:
+        if SEASON_QUERY in query.lower():  # the season of #149: named episodes, a pack and a film
+            page = SearchList(list(self.season_results)[offset : offset + limit])
+            page.more = offset + limit < len(self.season_results)
+            return page
         if MEDIATHEK_QUERY not in query.lower():
             return SearchList(more=False)
         return super().search(query, limit, deadline, offset)
@@ -158,12 +168,41 @@ def mediathek_adapter() -> FakeMediathek:
             for item_id, title, published in episodes
         ],
     )
+    seasons = (
+        ("s0", "Ein Film ohne Folge", {"title": "Ein Film", "year": 2020}, "movies"),
+        ("s3", "Die Serie S01E03 HD", {"title": "Die Serie"}, "series"),
+        ("s1", "Die Serie S01E01 HD", {"title": "Die Serie"}, "series"),
+        ("s2", "Die Serie S01E02 HD", {"title": "Die Serie"}, "series"),
+        ("s2b", "Die Serie S01E02 Untertitel", {"title": "Die Serie"}, "series"),
+        ("s4", "Die Serie S01E04 HD", {"title": "Die Serie"}, "series"),
+        ("sp", "Die Serie S01 Komplett", {"title": "Die Serie"}, "series"),
+    )
+    adapter.season_results = [
+        result(
+            "mediathek",
+            item_id,
+            title=title,
+            page_url="",
+            kind="direct",
+            suggested_target=target,
+            suggested_metadata=metadata,
+        )
+        for item_id, title, metadata, target in seasons
+    ]
     adapter.plans = {
         item_id: DownloadPlan(
             "direct", f"https://mediathek.example/{item_id}.mp4", title, extension_hint="mp4"
         )
         for item_id, title, _ in episodes
     }
+    adapter.plans.update(
+        {
+            item_id: DownloadPlan(
+                "direct", f"https://mediathek.example/{item_id}.mp4", title, extension_hint="mp4"
+            )
+            for item_id, title, _meta, _target in seasons
+        }
+    )
     return adapter
 
 
