@@ -481,8 +481,8 @@ def base_url(tmp_path_factory: pytest.TempPathFactory):
     for name in ("Catalogue Channel", "Guard Catalogue Channel"):
         catalogue_channel, _ = subscriptions.add(db, "UC-" + name.replace(" ", "-").upper(), name)
         accounts.follow(db, "channel", catalogue_channel.id, admin.id)
-    # A video of the channel popup that is already downloaded (#150). (No queued one: a waiting or running
-    # download would show on the dashboard and change the cancel buttons the dashboard suite counts.)
+    # A video of the channel popup that is already downloaded (#150). No queued one: a waiting or
+    # running download shows on the dashboard and changes the cancel buttons its suite counts.
     popup_done, _ = job_store.submit_job(
         db,
         "youtube",
