@@ -87,6 +87,9 @@ The Group Works With The Keyboard
 Selecting The Season Takes One Release Per Episode And Queues Them With Their Numbers
     [Documentation]    The box picks episodes 1 to 4 (the first release of episode 2, never the pack); the dialog opens with the
     ...    series and the season filled in from the recognition, so the episodes need no numbering, and four jobs follow.
+    # The shared app keeps the jobs of earlier suites (10_search queues "Die Serie S01E04..E06" too): look only at new ones.
+    ${known}=    Jobs Of The Browser Session
+    ${known_ids}=    Evaluate    [j['id'] for j in $known]
     Search For A Season
     Click Element    css:.search-season-head .search-hit-select
     Wait Until Keyword Succeeds    5s    0.5s    Element Text Should Be    id:search-selection-count    4 selected
@@ -100,7 +103,7 @@ Selecting The Season Takes One Release Per Episode And Queues Them With Their Nu
     Wait Until Keyword Succeeds    20s    0.5s    Element Should Contain    id:search-bulk-result    4 queued
     The Dialog Is Gone
     ${jobs}=    Jobs Of The Browser Session
-    ${labels}=    Evaluate    sorted(j['label'] for j in $jobs if j['type'] == 'direct' and 'Die Serie' in j['label'])
+    ${labels}=    Evaluate    sorted(j['label'] for j in $jobs if j['id'] not in ${known_ids} and j['type'] == 'direct')
     ${expected}=    Create List
     ...    Direct - Die Serie S01E01
     ...    Direct - Die Serie S01E02
