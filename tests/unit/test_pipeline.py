@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +30,16 @@ JOBS: dict[str, dict[str, Any]] = {
 }
 LEVELS = ("unit", "ui", "integration", "smoke", "system", "regression")
 NIGHTLY = "test:nightly-network"  # not a level: the live-network tests of tests/system (#106)
-NOT_NIGHTLY = {"when": "never", "if": '$YTP_NIGHTLY == "1"'}
+# The scheduled pipelines (#106, #155): each has one variable and runs only its own job(s).
+NOT_NIGHTLY = {
+    "when": "never",
+    "if": '$YTP_NIGHTLY == "1" || $YTP_AUDIT == "1" || $YTP_RENOVATE == "1"',
+}
+AUDIT = "audit:pip"
+RENOVATE = "renovate"
+RENOVATE_ALERT = "renovate:alert"
+RENOVATE_VALIDATE = "renovate:validate"
+SCHEDULED_ONLY = {NIGHTLY, AUDIT, RENOVATE, RENOVATE_ALERT}
 
 
 def resolved(job: dict[str, Any]) -> dict[str, Any]:
@@ -51,8 +61,8 @@ def script_text(job: dict[str, Any]) -> str:
     return "\n".join(flat(job.get("script")))
 
 
-def test_stages_are_the_test_levels_in_order():
-    assert CI["stages"] == ["lint", *LEVELS]
+def test_stages_are_the_test_levels_in_order_and_the_maintenance_runs_come_last():
+    assert CI["stages"] == ["lint", *LEVELS, "maintenance"]
 
 
 @pytest.mark.parametrize("level", LEVELS)
@@ -256,7 +266,7 @@ def test_every_other_job_stays_out_of_a_nightly_run():
     """A scheduled pipeline with YTP_NIGHTLY=1 runs the nightly job and nothing else, so the
     alarm of the nightly run is never about an unrelated failure."""
     for name, job in JOBS.items():
-        if name == NIGHTLY:
+        if name in SCHEDULED_ONLY:
             continue
         rules = resolved(job).get("rules") or []
         assert rules, name
@@ -286,3 +296,180 @@ def test_the_nightly_selection_holds_only_network_tests_that_need_no_host():
             "mark.slow",
         ):
             assert word not in text.lower(), f"{path.name} mentions {word}"
+
+
+# --- the dependency audit and Renovate (#155) ---------------------------------------------------
+
+SCHEDULE_CONTEXTS = {
+    "nightly": {"YTP_NIGHTLY": "1"},
+    "audit": {"YTP_AUDIT": "1"},
+    "renovate": {"YTP_RENOVATE": "1"},
+}
+
+
+def condition_holds(expression: str, variables: dict[str, str]) -> bool:
+    """The few `if:` forms of this file: `$VAR == "x"`, `&&`, `||` and brackets."""
+    python = re.sub(r"\$([A-Z_]+)", lambda m: f"variables.get('{m.group(1)}', '')", expression)
+    python = python.replace("&&", " and ").replace("||", " or ")
+    return bool(eval(python, {"__builtins__": {}}, {"variables": variables}))
+
+
+def jobs_in(variables: dict[str, str], source: str, *, changed: bool = True) -> set[str]:
+    """The jobs a pipeline of this source and these variables contains (when: never = absent).
+    `changed` stands for the `changes:` rules: the files they name did (not) change."""
+    context = {"CI_PIPELINE_SOURCE": source, **variables}
+    found = set()
+    for name, job in JOBS.items():
+        for rule in resolved(job).get("rules") or []:
+            if "if" in rule and not condition_holds(rule["if"], context):
+                continue
+            if "changes" in rule and not changed:
+                continue
+            if rule.get("when") != "never":
+                found.add(name)
+            break
+    return found
+
+
+def test_each_scheduled_pipeline_holds_its_own_jobs_and_nothing_else():
+    assert jobs_in(SCHEDULE_CONTEXTS["nightly"], "schedule") == {NIGHTLY}
+    assert jobs_in(SCHEDULE_CONTEXTS["audit"], "schedule") == {AUDIT}
+    assert jobs_in(SCHEDULE_CONTEXTS["renovate"], "schedule") == {RENOVATE, RENOVATE_ALERT}
+
+
+@pytest.mark.parametrize("source", ["schedule", "web", "api"])
+def test_the_scheduled_jobs_also_start_by_hand_or_through_the_api(source):
+    assert AUDIT in jobs_in(SCHEDULE_CONTEXTS["audit"], source)
+    assert RENOVATE in jobs_in(SCHEDULE_CONTEXTS["renovate"], source)
+
+
+@pytest.mark.parametrize("name", ["push", "merge_request_event", "schedule", "web"])
+def test_without_a_schedule_variable_neither_renovate_nor_the_audit_runs_by_accident(name):
+    """A schedule made without the variable is a normal full pipeline: no Renovate run in it."""
+    held = jobs_in({}, name, changed=False)
+    assert not held & {NIGHTLY, RENOVATE, RENOVATE_ALERT, AUDIT}
+
+
+def test_renovate_never_runs_in_a_merge_request_or_a_branch_pipeline():
+    for variables in ({}, *SCHEDULE_CONTEXTS.values()):
+        for source in ("merge_request_event", "push"):
+            assert not jobs_in(variables, source) & {RENOVATE, RENOVATE_ALERT}, (variables, source)
+
+
+def test_the_audit_runs_in_a_merge_request_only_when_a_requirements_file_changed():
+    assert AUDIT in jobs_in({}, "merge_request_event", changed=True)
+    assert AUDIT not in jobs_in({}, "merge_request_event", changed=False)
+    assert AUDIT not in jobs_in({}, "push", changed=True)
+    rules = resolved(JOBS[AUDIT])["rules"]
+    (changes,) = [r["changes"] for r in rules if "changes" in r]
+    assert set(changes) == {"requirements*.txt", "app/requirements.txt"}
+
+
+def test_the_validator_runs_in_a_merge_request_that_changes_the_config_or_the_version():
+    assert RENOVATE_VALIDATE in jobs_in({}, "merge_request_event", changed=True)
+    assert RENOVATE_VALIDATE not in jobs_in({}, "merge_request_event", changed=False)
+    assert RENOVATE_VALIDATE not in jobs_in({}, "push", changed=True)
+    for variables in SCHEDULE_CONTEXTS.values():
+        assert RENOVATE_VALIDATE not in jobs_in(variables, "schedule")
+    (changes,) = [
+        r["changes"] for r in resolved(JOBS[RENOVATE_VALIDATE])["rules"] if "changes" in r
+    ]
+    assert set(changes) == {"renovate.json", ".gitlab-ci.yml"}
+    assert "renovate-config-validator --strict renovate.json" in script_text(
+        JOBS[RENOVATE_VALIDATE]
+    )
+
+
+def test_the_renovate_job_is_a_plain_container_job_with_a_timeout_and_no_checkout():
+    job = resolved(JOBS[RENOVATE])
+    assert job["stage"] == "maintenance"
+    assert job["timeout"] == "20m"
+    assert job["variables"]["GIT_STRATEGY"] == "none"
+    assert job["image"] == {"name": "$RENOVATE_IMAGE", "entrypoint": [""]}
+    for key in ("tags", "services", "allow_failure"):
+        assert key not in job, key
+    text = str(job)
+    for word in ("docker.sock", "privileged", "dind", "ytp-host"):
+        assert word not in text, word
+    assert script_text(job).splitlines()[-1] == "renovate"
+
+
+def test_the_renovate_job_reads_its_token_from_the_masked_variable_and_never_writes_it_down():
+    job = resolved(JOBS[RENOVATE])
+    assert "RENOVATE_TOKEN" not in job["variables"]
+    assert "$RENOVATE_TOKEN" in script_text(job)  # only the check that it is set
+    assert "echo $RENOVATE_TOKEN" not in script_text(job)
+    text = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8")
+    assert not re.search(r"RENOVATE_TOKEN\s*:", text), (
+        "the token is a CI/CD variable, not in the file"
+    )
+
+
+def test_the_global_options_renovate_json_may_not_hold_are_set_by_the_job():
+    variables = resolved(JOBS[RENOVATE])["variables"]
+    assert variables["RENOVATE_PLATFORM"] == "gitlab"
+    assert variables["RENOVATE_ENDPOINT"] == "$CI_API_V4_URL"
+    assert variables["RENOVATE_REPOSITORIES"] == "$CI_PROJECT_PATH"
+    assert variables["RENOVATE_ONBOARDING"] == "false"
+    assert variables["RENOVATE_REQUIRE_CONFIG"] == "required"
+
+
+def test_the_renovate_image_is_an_exact_version_and_never_latest():
+    image = CI["variables"]["RENOVATE_IMAGE"]
+    assert re.fullmatch(r"renovate/renovate:\d+\.\d+\.\d+", image), image
+
+
+def test_a_failed_renovate_run_sends_the_same_message_as_the_nightly_runs_without_failing():
+    job = resolved(JOBS[RENOVATE_ALERT])
+    assert job["needs"] == [RENOVATE]
+    assert [r["when"] for r in job["rules"]] == ["on_failure"]
+    assert "scripts/ops/nightly_alert.py --always" in script_text(job).replace("\n", " ")
+    assert "allow_failure" not in job
+
+
+def test_the_audit_alerts_only_from_its_schedule_and_installs_the_pinned_tool():
+    job = resolved(JOBS[AUDIT])
+    assert "scripts/ops/nightly_alert.py" in "\n".join(job["after_script"])
+    assert '"$YTP_AUDIT" = "1"' in "\n".join(job["after_script"]), "not for a merge request"
+    assert "pip install -q -r requirements-audit.txt" in "\n".join(job["before_script"])
+    assert "pip-audit -r app/requirements.txt" in script_text(job)
+    assert job["timeout"] == "10m"
+    pins = (REPO_ROOT / "requirements-audit.txt").read_text(encoding="utf-8")
+    assert re.search(r"^pip-audit==\d+\.\d+\.\d+$", pins, re.MULTILINE)
+
+
+def test_the_audit_never_waits_for_or_hides_the_network_run():
+    assert resolved(JOBS[AUDIT])["needs"] == []
+    assert AUDIT not in str(resolved(JOBS[NIGHTLY]))
+
+
+def workflow_allows(variables: dict[str, str]) -> bool:
+    """The first workflow rule that matches decides. Only the `=~` of the Renovate branches needs
+    more than `condition_holds`: `$CI_COMMIT_BRANCH =~ /re/` is turned into a regular search."""
+    branch = variables.get("CI_COMMIT_BRANCH", "")
+    for rule in CI["workflow"]["rules"]:
+        expression = re.sub(
+            r"\$CI_COMMIT_BRANCH =~ /(.*?)/ ",
+            lambda m: repr(bool(re.search(m.group(1).replace("\\/", "/"), branch))) + " ",
+            rule["if"],
+        )
+        expression = expression.replace("$CI_COMMIT_BRANCH &&", repr(bool(branch)) + " &&")
+        expression = expression.replace(
+            "$CI_OPEN_MERGE_REQUESTS", repr(bool(variables.get("CI_OPEN_MERGE_REQUESTS")))
+        )
+        expression = expression.replace("$CI_COMMIT_TAG", "False")
+        if condition_holds(expression, variables):
+            return rule.get("when") != "never"
+    return False
+
+
+def test_a_renovate_branch_starts_one_pipeline_the_merge_request_one_and_not_a_push_one():
+    push = {"CI_PIPELINE_SOURCE": "push", "CI_COMMIT_BRANCH": "renovate/python-image"}
+    assert not workflow_allows(push)
+    assert not workflow_allows({**push, "CI_OPEN_MERGE_REQUESTS": "1"})
+    merge_request = {"CI_PIPELINE_SOURCE": "merge_request_event", "CI_COMMIT_BRANCH": ""}
+    assert workflow_allows(merge_request)
+    # other branches keep their push pipeline while no merge request is open
+    other = {"CI_PIPELINE_SOURCE": "push", "CI_COMMIT_BRANCH": "sj/155-renovate"}
+    assert workflow_allows(other)
+    assert not workflow_allows({**other, "CI_OPEN_MERGE_REQUESTS": "1"})

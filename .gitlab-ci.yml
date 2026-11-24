@@ -30,6 +30,10 @@ workflow:
     # A branch with an open MR runs as an MR pipeline only, never twice.
     - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
       when: never
+    # Renovate's branches (#155): the MR is created right after the push, so the push itself would
+    # start a second pipeline (about 6 minutes on the serial runner). Only the MR pipeline runs.
+    - if: $CI_COMMIT_BRANCH =~ /^renovate\// && $CI_PIPELINE_SOURCE == "push"
+      when: never
     - if: $CI_COMMIT_BRANCH
     - if: $CI_COMMIT_TAG
     - if: $CI_PIPELINE_SOURCE =~ /^(schedule|web|api)$/
@@ -44,14 +48,28 @@ stages:
   - smoke
   - system
   - regression
+  - maintenance
 
 variables:
+  # The `# renovate: datasource=docker` line above a variable lets Renovate (renovate.json, #155) update
+  # the image in it: the value must be `name:tag`, optionally `@sha256:...`, right after the key.
+  # renovate: datasource=docker
   PYTHON_IMAGE: python:3.12-slim-bookworm
+  # renovate: datasource=docker
   DOCKER_CLI_IMAGE: docker:29-cli
+  # renovate: datasource=docker
   GITLEAKS_IMAGE: zricethezav/gitleaks:v8.28.0
+  # Renovate itself (#155): an exact version. Docker Hub gives no release dates for its tags, so Renovate
+  # could not apply the 14-day rule to a Docker lookup; it follows the npm package of the same version
+  # instead (npm carries the date) and the image of that version is pulled by tag. This version was pushed
+  # on 2026-11-09 (digest sha256:7df5d8d1ebbaa61a875ae34a1a4625c41fc1c29fad70a76ca5d670794672b344 at
+  # the registry on 2026-11-24); the choice was made on 2026-11-24.
+  # renovate: datasource=npm packageName=renovate versioning=semver
+  RENOVATE_IMAGE: renovate/renovate:44.224.2
   # The browser of the UI tests: Chrome and its driver in a Selenium container that the runner
   # starts next to the job (a GitLab service: no docker.sock, no privileged dind). Pinned to the exact
   # version and its digest; to update, change both and run the pipeline (docs/testing.md).
+  # renovate: datasource=docker
   SELENIUM_IMAGE: >-
     selenium/standalone-chrome:157.0-20261101@sha256:e84d0ebd89836a4310060ae550d8103ba847c81f5a3f985319067d671248c628
   PIP_CACHE_DIR: $CI_PROJECT_DIR/.cache/pip
@@ -91,13 +109,16 @@ default:
 .ensure-python: &ensure-python
   - if command -v apk >/dev/null 2>&1; then apk add --no-cache bash python3 py3-pip >/dev/null; fi
 
-# The nightly network run (#106) is a scheduled pipeline with YTP_NIGHTLY=1: it runs the one job
-# test:nightly-network and nothing else, so an unrelated failure never raises its alarm. Every other
-# job extends this (or has the same first rule); a schedule made without the variable is just a
-# normal full pipeline.
+# The scheduled runs are pipelines of their own, each with one variable and one job (and nothing else, so
+# an unrelated failure never raises their alarm and they never hide each other):
+#   YTP_NIGHTLY=1   the nightly network run (#106): test:nightly-network
+#   YTP_AUDIT=1     the nightly dependency audit (#155): audit:pip
+#   YTP_RENOVATE=1  the weekly dependency update run (#155): renovate (and renovate:alert on a failure)
+# Every other job extends this (or has the same first rule); a schedule made without one of the variables
+# is just a normal full pipeline.
 .not-nightly:
   rules:
-    - if: $YTP_NIGHTLY == "1"
+    - if: $YTP_NIGHTLY == "1" || $YTP_AUDIT == "1" || $YTP_RENOVATE == "1"
       when: never
     - when: on_success
 
@@ -125,7 +146,7 @@ default:
   image: $DOCKER_CLI_IMAGE
   tags: [ytp-host]
   rules:
-    - if: $YTP_NIGHTLY == "1"
+    - if: $YTP_NIGHTLY == "1" || $YTP_AUDIT == "1" || $YTP_RENOVATE == "1"
       when: never
     - if: $YTP_HOST_RUNNER == "1"
   variables:
@@ -156,6 +177,38 @@ lint:python:
     when: always
     reports:
       codequality: gl-code-quality.json
+
+# The nightly dependency audit (#155): the pinned runtime dependencies of the app against the advisory
+# database of PyPI. It runs (a) every night from a pipeline schedule with YTP_AUDIT=1, so a new advisory is
+# found without a commit, and (b) in a merge request that changes a requirements file, where it blocks.
+# It is not in every merge request: a new advisory would turn every open one red. A failure of the
+# schedule sends a message like the nightly network run's (scripts/ops/nightly_alert.py, NIGHTLY_ALERT_URL).
+# It is a job of its own so that it never hides the network run's result, and the other way round.
+audit:pip:
+  stage: lint
+  extends: .python
+  needs: []
+  timeout: 10m
+  rules:
+    - if: $YTP_NIGHTLY == "1" || $YTP_RENOVATE == "1"
+      when: never
+    - if: >-
+        $YTP_AUDIT == "1" &&
+        ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api")
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes: [requirements*.txt, app/requirements.txt]
+  before_script:
+    - python3 -m venv .venv
+    - . .venv/bin/activate
+    - pip install -q -r requirements-audit.txt
+  script:
+    # Everything in app/requirements.txt is pinned exactly, so no resolver and no environment is needed.
+    - pip-audit -r app/requirements.txt --no-deps --disable-pip
+  after_script:
+    - >-
+      if [ "$YTP_AUDIT" = "1" ]; then PYTHONPATH=app python3 scripts/ops/nightly_alert.py
+      --title "Dependency audit failed"
+      --what "the nightly dependency audit (pip-audit) found a vulnerable dependency or could not run."; fi
 
 lint:yaml:
   stage: lint
@@ -252,6 +305,59 @@ test:ui:
     - echo "the browser reaches the app at $YTP_UI_HOST"
     - YTP_UI_TESTS=1 pytest tests/ui $PYTEST_COMMON
 
+# Renovate (#155), the dependency update run: once a week from a pipeline schedule with YTP_RENOVATE=1
+# (docs/testing.md has the set-up, the token and the rules in renovate.json). It opens merge requests; it
+# never merges anything. Never in a merge request's pipeline and never at all without the variable. It is
+# a plain container job: the shared runner gives it no docker.sock, no privileges, no services. Renovate
+# clones and pushes by itself over the API with RENOVATE_TOKEN (masked and protected, so only a pipeline of
+# a protected branch such as main has it), so the job's own checkout is switched off. The global options
+# that cannot live in renovate.json are set here. RENOVATE_DRY_RUN=full (a variable of a manual run) makes
+# it only log what it would do.
+renovate:
+  stage: maintenance
+  needs: []
+  interruptible: false
+  timeout: 20m
+  image:
+    name: $RENOVATE_IMAGE
+    entrypoint: [""]
+  rules:
+    - if: >-
+        $YTP_RENOVATE == "1" &&
+        ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api")
+  variables:
+    GIT_STRATEGY: none
+    LOG_LEVEL: info
+    RENOVATE_PLATFORM: gitlab
+    RENOVATE_ENDPOINT: $CI_API_V4_URL
+    RENOVATE_REPOSITORIES: $CI_PROJECT_PATH
+    RENOVATE_ONBOARDING: "false"
+    RENOVATE_REQUIRE_CONFIG: required
+    RENOVATE_GIT_AUTHOR: Renovate Bot <renovate@localhost.invalid>
+  script:
+    - >-
+      test -n "$RENOVATE_TOKEN" || { echo "RENOVATE_TOKEN is not set for this pipeline (the variable is
+      protected: only a pipeline of main has it; docs/testing.md)"; exit 1; }
+    - renovate
+
+# A Renovate run that failed (an expired token stops the updates without a sign otherwise): the same
+# message path as the nightly runs. It only exists when the run before it failed.
+renovate:alert:
+  stage: maintenance
+  extends: .python
+  needs: [renovate]
+  interruptible: false
+  rules:
+    - if: >-
+        $YTP_RENOVATE == "1" &&
+        ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api")
+      when: on_failure
+  script:
+    - >-
+      PYTHONPATH=app python3 scripts/ops/nightly_alert.py --always
+      --title "Renovate failed"
+      --what "the weekly Renovate run failed (an expired RENOVATE_TOKEN is the usual cause: docs/testing.md)."
+
 # The nightly network run (#106): the tests that need the real internet, once a night, from a
 # GitLab pipeline schedule with the variable YTP_NIGHTLY=1 (docs/testing.md). It is never part of a
 # merge request's pipeline, so it can never block one. No Docker, no VPN and no torrent: the runner
@@ -277,6 +383,23 @@ test:nightly-network:
     - pytest tests/system -m nightly $PYTEST_COMMON
   after_script:
     - PYTHONPATH=app python3 scripts/ops/nightly_alert.py
+
+# renovate.json is read by Renovate on main only, so a typo would silently stop the updates. The validator
+# runs in a merge request that changes it (or the Renovate version in this file); --strict also fails on a
+# deprecated option.
+renovate:validate:
+  stage: lint
+  needs: []
+  image:
+    name: $RENOVATE_IMAGE
+    entrypoint: [""]
+  rules:
+    - if: $YTP_NIGHTLY == "1" || $YTP_AUDIT == "1" || $YTP_RENOVATE == "1"
+      when: never
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes: [renovate.json, .gitlab-ci.yml]
+  script:
+    - renovate-config-validator --strict renovate.json
 
 test:integration:
   stage: integration

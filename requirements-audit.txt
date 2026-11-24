@@ -1,0 +1,3 @@
+# What the dependency audit job needs (audit:pip, #155). Kept apart from the lint and test tools: the job
+# runs on its own in a nightly schedule and installs nothing else.
+pip-audit==2.10.1

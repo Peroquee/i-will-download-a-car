@@ -62,6 +62,8 @@ minutes:
 |---|---|---|---|
 | **Merge-request pipeline** (shared runner) | every push and merge request | lint, `tests/unit`, `tests/ui` (Robot + the pinned Selenium service), `tests/integration` | needs nothing from a host; fast; blocks a merge when red |
 | **Nightly network run** (`test:nightly-network`, shared runner) | once a night, GitLab pipeline schedule | the tests marked `nightly`: every search source against its real API (one search each, plus one metadata lookup for the sources whose hits become a plan), the YouTube probe, a channel's listing, the channel RSS feed, the yt-dlp traits, a podcast feed and its cover | they need the real internet, so they cannot be in a merge request (they would fail for reasons outside the code) and a source that changes its API should be noticed within a day |
+| **Dependency audit** (`audit:pip`, shared runner) | once a night, GitLab pipeline schedule; and in a merge request that changes a requirements file | `pip-audit` on the pinned runtime dependencies of the app (`app/requirements.txt`) against PyPI's advisory database | a new advisory is found without a commit; in a merge request it keeps a vulnerable pin out (#155) |
+| **Renovate** (`renovate`, shared runner) | once a week, GitLab pipeline schedule | opens merge requests for newer dependencies and images (`renovate.json`); never merges | updates are noticed and tested like any change, the pipeline of each merge request is the gate (#155) |
 | **App VM only** (`ytp-host` runner, `make test-system`, by hand) | before a release, or when the VM runner exists | smoke, system and regression tests: Docker, `/dev/net/tun`, qBittorrent, the VPN, the proxy, Jellyfin, the real-size downloads (`test_c91`: 47 MB; the podcast episode of `test_c34`), the many-call YouTube tests (`test_c20_channel_listing`: every spelling of a channel, a whole poll) | they need the daemon, the tunnel or a lot of traffic; the shared runner has no Docker rights and no VPN on purpose |
 
 The nightly run never runs a torrent or VPN test: the runner goes out through its own (home) address
@@ -96,6 +98,93 @@ night-time alarm.
 `YTP_NETWORK_TESTS` gate like its neighbours) and `pytest.mark.nightly`; keep it to one or two requests per
 source and no real download. `tests/unit/test_pipeline.py` refuses the marker on a module that mentions
 Docker, the tunnel, qBittorrent, Gluetun, magnet links, `slow` or the Pirate Bay source.
+
+### Dependency updates and the nightly audit (#155)
+
+Two more scheduled pipelines exist next to the nightly network run. Each has **one variable and runs one job and
+nothing else** (every other job is switched off in it, so the three never hide each other):
+
+| Schedule | Variable | Job | When (project time zone Europe/Berlin) |
+|---|---|---|---|
+| Nightly network tests (#106) | `YTP_NIGHTLY=1` | `test:nightly-network` | `17 3 * * *` |
+| Dependency audit | `YTP_AUDIT=1` | `audit:pip` | `43 2 * * *` |
+| Renovate | `YTP_RENOVATE=1` | `renovate` (and `renovate:alert` if it failed) | `0 4 * * 1`, Monday |
+
+The runner is shared and runs one job at a time: the audit takes about a minute, the Renovate job has a 20 minute
+timeout, and the times above keep them apart from the network run (30 minutes at most).
+
+**The audit.** `audit:pip` installs `pip-audit` (pinned in `requirements-audit.txt`) and checks `app/requirements.txt`, where
+everything is pinned exactly. Every night it can turn red because an advisory was published for a version we pin, without any
+commit. Then read the job log: it names the package, the advisory (CVE or PYSEC id) and the fixed version. Bump that pin in an
+ordinary merge request (Renovate may have one open already). A red audit sends the same kind of message as the network run
+(`scripts/ops/nightly_alert.py`, `NIGHTLY_ALERT_URL`); it also runs in a merge request that changes a requirements file, where
+it blocks the merge. It is deliberately **not** in every merge request: one new advisory would turn all open ones red.
+An audit that fails without naming an advisory could not reach PyPI; run it again by hand.
+
+**Renovate** (open source, the `renovate/renovate` image, pinned to an exact version in `RENOVATE_IMAGE` of `.gitlab-ci.yml`) reads
+`renovate.json` from `main` and opens merge requests from branches `renovate/...`. It never merges and has no automerge:
+every merge request goes through the normal pipeline and the usual review. The rules, in short:
+
+- **What it watches:** every `requirements*.txt` and `app/requirements.txt`; the `FROM` of `app/Dockerfile`; the images in the
+  variables of `.gitlab-ci.yml` (`PYTHON_IMAGE`, `DOCKER_CLI_IMAGE`, `GITLEAKS_IMAGE`, `SELENIUM_IMAGE`, `RENOVATE_IMAGE`; the line
+  `# renovate: datasource=...` above each tells it what the value is); the image tags in `.env.example` (`GLUETUN_TAG`, `QBITTORRENT_TAG`,
+  `CADDY_TAG`, with the same kind of line). Pins stay pins (exact versions; the Selenium image keeps its digest).
+- **Waiting:** a new version is only proposed 14 days after its release. **yt-dlp is the exception:** no waiting, its own merge request,
+  first in the queue, because a new release often fixes downloads after a YouTube change. A Docker tag that its registry gives no
+  release date passes at once (Renovate would otherwise hold it for ever); a tag with a date still waits. Renovate's own version is
+  followed through the npm package of the same version, which has dates.
+- **Grouping:** all minor and patch updates in one merge request a week ("weekly minor and patch updates"); every major update, the
+  python image (`app/Dockerfile` and `PYTHON_IMAGE` together, always the `-slim-bookworm` variant) and the VPN gateway and qBittorrent
+  tags each in a merge request of their own.
+- **Limits:** at most 5 open Renovate merge requests and at most 2 new ones per hour. The first run (or a busy week) therefore opens two,
+  and the rest wait in the dashboard as "rate-limited"; run the schedule again by hand an hour later to get the next two. A merge request
+  is only rebased when it conflicts, not each time `main` moves: every push costs a pipeline of about 6 minutes on the serial runner.
+  A Renovate branch starts **one** pipeline, the merge-request one (a push pipeline for `renovate/` branches is switched off in `workflow:`).
+- **Merging:** each merge request is reviewed on its own. A bump of a version that some test pins as text (for example
+  `tests/unit/test_app_image.py` pins the python base image) turns its pipeline red: fix that in the same merge request. For the VPN
+  gateway and qBittorrent read the release notes and run `make test-system` on the VM first (docs/operations.md).
+- **What it does not watch:** the `apt` pins in the unit job (`git=1:2.39.*`, `nodejs=18.*`) and the packages inside the images
+  (ffmpeg): apt is not something Renovate follows. No `GITHUB_COM_TOKEN` is set, so the merge requests carry fewer release notes.
+
+**How to read the dashboard.** Renovate keeps one issue, *Dependency Dashboard*, in the project's issues. It lists the open merge
+requests, the updates that wait ("Pending Status Checks": younger than 14 days), the ones held back by the rate limit, and the
+dependencies it found. A checkbox next to an entry makes Renovate open or rebase that merge request at its next run. The
+last section ("Detected dependencies") is the quickest check that all files above are seen. An error is at the top of the issue.
+
+**Set-up in GitLab (once, by the project owner).** The repository cannot create these, and nobody else needs the token's value:
+
+1. *Settings > Access tokens > Add new token* (the project's, not a personal or group token): name `renovate`, role **Developer**,
+   scopes **`api`** and **`write_repository`**, the longest expiry offered (at most one year; note the date in your calendar). Copy the token.
+2. *Settings > CI/CD > Variables > Add variable*: key `RENOVATE_TOKEN`, the token as value, **Masked** and **Protected** ticked, *Expand
+   variable reference* off. Protected means only pipelines of a protected branch (`main`) get it, which is why Renovate only runs
+   from the schedule on `main`.
+3. *Build > Pipeline schedules > New schedule* twice (target branch `main`, time zone Europe/Berlin, active):
+   `Renovate weekly`, `0 4 * * 1`, variable `YTP_RENOVATE` = `1`; and `Dependency audit nightly`, `43 2 * * *`, variable `YTP_AUDIT` = `1`.
+   (Without the variable a schedule is just a normal full pipeline.)
+4. Try it once: *Build > Pipelines > Run pipeline* on `main` with the variable `YTP_RENOVATE` = `1` and **`RENOVATE_DRY_RUN` = `full`**:
+   Renovate only logs what it would do. Read the job log (the token is masked), then run it again without `RENOVATE_DRY_RUN`.
+   The same with `YTP_AUDIT` = `1` for the audit.
+
+**Rotate the token** before it expires (the job fails and sends the message "Renovate failed" when it has): *Settings > Access tokens*,
+create a new token as in step 1, replace the value of `RENOVATE_TOKEN` (*Settings > CI/CD > Variables > Edit*), run the schedule once by
+hand, then revoke the old token. The new value never appears in a chat, a merge request or a file.
+
+**Pause Renovate:** *Build > Pipeline schedules*, switch the Renovate schedule off (it keeps its settings; switch it on again to resume).
+Open merge requests stay and can be merged or closed as usual. To stop it for good, close its merge requests and delete the schedule.
+To pause only one dependency, add a package rule with `"enabled": false` for it in `renovate.json`.
+
+**Change a rule:** edit `renovate.json` in a merge request. The job `renovate:validate` checks it (`renovate-config-validator --strict`)
+when the file or `.gitlab-ci.yml` changes; the change counts from the next run, as Renovate reads the file on `main`.
+`tests/unit/test_renovate_config.py` pins the decisions above and runs the file's patterns against the real files.
+
+**Update Renovate itself:** the `RENOVATE_IMAGE` line is updated by Renovate like the others (14 days, one merge request in the weekly group).
+
+**Using this in another project (the pattern).** Three parts differ from project to project, the rest is copied as it is:
+the dependency files (`pip_requirements.managerFilePatterns`, `enabledManagers`), the image annotations (`# renovate:` lines and the
+two `customManagers`), and the package rules for what must not be grouped. Copy: `renovate.json`; in `.gitlab-ci.yml` the stage
+`maintenance`, `RENOVATE_IMAGE`, the jobs `renovate`, `renovate:alert`, `renovate:validate` and the first rule of `.not-nightly`
+(the three `YTP_*` variables are named per project); the `workflow:` rule for `renovate/` branches; `scripts/ops/nightly_alert.py`
+(`--title`, `--what`, `--always`); the three tests (`test_renovate_config.py` and the Renovate part of `test_pipeline.py`).
 
 ### The app (C3)
 

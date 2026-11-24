@@ -93,3 +93,47 @@ def test_a_dry_run_prints_the_message_and_sends_nothing(target, capsys):
     out = capsys.readouterr().out
     assert "(dry run)" in out
     assert target.url not in out  # the topic URL is a secret
+
+
+# --- the other scheduled runs use the same path (#155) --------------------------------------------
+
+
+def test_the_default_message_is_the_nightly_network_runs_and_names_job_and_pipeline():
+    text = nightly_alert.build_message(CI)
+    assert text.splitlines() == [
+        "youtube-premium: the nightly run against the real internet failed "
+        "(a source, YouTube or a podcast feed changed, or is down).",
+        f"Job: {CI['CI_JOB_URL']}",
+        f"Pipeline: {CI['CI_PIPELINE_URL']}",
+        "Nothing is blocked: merge requests are not affected.",
+    ]
+
+
+def test_the_audit_says_what_it_is_in_its_own_title_and_words(target):
+    env = {**CI, "CI_JOB_STATUS": "failed", "NIGHTLY_ALERT_URL": target.url}
+    args = ["--title", "Dependency audit failed", "--what", "pip-audit found a problem."]
+    assert nightly_alert.main(args, env) == 0
+    assert target.wait_for(1)
+    (got,) = target.received
+    assert got["headers"]["title"] == "Dependency audit failed"
+    body = got["body"].decode()
+    assert body.splitlines()[0] == "youtube-premium: pip-audit found a problem."
+    assert CI["CI_JOB_URL"] in body
+    assert "network" not in body
+
+
+def test_always_sends_without_a_failed_job_and_names_the_pipeline_not_the_job(target):
+    """`renovate:alert` only runs when the Renovate job failed, so its own status is `success`."""
+    env = {**CI, "CI_JOB_STATUS": "success", "NIGHTLY_ALERT_URL": target.url}
+    args = ["--always", "--title", "Renovate failed", "--what", "the Renovate run failed."]
+    assert nightly_alert.main(args, env) == 0
+    assert target.wait_for(1)
+    body = target.received[0]["body"].decode()
+    assert CI["CI_PIPELINE_URL"] in body
+    assert CI["CI_JOB_URL"] not in body
+
+
+def test_without_always_a_successful_job_still_sends_nothing_whatever_the_words(target):
+    env = {**CI, "CI_JOB_STATUS": "success", "NIGHTLY_ALERT_URL": target.url}
+    assert nightly_alert.main(["--title", "x", "--what", "y"], env) == 0
+    assert target.received == []
