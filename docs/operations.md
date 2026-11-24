@@ -215,6 +215,12 @@ sleep, which is how a killswitch quietly stops working.
 | Caddy | `CADDY_TAG` in `.env` | for security fixes | docker hub `caddy` tags |
 | App base image, Python packages | `app/Dockerfile`, `app/requirements.txt` | when a security fix matters | rebuild: `docker compose build --pull app` |
 
+Since #155 **Renovate** looks for newer versions of all of these once a week and opens merge requests (it never merges and
+never deploys): see docs/testing.md, "Dependency updates and the nightly audit". For yt-dlp it does not wait 14 days and opens a
+merge request of its own, so the weekly look above is mostly done for you; the steps below still apply to the update itself, and
+`make update-check` and `scripts/ops/update_ytdlp.py` still work by hand when YouTube breaks in between. The nightly
+`pip-audit` job reports a vulnerable pin in `app/requirements.txt`.
+
 `QBITTORRENT_TAG` used to be `latest`. It is now the exact build that runs on the media VM and
 passes the system tests (`5.3.0_v2.1.2-ls485`). **On the VM, set the same value in `.env`** (the
 tests read `.env.example`; compose reads `.env`), then `docker compose up -d qbittorrent`. The

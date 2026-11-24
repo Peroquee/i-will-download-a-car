@@ -1,0 +1,109 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended"
+  ],
+  "dependencyDashboard": true,
+  "dependencyDashboardTitle": "Dependency Dashboard",
+  "branchPrefix": "renovate/",
+  "rangeStrategy": "pin",
+  "pinDigests": false,
+  "minimumReleaseAge": "14 days",
+  "internalChecksFilter": "strict",
+  "automerge": false,
+  "platformAutomerge": false,
+  "prConcurrentLimit": 5,
+  "prHourlyLimit": 2,
+  "rebaseWhen": "conflicted",
+  "enabledManagers": [
+    "pip_requirements",
+    "dockerfile",
+    "docker-compose",
+    "gitlabci",
+    "custom.regex"
+  ],
+  "pip_requirements": {
+    "managerFilePatterns": [
+      "/(^|/)requirements(-[a-z]+)?\\.txt$/"
+    ]
+  },
+  "customManagers": [
+    {
+      "description": "CI images in .gitlab-ci.yml variables: a '# renovate: datasource=<ds> [packageName=<name>] [versioning=<v>]' line above 'KEY: name:tag[@digest]'",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.gitlab-ci\\.yml$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-z-]+)(?: packageName=(?<packageName>\\S+))?(?: versioning=(?<versioning>\\S+))?\\n\\s*[A-Z_]+:(?:\\s*>-)?\\s+\"?(?<depName>[^\\s:\"]+):(?<currentValue>[^\\s@\"]+)(?:@(?<currentDigest>sha256:[a-f0-9]{64}))?\"?"
+      ]
+    },
+    {
+      "description": "Image tags in .env.example: a '# renovate: datasource=docker depName=<image>' line above 'KEY_TAG=<tag>'",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.env\\.example$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)\\n[A-Z_]+_TAG=(?<currentValue>\\S+)"
+      ]
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Minor and patch updates of everything: one merge request a week",
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "weekly minor and patch updates"
+    },
+    {
+      "description": "Docker Hub and the other registries give most tags no release date: such a tag passes (with a date it still waits 14 days), instead of being held back for ever",
+      "matchDatasources": [
+        "docker"
+      ],
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
+    },
+    {
+      "description": "The python image in app/Dockerfile and PYTHON_IMAGE move together (same minor); the suffix keeps it on Debian 12",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchDepNames": [
+        "python"
+      ],
+      "groupName": "python image"
+    },
+    {
+      "description": "The VPN gateway and the torrent client never share a merge request with anything",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchDepNames": [
+        "qmcgaw/gluetun",
+        "lscr.io/linuxserver/qbittorrent"
+      ],
+      "groupName": null
+    },
+    {
+      "description": "linuxserver tags look like 5.3.0_v2.1.2-ls485: the client's version, the packaging version, the build",
+      "matchDepNames": [
+        "lscr.io/linuxserver/qbittorrent"
+      ],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)_v(?<build>\\d+\\.\\d+\\.\\d+)-ls(?<revision>\\d+)$"
+    },
+    {
+      "description": "yt-dlp: a new version often fixes downloads after a YouTube change, so no waiting, its own merge request, first in the queue",
+      "matchDatasources": [
+        "pypi"
+      ],
+      "matchPackageNames": [
+        "yt-dlp"
+      ],
+      "minimumReleaseAge": "0 days",
+      "groupName": null,
+      "prPriority": 10
+    }
+  ]
+}
