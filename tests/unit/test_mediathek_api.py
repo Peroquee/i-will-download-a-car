@@ -496,3 +496,48 @@ def test_a_search_hit_of_a_programme_says_it_can_be_subscribed_and_whether_it_is
             service._views([other], alice_id)[0]["subscribed"] is True
         )  # "any broadcaster" covers it
         del alice
+
+
+def test_a_page_of_programme_hits_reads_the_followed_programmes_once(tmp_path, monkeypatch):
+    """One query for the whole page, not one per hit (#154 review)."""
+    from ytp.search.base import SearchResult
+
+    def episode(number: int, programme: str) -> SearchResult:
+        return SearchResult(
+            source="mediathekview",
+            item_id=f"PAGEHIT{number:05d}",
+            title=f"Folge {number}",
+            suggested_target="series",
+            programme=programme,
+            broadcaster="ARD",
+        )
+
+    stop_download_workers(monkeypatch)
+    with running(tmp_path) as client:
+        db = client.app.state.db
+        service = client.app.state.search
+        alice_id = accounts.find(db, "boss")[0].id
+        sub = mediathek_subscriptions.add(db, "Tatort", "ARD")[0]
+        accounts.follow(db, "mediathek", sub.id, alice_id)
+        hits = [episode(n, "Tatort" if n % 2 else "Polizeiruf") for n in range(1, 9)]
+        statements = []
+        real_query = db.query
+        monkeypatch.setattr(
+            db, "query", lambda sql, params=(): statements.append(sql) or real_query(sql, params)
+        )
+        views = service._views(hits, alice_id)
+        assert [v["subscribed"] for v in views] == [True, False] * 4
+        assert [s for s in statements if "mediathek_followers" in s] == statements
+        assert len(statements) == 1
+
+
+def test_no_route_is_registered_twice(tmp_path, monkeypatch):
+    stop_download_workers(monkeypatch)
+    with running(tmp_path) as client:
+        seen = [
+            (method, route.path)
+            for route in client.app.routes
+            for method in sorted(getattr(route, "methods", None) or ())
+        ]
+        duplicates = sorted({pair for pair in seen if seen.count(pair) > 1})
+        assert duplicates == []

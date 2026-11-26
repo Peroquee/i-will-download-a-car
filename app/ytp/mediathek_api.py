@@ -562,7 +562,6 @@ def register(app: FastAPI) -> None:
     app.add_api_route("/api/mediathek/{subscription_id}", unsubscribe, methods=["DELETE"])
     app.add_api_route("/api/mediathek/{subscription_id}/poll", poll_now, methods=["POST"])
     app.add_api_route("/api/mediathek/{subscription_id}/episodes", list_episodes, methods=["GET"])
-    app.add_api_route("/api/mediathek/{subscription_id}/episodes", list_episodes, methods=["GET"])
     base = "/api/mediathek/{subscription_id}/backcatalog"
     app.add_api_route(base + "/preview", run_preview, methods=["POST"])
     app.add_api_route(base, run_start, methods=["POST"])

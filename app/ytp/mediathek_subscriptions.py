@@ -234,19 +234,33 @@ def find(db: Database, topic: str, broadcaster: str = "") -> MediathekSubscripti
     return MediathekSubscription.from_row(rows[0]) if rows else None
 
 
+def followed_programmes(db: Database, account_id: int) -> dict[tuple[str, str], int]:
+    """The programmes the account follows, as (topic key, broadcaster key) -> subscription id
+    (broadcaster key '' = any broadcaster). One query for a whole page of search hits."""
+    followed: dict[tuple[str, str], int] = {}
+    for row in db.query(
+        "SELECT s.id AS id, s.topic_key AS topic, s.broadcaster_key AS broadcaster "
+        "FROM mediathek_subscriptions s JOIN mediathek_followers f ON f.subscription_id = s.id "
+        "WHERE f.account_id = ? ORDER BY s.id",
+        (account_id,),
+    ):
+        followed.setdefault((row["topic"], row["broadcaster"]), row["id"])
+    return followed
+
+
+def lookup_programme(
+    followed: dict[tuple[str, str], int], topic: str, broadcaster: str
+) -> int | None:
+    """The subscription of `followed_programmes` for this programme on this broadcaster (or on
+    any broadcaster), else None. The search page marks a hit "subscribed" with it."""
+    key = mediathek_match.fold(topic)
+    found = followed.get((key, mediathek_match.fold(broadcaster)))
+    return found if found is not None else followed.get((key, ""))
+
+
 def followed_programme(db: Database, account_id: int, topic: str, broadcaster: str) -> int | None:
-    """The id of the subscription the account follows for this programme on this broadcaster (or
-    on any broadcaster), else None. The search page marks a hit "subscribed" with it."""
-    rows = db.query(
-        "SELECT s.id AS id, s.broadcaster_key AS key FROM mediathek_subscriptions s "
-        "JOIN mediathek_followers f ON f.subscription_id = s.id "
-        "WHERE f.account_id = ? AND s.topic_key = ?",
-        (account_id, mediathek_match.fold(topic)),
-    )
-    wanted = mediathek_match.fold(broadcaster)
-    exact = [row["id"] for row in rows if row["key"] == wanted]
-    anyone = [row["id"] for row in rows if row["key"] == ""]
-    return (exact or anyone or [None])[0]
+    """`lookup_programme` for one programme (one query)."""
+    return lookup_programme(followed_programmes(db, account_id), topic, broadcaster)
 
 
 SETTINGS_COLUMNS = (

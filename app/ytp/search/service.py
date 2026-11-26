@@ -927,17 +927,20 @@ class SearchService:
         """The hits as the page gets them. `subscribed` is the asking account's own state (the
         cached hits are shared between accounts), so it is added here, never cached."""
         followed: tuple[set[str], dict[str, int]] | None = None
+        programmes: dict[tuple[str, str], int] | None = None  # Mediathek, read once per page
         views: list[dict[str, Any]] = []
         for result in results:
             view = result.as_dict()
             kind = result.subscribe_kind
             if kind:
-                if followed is None:
-                    followed = self._followed(account_id)
                 if kind == "mediathek":
-                    self._mark_programme(view, result, account_id)
+                    if programmes is None:
+                        programmes = self._followed_programmes(account_id)
+                    self._mark_programme(view, result, programmes)
                     views.append(view)
                     continue
+                if followed is None:
+                    followed = self._followed(account_id)
                 view["subscribed"] = (
                     (result.feed_url in followed[0])
                     if kind == "podcast"
@@ -949,24 +952,32 @@ class SearchService:
             views.append(view)
         return views
 
-    def _mark_programme(self, view: dict[str, Any], result: SearchResult, account_id: int) -> None:
+    def _followed_programmes(self, account_id: int) -> dict[tuple[str, str], int]:
+        """The Mediathek programmes the account follows: one query (#154); {} if unreadable."""
+        from .. import mediathek_subscriptions  # lazy: it imports this package
+
+        db = self._database()
+        if db is None:
+            return {}
+        try:
+            return mediathek_subscriptions.followed_programmes(db, account_id)
+        except Exception:  # the page still shows its hits
+            logger.warning("followed programmes not read", exc_info=True)
+            return {}
+
+    @staticmethod
+    def _mark_programme(
+        view: dict[str, Any], result: SearchResult, programmes: dict[tuple[str, str], int]
+    ) -> None:
         """`subscribed` (and which subscription) of a Mediathek episode: the account follows its
         programme on its broadcaster, or on any broadcaster (#154)."""
         from .. import mediathek_subscriptions  # lazy: it imports this package
 
-        view["subscribed"] = False
-        db = self._database()
-        if db is None:
-            return
-        try:
-            found = mediathek_subscriptions.followed_programme(
-                db, account_id, result.programme, result.broadcaster
-            )
-        except Exception:  # the page still shows its hits
-            logger.warning("followed programmes not read", exc_info=True)
-            return
+        found = mediathek_subscriptions.lookup_programme(
+            programmes, result.programme, result.broadcaster
+        )
+        view["subscribed"] = found is not None
         if found is not None:
-            view["subscribed"] = True
             view["subscription_id"] = found
 
     def _followed(self, account_id: int) -> tuple[set[str], dict[str, int]]:
