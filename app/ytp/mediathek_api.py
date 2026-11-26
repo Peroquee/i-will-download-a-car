@@ -202,7 +202,7 @@ async def preview(request: Request) -> JSONResponse:
         found = await asyncio.to_thread(service.preview, *chosen, filters)
     except MediathekError as error:
         return _failure(error)
-    return JSONResponse(found.as_dict())
+    return JSONResponse({**found.as_dict(), "broadcaster": chosen[1]})
 
 
 async def subscribe(request: Request) -> JSONResponse:

@@ -194,6 +194,10 @@
           <h3 id="subs-podcast-title" class="subs-group-title" data-i18n="subs.group_podcasts"></h3>
           <ul id="subs-podcast-list" class="job-list"></ul>
         </section>
+        <section id="subs-mediathek-group" class="subs-group" aria-labelledby="subs-mediathek-title" hidden>
+          <h3 id="subs-mediathek-title" class="subs-group-title" data-i18n="subs.group_mediathek"></h3>
+          <ul id="subs-mediathek-list" class="job-list"></ul>
+        </section>
       </div>
       <p id="subs-empty" class="note" data-i18n="subs.empty" hidden></p>
     </section>
@@ -803,6 +807,73 @@
   </form>
 </dialog>
 
+<dialog id="mt-dialog" class="modal mt-dialog" aria-labelledby="mt-title">
+  <form id="mt-form" method="post" action="/reload-needed" autocomplete="off" novalidate>
+    <div class="modal-head">
+      <h2 id="mt-title" class="modal-title"></h2>
+      <button type="button" id="mt-close" class="ghost small modal-close" data-i18n-label="modal.close">&times;</button>
+    </div>
+    <div class="modal-body">
+      <p id="mt-programme" class="mt-programme"></p>
+      <div id="mt-subscribe-part">
+        <p id="mt-broadcaster-label" class="field" data-i18n="mt.broadcaster"></p>
+        <div id="mt-broadcaster" class="mt-choices" role="radiogroup" aria-labelledby="mt-broadcaster-label"></div>
+        <p id="mt-question" class="note" role="status" aria-live="polite"></p>
+        <p id="mt-mode-label" class="field" data-i18n="mt.mode"></p>
+        <div id="mt-mode" class="mt-choices" role="radiogroup" aria-labelledby="mt-mode-label">
+          <label class="checkbox" for="mt-mode-new">
+            <input id="mt-mode-new" type="radio" name="mt-mode" value="new" checked>
+            <span data-i18n="mt.mode_new"></span>
+          </label>
+          <label class="checkbox" for="mt-mode-all">
+            <input id="mt-mode-all" type="radio" name="mt-mode" value="all">
+            <span id="mt-mode-all-text"></span>
+          </label>
+        </div>
+        <p class="note" data-i18n="mt.mode_note"></p>
+      </div>
+      <details id="mt-filters" class="mt-filters">
+        <summary data-i18n="mt.filters"></summary>
+        <div class="row">
+          <label class="field" for="mt-minutes" data-i18n="mt.min_minutes"></label>
+          <input id="mt-minutes" class="narrow" type="text" inputmode="numeric" maxlength="3" value="10" aria-describedby="mt-minutes-error">
+          <p id="mt-minutes-error" class="error" role="alert"></p>
+        </div>
+        <label class="checkbox" for="mt-skip-ad">
+          <input id="mt-skip-ad" type="checkbox" checked>
+          <span data-i18n="mt.skip_ad"></span>
+        </label>
+        <label class="checkbox" for="mt-skip-sign">
+          <input id="mt-skip-sign" type="checkbox" checked>
+          <span data-i18n="mt.skip_sign"></span>
+        </label>
+        <label class="checkbox" for="mt-skip-extras">
+          <input id="mt-skip-extras" type="checkbox" checked>
+          <span data-i18n="mt.skip_extras"></span>
+        </label>
+        <div class="row">
+          <label class="field" for="mt-words" data-i18n="mt.skip_words"></label>
+          <input id="mt-words" type="text" maxlength="400" aria-describedby="mt-words-error">
+          <p id="mt-words-error" class="error" role="alert"></p>
+        </div>
+        <div class="row">
+          <label class="field" for="mt-quality" data-i18n="mt.quality"></label>
+          <select id="mt-quality"></select>
+        </div>
+        <div class="row">
+          <label class="field" for="mt-interval" data-i18n="mt.interval"></label>
+          <select id="mt-interval"></select>
+        </div>
+      </details>
+      <p id="mt-error" class="error" role="alert"></p>
+    </div>
+    <div class="modal-foot actions">
+      <button type="button" class="ghost" id="mt-cancel" data-i18n="btn.cancel"></button>
+      <button type="submit" class="primary" id="mt-submit"></button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="sub-settings" class="modal sub-settings" aria-labelledby="sub-settings-title">
   <form id="sub-settings-form" method="post" action="/reload-needed" autocomplete="off" novalidate>
     <div class="modal-head">
@@ -1350,6 +1421,77 @@
     "settings.notify_test_ok": "Die Test-Mitteilung wurde gesendet. Sie sollte gleich auf dem Handy erscheinen.",
     "settings.notify_test_failed": "Der Server hat die Test-Mitteilung nicht angenommen ({detail}).",
     "settings.notify_test_wait": "Einen Moment bitte, dann noch einmal versuchen.",
+    "search.subscribe_programme": "Sendung abonnieren",
+    "search.subscribe_programme_title": "Sendung {title} abonnieren",
+    "subs.group_mediathek": "Mediathek",
+    "subs.mt_any": "alle Sender",
+    "subs.mt_next": "nächste Prüfung {when}",
+    "subs.mt_paused": "Prüfung pausiert",
+    "subs.mt_gone": "{n} Folgen nicht mehr verfügbar",
+    "subs.mt_gone_one": "1 Folge nicht mehr verfügbar",
+    "subs.mt_skipped": "Ausgelassen: {what}",
+    "subs.mt_episodes": "Folgen ({n})",
+    "subs.mt_episodes_none": "Noch keine Folge geladen.",
+    "subs.mt_episodes_failed": "Die Folgen konnten nicht geladen werden.",
+    "subs.mt_quality": "Qualität {value}",
+    "mt.title_subscribe": "Sendung abonnieren",
+    "mt.title_settings": "Einstellungen der Sendung",
+    "mt.broadcaster": "Sender",
+    "mt.broadcaster_one": "Nur {name}",
+    "mt.broadcaster_any": "Alle Sender",
+    "mt.counting": "Die Folgen werden gezählt …",
+    "mt.available": "{n} Folgen sind gerade verfügbar.",
+    "mt.available_one": "1 Folge ist gerade verfügbar.",
+    "mt.available_none": "Gerade ist keine Folge verfügbar, neue kommen von selbst.",
+    "mt.available_more": "Mehr als {n} Folgen sind gerade verfügbar.",
+    "mt.count_failed": "Die Folgen konnten nicht gezählt werden.",
+    "mt.mode": "Vorhandene Folgen",
+    "mt.mode_new": "Nur neue Folgen laden",
+    "mt.mode_all": "Alle laden ({n})",
+    "mt.mode_all_plain": "Alle laden",
+    "mt.mode_note": "Alle laden läuft langsam im Hintergrund, nach allen anderen Downloads. Neue Folgen kommen in beiden Fällen von selbst.",
+    "mt.filters": "Filter und Qualität",
+    "mt.min_minutes": "Mindestlänge in Minuten",
+    "mt.skip_ad": "Fassungen mit Audiodeskription auslassen",
+    "mt.skip_sign": "Fassungen mit Gebärdensprache auslassen",
+    "mt.skip_extras": "Trailer, Vorschauen und Teaser auslassen",
+    "mt.skip_words": "Weitere Wörter im Titel auslassen (mit Komma)",
+    "mt.quality": "Qualität",
+    "mt.quality.hd": "HD, sonst niedriger",
+    "mt.quality.normal": "Normal, sonst niedriger",
+    "mt.quality.low": "Niedrig",
+    "mt.interval": "Prüfen",
+    "mt.interval_default": "Wie der Server",
+    "mt.interval_0": "Pausiert",
+    "mt.interval_60": "Jede Stunde",
+    "mt.interval_180": "Alle 3 Stunden",
+    "mt.interval_360": "Alle 6 Stunden",
+    "mt.interval_720": "Alle 12 Stunden",
+    "mt.interval_1440": "Einmal am Tag",
+    "mt.subscribe": "Abonnieren",
+    "mt.save": "Speichern",
+    "mt.subscribed": "„{name}“ wird abonniert.",
+    "mt.subscribed_all": "„{name}“ wird abonniert, die {n} vorhandenen Folgen werden nach und nach geladen.",
+    "mt.joined": "Du folgst „{name}“ jetzt auch (schon {n} andere).",
+    "mt.already": "Du folgst „{name}“ schon.",
+    "mt.failed": "Die Sendung konnte nicht abonniert werden.",
+    "mt.settings_saved": "Die Einstellungen der Sendung wurden gespeichert.",
+    "mt.settings_failed": "Die Einstellungen konnten nicht gespeichert werden.",
+    "mt.err_minutes": "Eine Zahl von 0 bis 600.",
+    "mt.err_words_many": "Höchstens 20 Wörter.",
+    "mt.err_words_long": "Ein Wort hat höchstens 40 Zeichen.",
+    "mt.reason.audio_description": "Audiodeskription",
+    "mt.reason.sign_language": "Gebärdensprache",
+    "mt.reason.extra": "Trailer und Vorschauen",
+    "mt.reason.words": "eigene Wörter",
+    "mt.reason.short": "zu kurz",
+    "mt.reason.duplicate": "doppelt",
+    "mt.reason.host": "Adresse nicht erlaubt",
+    "mt.reason.no_url": "ohne Adresse",
+    "mt.reason.before": "älter als das Abo",
+    "mt.state.queued": "geladen oder in der Warteschlange",
+    "mt.state.todo": "wartet auf den Lauf",
+    "mt.state.gone": "nicht mehr verfügbar",
     "settings.sources_title": "Quellen für die Suche",
     "settings.sources_help": "Schaltet die übrigen Suchquellen ein oder aus. Sie gelten sofort für jede neue Suche.",
     "settings.sources_empty": "Keine Quellen verfügbar.",
@@ -2153,6 +2295,77 @@
     "settings.notify_test_ok": "The test message was sent. It should appear on your phone in a moment.",
     "settings.notify_test_failed": "The server did not accept the test message ({detail}).",
     "settings.notify_test_wait": "One moment please, then try again.",
+    "search.subscribe_programme": "Subscribe to programme",
+    "search.subscribe_programme_title": "Subscribe to the programme {title}",
+    "subs.group_mediathek": "Mediathek programmes",
+    "subs.mt_any": "all broadcasters",
+    "subs.mt_next": "next check {when}",
+    "subs.mt_paused": "checks paused",
+    "subs.mt_gone": "{n} episodes no longer available",
+    "subs.mt_gone_one": "1 episode no longer available",
+    "subs.mt_skipped": "Left out: {what}",
+    "subs.mt_episodes": "Episodes ({n})",
+    "subs.mt_episodes_none": "No episode has been taken yet.",
+    "subs.mt_episodes_failed": "The episodes could not be loaded.",
+    "subs.mt_quality": "quality {value}",
+    "mt.title_subscribe": "Subscribe to the programme",
+    "mt.title_settings": "Programme settings",
+    "mt.broadcaster": "Broadcaster",
+    "mt.broadcaster_one": "Only {name}",
+    "mt.broadcaster_any": "All broadcasters",
+    "mt.counting": "Counting the episodes …",
+    "mt.available": "{n} episodes are available right now.",
+    "mt.available_one": "1 episode is available right now.",
+    "mt.available_none": "No episode is available right now, new ones come by themselves.",
+    "mt.available_more": "More than {n} episodes are available right now.",
+    "mt.count_failed": "The episodes could not be counted.",
+    "mt.mode": "Episodes that are there already",
+    "mt.mode_new": "Load only new episodes",
+    "mt.mode_all": "Load all ({n})",
+    "mt.mode_all_plain": "Load all",
+    "mt.mode_note": "Load all runs slowly in the background, after every other download. New episodes come by themselves either way.",
+    "mt.filters": "Filters and quality",
+    "mt.min_minutes": "Shortest length in minutes",
+    "mt.skip_ad": "Leave out versions with audio description",
+    "mt.skip_sign": "Leave out versions with sign language",
+    "mt.skip_extras": "Leave out trailers, previews and teasers",
+    "mt.skip_words": "More words to leave out of titles (comma separated)",
+    "mt.quality": "Quality",
+    "mt.quality.hd": "HD, else lower",
+    "mt.quality.normal": "Normal, else lower",
+    "mt.quality.low": "Low",
+    "mt.interval": "Check",
+    "mt.interval_default": "As the server",
+    "mt.interval_0": "Paused",
+    "mt.interval_60": "Every hour",
+    "mt.interval_180": "Every 3 hours",
+    "mt.interval_360": "Every 6 hours",
+    "mt.interval_720": "Every 12 hours",
+    "mt.interval_1440": "Once a day",
+    "mt.subscribe": "Subscribe",
+    "mt.save": "Save",
+    "mt.subscribed": "Subscribing to \"{name}\".",
+    "mt.subscribed_all": "Subscribing to \"{name}\"; the {n} episodes that are there are loaded little by little.",
+    "mt.joined": "You follow \"{name}\" now too ({n} others already do).",
+    "mt.already": "You already follow \"{name}\".",
+    "mt.failed": "The programme could not be subscribed.",
+    "mt.settings_saved": "The programme settings were saved.",
+    "mt.settings_failed": "The settings could not be saved.",
+    "mt.err_minutes": "A number from 0 to 600.",
+    "mt.err_words_many": "At most 20 words.",
+    "mt.err_words_long": "A word has at most 40 characters.",
+    "mt.reason.audio_description": "audio description",
+    "mt.reason.sign_language": "sign language",
+    "mt.reason.extra": "trailers and previews",
+    "mt.reason.words": "own words",
+    "mt.reason.short": "too short",
+    "mt.reason.duplicate": "duplicates",
+    "mt.reason.host": "address not allowed",
+    "mt.reason.no_url": "no address",
+    "mt.reason.before": "older than the subscription",
+    "mt.state.queued": "loaded or in the queue",
+    "mt.state.todo": "waiting for the run",
+    "mt.state.gone": "no longer available",
     "settings.sources_title": "Search sources",
     "settings.sources_help": "Switches the other search sources on or off. They apply at once to every new search.",
     "settings.sources_empty": "No sources available.",
@@ -2535,6 +2748,7 @@
 <script src="/static/dialog.js"></script>
 <script src="/static/search_dialog.js"></script>
 <script src="/static/channel_popup.js"></script>
+<script src="/static/mediathek.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

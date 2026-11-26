@@ -227,7 +227,7 @@ function run(file) {
   try { new Function("window", "document", "navigator", "fetch", code)(window, document, navigator, fetchStub); }
   catch (e) { errors.push({ file, message: String(e && e.message), stack: String(e && e.stack).split("\n").slice(0, 6).join("\n") }); }
 }
-for (const f of ["dashboard.js", "auth.js", "search.js", "modal.js", "dialog.js", "search_dialog.js", "channel_popup.js", "app.js"]) run(f);   // the order the page loads them in (logic.js and collapse.js are window globals)
+for (const f of ["dashboard.js", "auth.js", "search.js", "modal.js", "dialog.js", "search_dialog.js", "channel_popup.js", "mediathek.js", "app.js"]) run(f);   // the order the page loads them in (logic.js and collapse.js are window globals)
 function select(sel, nth = 0) { const el = document.querySelectorAll(sel)[nth]; if (!el) throw new Error("no element for " + sel + (nth ? " #" + nth : "")); return el; }
 const pause = (ms = 15) => new Promise((resolve) => setTimeout(resolve, ms));
 (async () => {

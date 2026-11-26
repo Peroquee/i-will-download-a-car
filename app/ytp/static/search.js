@@ -428,7 +428,8 @@
           button = null;
           return;
         }
-        var key = kind === "channel" ? "search.subscribe_channel" : "search.subscribe";
+        var key = kind === "channel" ? "search.subscribe_channel"
+          : kind === "mediathek" ? "search.subscribe_programme" : "search.subscribe";
         button = el("button", "ghost small search-subscribe-button", t(key));
         button.type = "button";
         button.id = "search-subscribe-" + hitId;
@@ -761,9 +762,10 @@
         row.appendChild(hitArea);
       }
       item.appendChild(row);
-      /* A video of a YouTube hit can also be followed as a channel (#136). */
+      /* A video of a YouTube hit can also be followed as a channel (#136), an episode of a Mediathek
+         programme as the programme (#154). */
       var channelHost = null;
-      if (hit.subscribe === "channel") {
+      if (hit.subscribe === "channel" || hit.subscribe === "mediathek") {
         if (withThumb) {
           channelHost = el("div", "search-hit-actions");
           main.appendChild(channelHost);

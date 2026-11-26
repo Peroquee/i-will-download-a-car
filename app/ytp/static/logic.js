@@ -1286,6 +1286,84 @@
     return body;
   }
 
+  /* ------------------------------------------------------------------ Mediathek (#154) */
+
+  /* The check intervals the dialog offers, in minutes: null = the server's (every 6 hours by
+     default), 0 = paused. The server accepts 0 or 60 to 1440. */
+  var MEDIATHEK_INTERVALS = [null, 0, 60, 180, 360, 720, 1440];
+  var MEDIATHEK_MAX_WORDS = 20;
+  var MEDIATHEK_MAX_WORD = 40;
+  var MEDIATHEK_MAX_MINUTES = 600;
+
+  /* "a, b ; c" -> ["a", "b", "c"]: the subscription's own words (commas and semicolons separate,
+     white space inside a word collapses, empty ones and repeats (case ignored) are dropped). */
+  function mediathekWords(text) {
+    var seen = {};
+    var words = [];
+    String(text == null ? "" : text).split(/[,;]/).forEach(function (raw) {
+      var word = raw.replace(/\s+/g, " ").trim();
+      var key = word.toLowerCase();
+      if (word && !seen[key]) { seen[key] = true; words.push(word); }
+    });
+    return words;
+  }
+
+  /* What is wrong with the dialog's fields: {minutes: key} and/or {words: key}. */
+  function mediathekErrors(o) {
+    var problems = {};
+    var minutes = String(o.minMinutes == null ? "" : o.minMinutes).trim();
+    if (!/^\d+$/.test(minutes) || +minutes > MEDIATHEK_MAX_MINUTES) problems.minutes = "mt.err_minutes";
+    var words = mediathekWords(o.words);
+    if (words.length > MEDIATHEK_MAX_WORDS) problems.words = "mt.err_words_many";
+    else if (words.some(function (word) { return word.length > MEDIATHEK_MAX_WORD; })) problems.words = "mt.err_words_long";
+    return problems;
+  }
+
+  /* The filters and settings as the API takes them (POST /api/mediathek, PATCH /api/mediathek/{id}).
+     o: {minMinutes, skipAudioDescription, skipSignLanguage, skipExtras, words (text), quality,
+     pollMinutes ("" = the server's, else a number as text)} */
+  function mediathekChoices(o) {
+    var poll = String(o.pollMinutes == null ? "" : o.pollMinutes).trim();
+    return {
+      min_minutes: +String(o.minMinutes).trim(),
+      skip_audio_description: !!o.skipAudioDescription,
+      skip_sign_language: !!o.skipSignLanguage,
+      skip_extras: !!o.skipExtras,
+      skip_words: mediathekWords(o.words),
+      quality: o.quality || "hd",
+      poll_minutes: poll === "" ? null : +poll,
+    };
+  }
+
+  /* The body of "Subscribe to the programme" for a search hit: the hit is named by its id only (the
+     server knows the programme and the broadcaster), `anyBroadcaster` takes it from every sender. */
+  function mediathekSubscribeBody(hit, o) {
+    var body = mediathekChoices(o);
+    body.item_id = hit.item_id;
+    body.mode = o.mode === "all" ? "all" : "new";
+    body.any_broadcaster = !!o.anyBroadcaster;
+    return body;
+  }
+
+  /* The question of the dialog from the preview's answer: {key, vars}. `count` is what the filters
+     would take, `truncated` says the programme has more hits than were read (1000 at most). */
+  function mediathekQuestion(preview) {
+    var n = preview && typeof preview.count === "number" ? preview.count : 0;
+    if (preview && preview.truncated) return { key: "mt.available_more", vars: { n: preview.listed || n } };
+    if (n === 0) return { key: "mt.available_none", vars: {} };
+    return { key: n === 1 ? "mt.available_one" : "mt.available", vars: { n: n } };
+  }
+
+  /* The reasons the filters left items out, as [[reason, n], ...] with the most first. */
+  function mediathekSkipped(skippedBy) {
+    return Object.keys(skippedBy || {}).map(function (reason) { return [reason, skippedBy[reason]]; })
+      .filter(function (pair) { return pair[1] > 0; })
+      .sort(function (a, b) { return b[1] - a[1] || (a[0] < b[0] ? -1 : 1); });
+  }
+
+  /* The interval of a subscription as a choice value of the dialog ("" = the server's). */
+  function mediathekIntervalValue(minutes) { return minutes == null ? "" : String(minutes); }
+
   /* What is wrong with a channel subscription's "older videos" (the field, as text): {backfill: key}. */
   function subscribeErrors(backfill) {
     var older = String(backfill == null ? "" : backfill).trim();
@@ -1375,6 +1453,14 @@
     youtubePayload: youtubePayload,
     subscribePayload: subscribePayload,
     searchSubscribePayload: searchSubscribePayload,
+    MEDIATHEK_INTERVALS: MEDIATHEK_INTERVALS,
+    mediathekWords: mediathekWords,
+    mediathekErrors: mediathekErrors,
+    mediathekChoices: mediathekChoices,
+    mediathekSubscribeBody: mediathekSubscribeBody,
+    mediathekQuestion: mediathekQuestion,
+    mediathekSkipped: mediathekSkipped,
+    mediathekIntervalValue: mediathekIntervalValue,
     subscribeErrors: subscribeErrors,
     clientErrors: clientErrors,
     serverErrors: serverErrors,
