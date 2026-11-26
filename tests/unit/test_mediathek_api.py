@@ -421,3 +421,69 @@ def test_a_hostile_programme_name_becomes_a_plain_folder_name(app):
     assert (
         made.json()["topic"] == "../../etc/<b>x</b>"
     )  # the name as given; the folder is the safe one
+
+
+# --- the episodes list and the hits (the page, MR B) -----------------------------------------------------
+
+
+def test_the_episodes_list_shows_what_was_taken_newest_first_and_only_counts_the_rest(app):
+    alice = who(app)
+    sub = subscribe(alice, mode="all").json()
+    app.fake.items = [make_item("gone000001", "Fort", published=BASE + 700 * 86400), *app.fake.items]
+    alice.post(f"/api/mediathek/{sub['id']}/poll")
+    answer = alice.get(f"/api/mediathek/{sub['id']}/episodes?limit=5")
+    assert answer.status_code == 200
+    body = answer.json()
+    assert len(body["episodes"]) == 5
+    published = [e["published"] for e in body["episodes"]]
+    assert published == sorted(published, reverse=True)
+    assert {e["state"] for e in body["episodes"]} <= {"queued", "todo", "gone"}
+    assert set(body["counts"]) == {"todo", "queued", "skipped", "gone"}
+    assert "http" not in str(body)  # no address is ever part of it
+
+
+def test_the_episodes_list_is_for_followers_and_admins_only(app):
+    alice, bob = who(app, "alice"), who(app, "bob")
+    sub = subscribe(alice).json()
+    assert bob.get(f"/api/mediathek/{sub['id']}/episodes").status_code == 404
+    assert boss(app).get(f"/api/mediathek/{sub['id']}/episodes").status_code == 200
+    assert client_for(app, None).get(f"/api/mediathek/{sub['id']}/episodes").status_code == 401
+    assert alice.get(f"/api/mediathek/{sub['id']}/episodes?limit=100000").status_code == 200
+
+
+def test_a_search_hit_of_a_programme_says_it_can_be_subscribed_and_whether_it_is(tmp_path, monkeypatch):
+    """The page's row action: `subscribe: "mediathek"`, `subscribed` per account, never the names."""
+    from ytp.search.base import SearchResult
+
+    hit = SearchResult(
+        source="mediathekview",
+        item_id="HITID0000001",
+        title="Schattenkinder",
+        suggested_target="series",
+        programme="Tatort",
+        broadcaster="ARD",
+    )
+    assert hit.subscribe_kind == "mediathek"
+    assert "Tatort" not in str(hit.as_dict()["subscribe"])
+    movie = SearchResult(source="mediathekview", item_id="MOVIEID00001", title="Ein Film")
+    assert movie.subscribe_kind == ""
+    stop_download_workers(monkeypatch)
+    with running(tmp_path) as client:
+        alice = client_for(client, add_account(client, "alice"))
+        db = client.app.state.db
+        service = client.app.state.search
+        view = lambda who_id: service._views([hit], who_id)[0]  # noqa: E731
+        alice_id = accounts.find(db, "alice")[0].id
+        assert view(alice_id)["subscribed"] is False and "subscription_id" not in view(alice_id)
+        sub = mediathek_subscriptions.add(db, "Tatort", "ARD")[0]
+        accounts.follow(db, "mediathek", sub.id, alice_id)
+        assert view(alice_id)["subscribed"] is True and view(alice_id)["subscription_id"] == sub.id
+        other = SearchResult(
+            source="mediathekview", item_id="SRFHIT000001", title="x", suggested_target="series",
+            programme="Tatort", broadcaster="SRF",
+        )  # fmt: skip
+        assert service._views([other], alice_id)[0]["subscribed"] is False  # another broadcaster
+        any_sub = mediathek_subscriptions.add(db, "Tatort", "")[0]
+        accounts.follow(db, "mediathek", any_sub.id, alice_id)
+        assert service._views([other], alice_id)[0]["subscribed"] is True  # "any broadcaster" covers it
+        del alice

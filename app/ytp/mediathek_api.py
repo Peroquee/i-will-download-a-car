@@ -29,6 +29,7 @@ PATCH /api/mediathek/{id}
     skip_words, quality, poll_minutes (0 = paused, null = the default), poll_at.
 DELETE /api/mediathek/{id}[?everyone=1]      stop following (an admin can end it for everybody)
 POST   /api/mediathek/{id}/poll              check now: 200 {..., "queued": n}
+GET    /api/mediathek/{id}/episodes?limit=30  what it has taken (queued, waiting, gone), newest first
 POST   /api/mediathek/{id}/backcatalog/preview | "" | /pause | /continue | /cancel
     The throttled "load all" of #137 for this subscription, same answers as the YouTube routes.
 """
@@ -560,6 +561,7 @@ def register(app: FastAPI) -> None:
     app.add_api_route("/api/mediathek/{subscription_id}", update_subscription, methods=["PATCH"])
     app.add_api_route("/api/mediathek/{subscription_id}", unsubscribe, methods=["DELETE"])
     app.add_api_route("/api/mediathek/{subscription_id}/poll", poll_now, methods=["POST"])
+    app.add_api_route("/api/mediathek/{subscription_id}/episodes", list_episodes, methods=["GET"])
     app.add_api_route("/api/mediathek/{subscription_id}/episodes", list_episodes, methods=["GET"])
     base = "/api/mediathek/{subscription_id}/backcatalog"
     app.add_api_route(base + "/preview", run_preview, methods=["POST"])
