@@ -68,6 +68,15 @@ The Sign-in Page Follows The Design
     Log Out
     Audit The Screen    desktop    sign-in
 
+The Mediathek Programmes Follow The Design On A Computer
+    [Documentation]    The programme dialog, the programme on the subscriptions page and its settings (#154).
+    Every Mediathek Screen Follows The Design    desktop
+
+The Mediathek Programmes Follow The Design On A Phone
+    [Setup]       Open A Phone    360    740
+    [Teardown]    Close The Phone
+    Every Mediathek Screen Follows The Design    phone
+
 The Open Questions And Windows Follow The Design On A Computer
     Open Every Question And Window    desktop
 
@@ -153,6 +162,43 @@ Every Download Dialog Follows The Design
     Element Should Contain    id:dl-notice    Download again?
     Audit The Screen    ${kind}    dialog-download-again
     Close The Dialog
+    Forget Staged Answers
+
+Every Mediathek Screen Follows The Design
+    [Arguments]    ${kind}
+    Go To    ${BASE_URL}/search
+    Reload Page
+    Wait Until Element Is Visible    id:search-query    timeout=15s
+    Input Text    id:search-query    sendungsuche
+    Press Key    id:search-query    \\13
+    Wait Until Keyword Succeeds    20s    0.5s    Element Should Be Visible    css:#search-group-mediathek-hits .search-subscribe-button
+    Click Button    css:#search-group-mediathek-hits .search-subscribe-button
+    Wait Until Element Is Visible    id:mt-dialog
+    Wait Until Keyword Succeeds    20s    0.5s    Element Should Contain    id:mt-question    episodes are available
+    Settle The Page
+    Audit The Screen    ${kind}    mediathek-subscribe-dialog
+    Click Element    css:#mt-filters summary
+    Settle The Page
+    Audit The Screen    ${kind}    mediathek-subscribe-dialog-filters
+    Click Button    id:mt-cancel
+    Wait Until Element Is Not Visible    id:mt-dialog
+    # (The first matching rule answers: the longer address first, the list second.)
+    Stage Answer    /api/mediathek/9300/episodes    200    ${PROGRAMME_EPISODES}    method=GET
+    Stage Answer    /api/mediathek    200    ${PROGRAMME_SUB}    method=GET
+    Go To    ${BASE_URL}/#subscriptions
+    Reload Page
+    Wait Until Element Is Visible    id:subs-mediathek-group    timeout=15s
+    Settle The Page
+    Audit The Screen    ${kind}    subscriptions-mediathek
+    Click Element    css:#subs-mediathek-list .mt-episodes summary
+    Settle The Page
+    Audit The Screen    ${kind}    subscriptions-mediathek-episodes
+    Click Button    id:subs-settings-mediathek-9300
+    Wait Until Element Is Visible    id:mt-dialog
+    Settle The Page
+    Audit The Screen    ${kind}    mediathek-settings-dialog
+    Click Button    id:mt-cancel
+    Wait Until Element Is Not Visible    id:mt-dialog
     Forget Staged Answers
 
 Open Every Question And Window
@@ -375,42 +421,6 @@ Open Every Question And Window
     Settle The Page
     Audit The Screen    ${kind}    search-channel-subscribe-dialog
     Close The Search Dialog
-    # The Mediathek programmes (#154): the hit's own "Subscribe to programme" dialog with the count and the filters,
-    # the programme on the subscriptions page with its episodes, and its settings window.
-    Go To    ${BASE_URL}/search
-    Reload Page
-    Wait Until Element Is Visible    id:search-query    timeout=15s
-    Input Text    id:search-query    sendungsuche
-    Press Key    id:search-query    \\13
-    Wait Until Keyword Succeeds    20s    0.5s    Element Should Be Visible    css:#search-group-mediathek-hits .search-subscribe-button
-    Click Button    css:#search-group-mediathek-hits .search-subscribe-button
-    Wait Until Element Is Visible    id:mt-dialog
-    Wait Until Keyword Succeeds    20s    0.5s    Element Should Contain    id:mt-question    episodes are available
-    Settle The Page
-    Audit The Screen    ${kind}    mediathek-subscribe-dialog
-    Click Element    css:#mt-filters summary
-    Settle The Page
-    Audit The Screen    ${kind}    mediathek-subscribe-dialog-filters
-    Click Button    id:mt-cancel
-    Wait Until Element Is Not Visible    id:mt-dialog
-    # (The first matching rule answers: the longer address first, the list second.)
-    Stage Answer    /api/mediathek/9300/episodes    200    ${PROGRAMME_EPISODES}    method=GET
-    Stage Answer    /api/mediathek    200    ${PROGRAMME_SUB}    method=GET
-    Go To    ${BASE_URL}/#subscriptions
-    Reload Page
-    Wait Until Element Is Visible    id:subs-mediathek-group    timeout=15s
-    Settle The Page
-    Audit The Screen    ${kind}    subscriptions-mediathek
-    Click Element    css:#subs-mediathek-list .mt-episodes summary
-    Settle The Page
-    Audit The Screen    ${kind}    subscriptions-mediathek-episodes
-    Click Button    id:subs-settings-mediathek-9300
-    Wait Until Element Is Visible    id:mt-dialog
-    Settle The Page
-    Audit The Screen    ${kind}    mediathek-settings-dialog
-    Click Button    id:mt-cancel
-    Wait Until Element Is Not Visible    id:mt-dialog
-    Forget Staged Answers
     # The how-to guide.
     Go To    ${BASE_URL}/
     Reload Page
