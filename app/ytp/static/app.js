@@ -776,7 +776,7 @@
      channel included). The page names the hit only; the server knows the feed or the channel. */
   function openSearchSubscribe(hit, kind, opener, done) {
     if (kind === "mediathek") {   // its own dialog (mediathek.js, #154)
-      if (!mediathek || dlg.isOpen()) return;
+      if (!mediathek) return;   // may sit on top of the download dialog
       mediathek.openSubscribe(hit, opener, function (text, ok) {
         if (ok) loadSubs();
         done(text, ok);

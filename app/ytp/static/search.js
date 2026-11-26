@@ -246,6 +246,14 @@
       t: t, $: $, dialog: ctx.dialog, post: ctx.post, refreshJobs: ctx.refreshJobs,
       errorText: errorText, onHitResult: onHitResult,
       subscribeBlock: ctx.subscribeBlock, subscribeAfter: ctx.subscribeAfter, onFollowed: onFollowed,
+      /* A Mediathek episode alone in the download dialog: "Subscribe to programme" opens the
+         programme's own dialog on top (#154); the row says "Subscribed" afterwards. */
+      openProgramme: typeof ctx.openSubscribe === "function" ? function (hit, opener) {
+        ctx.openSubscribe(hit, "mediathek", opener, function (text, ok, id) {
+          if (ok) onFollowed(hit, id);
+          onHitResult(hit, text, ok ? "ok" : "bad");
+        });
+      } : null,
       onBatchStart: function () {
         bulkRunning = true;
         if (popup) popup.setBusy(true);

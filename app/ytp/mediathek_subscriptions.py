@@ -234,9 +234,7 @@ def find(db: Database, topic: str, broadcaster: str = "") -> MediathekSubscripti
     return MediathekSubscription.from_row(rows[0]) if rows else None
 
 
-def followed_programme(
-    db: Database, account_id: int, topic: str, broadcaster: str
-) -> int | None:
+def followed_programme(db: Database, account_id: int, topic: str, broadcaster: str) -> int | None:
     """The id of the subscription the account follows for this programme on this broadcaster (or
     on any broadcaster), else None. The search page marks a hit "subscribed" with it."""
     rows = db.query(

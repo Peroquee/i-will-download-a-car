@@ -112,7 +112,7 @@
         label.setAttribute("for", "mt-b-" + offer.value);
         var input = el("input");
         input.type = "radio";
-        input.name = "mt-broadcaster";
+        input.setAttribute("name", "mt-broadcaster");
         input.id = "mt-b-" + offer.value;
         input.value = offer.value;
         input.checked = keepAny ? offer.value === "any" : index === 0;
@@ -173,7 +173,8 @@
 
     function closed() {
       if (dialog.open || !state) return;
-      document.body.classList.remove("modal-open");
+      // another window (the download dialog under this one) may still be open
+      if (!document.querySelector("dialog[open]")) document.body.classList.remove("modal-open");
       var opener = state.opener;
       state = null;
       if (opener && typeof opener.focus === "function") opener.focus();
@@ -278,6 +279,7 @@
     $("mt-close").addEventListener("click", close);
     $("mt-cancel").addEventListener("click", close);
     $("mt-form").addEventListener("submit", function (event) { event.preventDefault(); submit(); });
+    Modal.attach(dialog);
     dialog.addEventListener("close", closed);
     dialog.addEventListener("click", function (event) { if (event.target === dialog) close(); });
     ["mt-minutes", "mt-skip-ad", "mt-skip-sign", "mt-skip-extras", "mt-words"].forEach(function (id) {

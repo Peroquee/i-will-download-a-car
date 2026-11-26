@@ -429,7 +429,10 @@ def test_a_hostile_programme_name_becomes_a_plain_folder_name(app):
 def test_the_episodes_list_shows_what_was_taken_newest_first_and_only_counts_the_rest(app):
     alice = who(app)
     sub = subscribe(alice, mode="all").json()
-    app.fake.items = [make_item("gone000001", "Fort", published=BASE + 700 * 86400), *app.fake.items]
+    app.fake.items = [
+        make_item("gone000001", "Fort", published=BASE + 700 * 86400),
+        *app.fake.items,
+    ]
     alice.post(f"/api/mediathek/{sub['id']}/poll")
     answer = alice.get(f"/api/mediathek/{sub['id']}/episodes?limit=5")
     assert answer.status_code == 200
@@ -451,7 +454,9 @@ def test_the_episodes_list_is_for_followers_and_admins_only(app):
     assert alice.get(f"/api/mediathek/{sub['id']}/episodes?limit=100000").status_code == 200
 
 
-def test_a_search_hit_of_a_programme_says_it_can_be_subscribed_and_whether_it_is(tmp_path, monkeypatch):
+def test_a_search_hit_of_a_programme_says_it_can_be_subscribed_and_whether_it_is(
+    tmp_path, monkeypatch
+):
     """The page's row action: `subscribe: "mediathek"`, `subscribed` per account, never the names."""
     from ytp.search.base import SearchResult
 
@@ -474,10 +479,12 @@ def test_a_search_hit_of_a_programme_says_it_can_be_subscribed_and_whether_it_is
         service = client.app.state.search
         view = lambda who_id: service._views([hit], who_id)[0]  # noqa: E731
         alice_id = accounts.find(db, "alice")[0].id
-        assert view(alice_id)["subscribed"] is False and "subscription_id" not in view(alice_id)
+        assert view(alice_id)["subscribed"] is False
+        assert "subscription_id" not in view(alice_id)
         sub = mediathek_subscriptions.add(db, "Tatort", "ARD")[0]
         accounts.follow(db, "mediathek", sub.id, alice_id)
-        assert view(alice_id)["subscribed"] is True and view(alice_id)["subscription_id"] == sub.id
+        assert view(alice_id)["subscribed"] is True
+        assert view(alice_id)["subscription_id"] == sub.id
         other = SearchResult(
             source="mediathekview", item_id="SRFHIT000001", title="x", suggested_target="series",
             programme="Tatort", broadcaster="SRF",
@@ -485,5 +492,7 @@ def test_a_search_hit_of_a_programme_says_it_can_be_subscribed_and_whether_it_is
         assert service._views([other], alice_id)[0]["subscribed"] is False  # another broadcaster
         any_sub = mediathek_subscriptions.add(db, "Tatort", "")[0]
         accounts.follow(db, "mediathek", any_sub.id, alice_id)
-        assert service._views([other], alice_id)[0]["subscribed"] is True  # "any broadcaster" covers it
+        assert (
+            service._views([other], alice_id)[0]["subscribed"] is True
+        )  # "any broadcaster" covers it
         del alice

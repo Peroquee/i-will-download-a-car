@@ -29,7 +29,7 @@ PATCH /api/mediathek/{id}
     skip_words, quality, poll_minutes (0 = paused, null = the default), poll_at.
 DELETE /api/mediathek/{id}[?everyone=1]      stop following (an admin can end it for everybody)
 POST   /api/mediathek/{id}/poll              check now: 200 {..., "queued": n}
-GET    /api/mediathek/{id}/episodes?limit=30  what it has taken (queued, waiting, gone), newest first
+GET    /api/mediathek/{id}/episodes?limit=30  what it has taken (queued, waiting, gone)
 POST   /api/mediathek/{id}/backcatalog/preview | "" | /pause | /continue | /cancel
     The throttled "load all" of #137 for this subscription, same answers as the YouTube routes.
 """
@@ -439,7 +439,7 @@ SHOWN_STATES = ("queued", "todo", "gone")
 
 
 async def list_episodes(subscription_id: int, request: Request, limit: int = 30) -> JSONResponse:
-    """GET /api/mediathek/{id}/episodes?limit=30: what the subscription has taken (queued, waiting in
+    """GET /api/mediathek/{id}/episodes: what the subscription has taken (queued, waiting in
     a run, gone), newest first: {"episodes": [{title, published, duration_s, state, season, episode,
     job_id}], "counts": {queued, todo, skipped, gone}, "skipped_by": {reason: n}}. Filtered items
     are only counted (`skipped_by`), never listed. No address is ever part of it."""
