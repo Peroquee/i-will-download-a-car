@@ -284,11 +284,12 @@ test:unit:
     # job was a shutdown wait, not the tests; see docs/testing.md "Pipeline speed".
     # --max-worker-restart=1: a worker that dies is replaced once, a second death fails the run
     # at once instead of leaving it waiting.
-    - pytest tests/unit $PYTEST_COMMON -n 2 --dist loadfile --max-worker-restart=1
+    - pytest tests/unit $PYTEST_COMMON -n 2 --dist loadfile --max-worker-restart=1 || status=$?
+    # The peak memory of the whole job, so the log says whether it came near the limit. It is read
+    # here and not in an after_script: that runs in a fresh control group and would show its own
+    # few megabytes. The test result is kept: the job fails exactly when pytest did.
+    - cat /sys/fs/cgroup/memory.peak 2>/dev/null; exit ${status:-0}
     # Add --cov=app and a coverage report here once app/ exists (#8).
-  after_script:
-    # The peak memory of the whole job, so the log says whether it came near the limit.
-    - cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.peak 2>/dev/null; free -m || true
 
 test:ui:
   stage: ui

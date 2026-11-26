@@ -106,13 +106,15 @@ def test_a_hung_unit_job_cannot_hold_the_serial_runner():
     assert "--dist loadfile" in script_text(job)
 
 
-def test_the_unit_job_logs_its_memory_before_and_after_the_tests():
+def test_the_unit_job_logs_its_memory_before_and_after_the_tests_and_keeps_the_result():
     job = resolved(JOBS["test:unit"])
-    probe = "cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.peak 2>/dev/null; free -m || true"
     lines = script_text(job).splitlines()
-    assert probe in lines
-    assert lines.index(probe) < next(i for i, line in enumerate(lines) if line.startswith("pytest"))
-    assert probe in "\n".join(job["after_script"])
+    before = "cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.peak 2>/dev/null; free -m || true"
+    after = "cat /sys/fs/cgroup/memory.peak 2>/dev/null; exit ${status:-0}"
+    run = next(i for i, line in enumerate(lines) if line.startswith("pytest"))
+    assert lines.index(before) < run < lines.index(after)
+    assert lines[run].endswith("|| status=$?"), "the peak is read even when pytest fails"
+    assert "after_script" not in job, "an after_script runs in a fresh control group: no peak there"
 
 
 def test_the_pinned_xdist_has_the_worker_restart_option():
