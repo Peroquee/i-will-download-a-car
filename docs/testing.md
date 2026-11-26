@@ -53,6 +53,13 @@ minutes:
   with doubles, and every thread the app starts must be dead after the stop (a new loop that is not
   woken fails there). When a test's setup or teardown takes five seconds again, look for a loop that ignores
   the stop first (`pytest --durations=30`).
+- **A hung unit job cannot hold the runner.** `test:unit` has `timeout: 30m` (the run takes 4-6 minutes) and is not
+  retried after a timeout (the default retry covers it, and a second 30 minutes would hold the serial runner
+  too); `--max-worker-restart=1` replaces a killed xdist worker once and fails the run if it dies again, instead
+  of waiting at 99 %. The job log prints the **job container's** memory limit (`/sys/fs/cgroup/memory.max`, 1200 MiB on the
+  runner today, not the host's 4 GB) and peak (`memory.peak`) before the tests and the peak after them (read in
+  the script, not in an `after_script`, which runs in a fresh control group). If a worker is killed again, the
+  peak says whether the limit was the cause.
 - Peak memory and the timings of the jobs are in the merge request of #143; the runner (4 GB, 3 jobs)
   holds the unit job (about 1 GB), the UI job (Chrome and the app, about 1.5 GB) and the small jobs.
 
