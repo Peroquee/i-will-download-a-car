@@ -44,12 +44,13 @@ broadcast time in seconds, so the page can number several unnumbered episodes in
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import re
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
@@ -64,6 +65,7 @@ from ..base import (
     SearchResult,
     SourceError,
     SourceSpec,
+    clean_description,
     validate_item_id,
     validate_query,
 )
@@ -81,6 +83,7 @@ PAGE_SIZE = 50  # one page of the API (the owner's #102 decision); the service a
 CACHE_ENTRIES = 1000  # bounded: enough for many searches, never grows without limit
 CACHE_SECONDS = 600.0  # the same ten minutes as the service's result cache
 MAX_ID_LENGTH = 200
+PROGRAMME_DESCRIPTION = 1000  # characters of a description kept for a subscription's .nfo (#154)
 
 # The API's ids are base64 (they may contain +, / and =). A derived id is `mv-` + hex.
 _ITEM_ID = re.compile(r"[A-Za-z0-9+/=_-]{8,200}")
@@ -173,6 +176,7 @@ class _Item:
     duration_s: int | None
     year: int | None
     published: int | None = None  # the broadcast time in seconds since the epoch
+    channel: str = ""  # the broadcaster (#154: a subscription is a programme on a broadcaster)
 
     def as_result(self) -> SearchResult:
         series = bool(self.topic) and _fold(self.topic) != _fold(self.title)
@@ -199,6 +203,88 @@ class _Item:
             suggested_metadata=metadata,
             published=self.published,
         )
+
+
+@dataclass(frozen=True)
+class ProgrammeItem:
+    """One API item of a programme with everything a subscription needs (#154): the broadcaster,
+    the description and every address. Server-side only; nothing here is shown to the page."""
+
+    api_id: str
+    channel: str
+    topic: str
+    title: str
+    description: str
+    published: int | None  # seconds since the epoch (the broadcast time)
+    duration_s: int | None
+    url_hd: str
+    url: str
+    url_low: str
+    page_url: str = ""
+    size_bytes: int | None = None
+
+    def as_payload(self) -> dict[str, object]:
+        """What a back-catalogue run keeps to queue the item later (JSON-able)."""
+        return {
+            "api_id": self.api_id,
+            "channel": self.channel,
+            "topic": self.topic,
+            "title": self.title,
+            "description": self.description,
+            "published": self.published,
+            "duration_s": self.duration_s,
+            "url_hd": self.url_hd,
+            "url": self.url,
+            "url_low": self.url_low,
+            "page_url": self.page_url,
+            "size_bytes": self.size_bytes,
+        }
+
+    @classmethod
+    def from_payload(cls, raw: object) -> ProgrammeItem | None:
+        """The item back from `as_payload` text or dict; None for anything unreadable."""
+        if isinstance(raw, str):
+            try:
+                raw = json.loads(raw)
+            except ValueError:
+                return None
+        if not isinstance(raw, Mapping):
+            return None
+
+        def text(key: str) -> str:
+            value = raw.get(key)
+            return value if isinstance(value, str) else ""
+
+        def number(key: str) -> int | None:
+            value = raw.get(key)
+            return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+        if not text("api_id") or not text("title"):
+            return None
+        return cls(
+            api_id=text("api_id"),
+            channel=text("channel"),
+            topic=text("topic"),
+            title=text("title"),
+            description=text("description"),
+            published=number("published"),
+            duration_s=number("duration_s"),
+            url_hd=text("url_hd"),
+            url=text("url"),
+            url_low=text("url_low"),
+            page_url=text("page_url"),
+            size_bytes=number("size_bytes"),
+        )
+
+
+@dataclass(frozen=True)
+class ProgrammePage:
+    """One page of a programme's listing: the usable items, the API's hit count for the whole
+    query, and how many raw hits the page held (usable or not)."""
+
+    items: tuple[ProgrammeItem, ...]
+    total: int | None
+    raw_count: int
 
 
 class _RecentItems:
@@ -363,6 +449,7 @@ def _item(raw: object) -> _Item | None:
         item_id=_item_id(raw.get("id"), channel, topic, title, timestamp),
         title=title,
         topic=topic,
+        channel=channel,
         page_url=_text(website) if _is_allowed_https(website) else "",
         url_hd=_text(raw.get("url_video_hd")),
         url=_text(raw.get("url_video")),
@@ -372,6 +459,49 @@ def _item(raw: object) -> _Item | None:
         year=_year(timestamp),
         published=_seconds(timestamp),
     )
+
+
+def _programme_item(raw: object) -> ProgrammeItem | None:
+    """One API result as a `ProgrammeItem`, or None when it cannot be used (as `_item`)."""
+    if not isinstance(raw, Mapping):
+        return None
+    title = _text(raw.get("title"))
+    if not title:
+        return None
+    channel = _text(raw.get("channel"))
+    topic = _text(raw.get("topic"))
+    timestamp = _number(raw.get("timestamp"))
+    website = raw.get("url_website")
+    return ProgrammeItem(
+        api_id=_item_id(raw.get("id"), channel, topic, title, timestamp),
+        channel=channel,
+        topic=topic,
+        title=title,
+        description=clean_description(raw.get("description"), PROGRAMME_DESCRIPTION),
+        published=_seconds(timestamp),
+        duration_s=_number(raw.get("duration")),
+        url_hd=_text(raw.get("url_video_hd")),
+        url=_text(raw.get("url_video")),
+        url_low=_text(raw.get("url_video_low")),
+        page_url=_text(website) if _is_allowed_https(website) else "",
+        size_bytes=_number(raw.get("size")),
+    )
+
+
+def _programme_body(topic: str, broadcaster: str, offset: int, size: int) -> dict[str, Any]:
+    """The query of a programme: its topic (and broadcaster), newest first. The API finds the topic
+    by words; the caller still compares it exactly."""
+    queries: list[dict[str, Any]] = [{"fields": ["topic"], "query": topic}]
+    if broadcaster:
+        queries.append({"fields": ["channel"], "query": broadcaster})
+    return {
+        "queries": queries,
+        "sortBy": "timestamp",
+        "sortOrder": "desc",
+        "future": False,
+        "offset": offset,
+        "size": size,
+    }
 
 
 def _results(payload: object) -> list[Any]:
@@ -471,6 +601,25 @@ def _extension(url: str) -> str:
     return suffix if suffix in _EXTENSIONS else ""
 
 
+extension_of = _extension  # the file extension an address names (public name for #154)
+
+
+def usable_address(candidates: Sequence[str]) -> str:
+    """The first of the addresses (in the order given) the download pipeline may fetch: https, no
+    login, no playlist or page, host on `SPEC.allowed_hosts`. If none is usable the reason of
+    the last one is raised as a `SourceError` (and a refused host is logged, as for a search
+    download); no address at all is a `SourceError` too. No new host is ever added here."""
+    for value in candidates:
+        try:
+            _check_download_url(value, log=False)
+            return value
+        except SourceError:
+            continue
+    if candidates:
+        _check_download_url(candidates[-1])  # logs a refused host and raises its reason
+    raise SourceError("this MediathekView result has no downloadable address")
+
+
 class MediathekViewAdapter:
     """The `SourceAdapter` for MediathekViewWeb; one instance serves every search."""
 
@@ -512,6 +661,42 @@ class MediathekViewAdapter:
         found.more = start + len(raw_hits) < total if total is not None else len(raw_hits) >= wanted
         found.total = total
         return found
+
+    def programme(
+        self, topic: str, broadcaster: str, offset: int, deadline: float, size: int = PAGE_SIZE
+    ) -> ProgrammePage:
+        """One page of the newest items of a programme (#154), from `offset`, `size` at most
+        `PAGE_SIZE`. The caller (`SearchService.programme`) has taken a token of the source's
+        bucket: one request per call, never more than one per second overall.
+
+        Raises `SourceError` for an answer this app does not understand or a refused request.
+        """
+        text = validate_query(topic)
+        channel = validate_query(broadcaster) if broadcaster else ""
+        wanted = max(1, min(int(size), PAGE_SIZE))
+        start = max(0, int(offset))
+        payload = post_json(
+            self._fetcher,
+            API_URL,
+            _programme_body(text, channel, start, wanted),
+            user_agent=SPEC.user_agent,
+            deadline=deadline,
+        )
+        raw_hits = _results(payload)
+        items = tuple(item for item in map(_programme_item, raw_hits[:wanted]) if item is not None)
+        return ProgrammePage(items, _total(payload), len(raw_hits[:wanted]))
+
+    def programme_of(self, item_id: str) -> tuple[str, str] | None:
+        """The (programme, broadcaster) of a search hit this adapter returned lately (#154), or None
+        when it is gone from the ten-minute memory or the hit is no episode of a programme."""
+        try:
+            wanted = validate_item_id(item_id)
+        except InvalidItemId:
+            return None
+        item = self._recent.get(wanted) if _ITEM_ID.fullmatch(wanted) else None
+        if item is None or not item.topic:
+            return None
+        return item.topic, item.channel
 
     def resolve(self, item_id: str, deadline: float) -> DownloadPlan:
         """The addresses of an earlier search hit; no HTTP request is needed for this."""

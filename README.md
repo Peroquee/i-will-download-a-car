@@ -82,6 +82,7 @@ docs/app.md            the app: configuration, /health, database and migrations
 docs/watchdog.md       the VPN watchdog: second layer that pauses torrents when the VPN drops
 docs/proxy.md          reverse proxy and login: setup, design, what is tested
 docs/ntfy.md           push notifications through your own ntfy server: setup for the owner, what is sent
+docs/mediathek.md      Mediathek subscriptions: programme + broadcaster, filters, numbering, the .nfo, expiry
 docs/jellyfin.md       the external Jellyfin: API key, libraries, audiobooks question
 docs/testing.md        test levels, markers and rules
 docs/operations.md     backups and restore, updates (pinned versions), log rotation

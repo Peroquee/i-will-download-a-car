@@ -16,6 +16,13 @@ page size where the real answer would be large (LibriVox and Wikimedia: 5). They
 the request and the adapter's `more` answer. LibriVox's title search only finds a full title or a
 `^prefix`, so its page two is the query `^the`.
 
+`mediathekview/programme_numbered.json`, `programme_unnumbered.json` and `programme_signlanguage.json` (#154) are real
+answers for a programme (topic plus broadcaster query, newest first, one request each on 2026-11-26): "In aller
+Freundschaft" on MDR (titles with `(S26/E18)` numbers, audio-description twins, and a second programme the word search
+also returned), "Tatort" on ARD (no numbers, audio-description twins, trailers) and "Markt" on WDR (sign-language
+versions). Descriptions are cut to 200 characters. They test the subscription's matching, filters, duplicate rule and
+numbering without the network.
+
 `piratebay/search.json` is the recorded answer for "big buck bunny" (2026-11-14): 22 hits, all for
 Blender's freely licensed open movie, so no copyrighted title is committed. `resolve_5316077.json`
 is the `t.php` answer for the first hit and `empty.json` is the "No results returned" placeholder;

@@ -39,3 +39,22 @@ def move_file(source: Path, target: Path) -> None:
             raise
         place_file(source, target)
         source.unlink(missing_ok=True)
+
+
+def write_file(target: Path, data: bytes, *, like: Path | None = None) -> None:
+    """Write `data` to `target` through a temporary name in `target`'s folder (#154).
+
+    The same safety rule as `place_file`: nothing partial ever shows under the final name, and the
+    random temporary name cannot collide with the target's. `like` is a file whose permission
+    bits the new file gets (the video next to a `.nfo`), so both have the same access; the owner
+    is the process's, as for every file the app files. An existing target is replaced.
+    """
+    descriptor, temporary = tempfile.mkstemp(prefix=".tmp-", dir=target.parent)
+    try:
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(data)
+        if like is not None:
+            shutil.copymode(like, temporary)
+        os.replace(temporary, target)
+    finally:
+        Path(temporary).unlink(missing_ok=True)

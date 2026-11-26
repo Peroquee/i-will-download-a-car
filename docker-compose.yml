@@ -165,6 +165,8 @@ services:
       # .env to fetch directly. (No colon: unset = default.) How often feeds are checked, in minutes.
       PODCAST_PROXY: ${PODCAST_PROXY-http://gluetun:8888}
       PODCAST_POLL_MINUTES: ${PODCAST_POLL_MINUTES:-240}
+      # How often each subscribed Mediathek programme is looked at (#154); 0 = never.
+      MEDIATHEK_POLL_MINUTES: ${MEDIATHEK_POLL_MINUTES:-360}
       # The first admin account (#44); the hash is made by scripts/app/set_admin.py.
       APP_ADMIN_USER: ${APP_ADMIN_USER:-admin}
       APP_ADMIN_PASSWORD_HASH: ${APP_ADMIN_PASSWORD_HASH:-}

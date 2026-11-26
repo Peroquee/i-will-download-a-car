@@ -1,5 +1,9 @@
 """Loading a channel's whole back catalogue, throttled (issue #137).
 
+Since #154 the same runs, pacing, pausing and settling serve a Mediathek subscription's
+"load all" (`mediathek_id` instead of `subscription_id`, `payload` on the videos); what is
+kind-specific lives in `ytp.mediathek_core.MediathekRuns`. The text below is written for a channel.
+
 A subscription normally takes only the videos that appear after subscribing (`backfill` reaches
 back as far as the RSS feed: 15). A **run** takes every older video of the channel too, slowly:
 
@@ -76,7 +80,9 @@ class RunActive(Exception):
 @dataclass(frozen=True)
 class Run:
     id: int
-    subscription_id: int
+    # A run belongs to a YouTube channel (`subscription_id`) or, since #154, to a Mediathek
+    # subscription (`mediathek_id`): exactly one of the two is set.
+    subscription_id: int | None
     status: str
     reason: str | None
     paused_until: str | None
@@ -85,12 +91,14 @@ class Run:
     started_by: int | None
     created_at: str
     updated_at: str
+    mediathek_id: int | None = None
 
     @classmethod
     def from_row(cls, row: Any) -> Run:
         return cls(
             id=row["id"],
             subscription_id=row["subscription_id"],
+            mediathek_id=row["mediathek_id"],
             status=row["status"],
             reason=row["reason"],
             paused_until=row["paused_until"],
@@ -107,6 +115,9 @@ class Candidate:
     video_id: str
     title: str
     duration: int
+    # What a run needs to queue the item later (a Mediathek item: JSON of `ProgrammeItem`, the API
+    # has no lookup by id); None for a YouTube video.
+    payload: str | None = None
 
 
 @dataclass(frozen=True)
@@ -151,6 +162,11 @@ def estimate_bytes(
 
 def get_run(db: Database, subscription_id: int) -> Run | None:
     rows = db.query("SELECT * FROM backcatalog_runs WHERE subscription_id = ?", (subscription_id,))
+    return Run.from_row(rows[0]) if rows else None
+
+
+def get_mediathek_run(db: Database, mediathek_id: int) -> Run | None:
+    rows = db.query("SELECT * FROM backcatalog_runs WHERE mediathek_id = ?", (mediathek_id,))
     return Run.from_row(rows[0]) if rows else None
 
 
@@ -265,25 +281,53 @@ def create_run(
 ) -> Run:
     """Store a new run with its list. A finished or cancelled run of the channel is replaced
     (RunActive for one that is running or paused)."""
+    return _store_run(db, "subscription_id", subscription_id, candidates, account_id)
+
+
+def create_mediathek_run(
+    db: Database, mediathek_id: int, candidates: tuple[Candidate, ...], account_id: int | None
+) -> Run:
+    """The same for a Mediathek subscription (#154): one table, one manager."""
+    return _store_run(db, "mediathek_id", mediathek_id, candidates, account_id)
+
+
+def _store_run(
+    db: Database,
+    column: str,
+    owner_id: int,
+    candidates: tuple[Candidate, ...],
+    account_id: int | None,
+) -> Run:
     with db.transaction() as conn:
-        old = conn.execute(
-            "SELECT * FROM backcatalog_runs WHERE subscription_id = ?", (subscription_id,)
-        ).fetchone()
-        if old is not None:
-            if old["status"] in ("running", "paused"):
-                raise RunActive
-            conn.execute("DELETE FROM backcatalog_runs WHERE id = ?", (old["id"],))
-        cursor = conn.execute(
-            "INSERT INTO backcatalog_runs (subscription_id, total, started_by) VALUES (?, ?, ?)",
-            (subscription_id, len(candidates), account_id),
-        )
-        run_id = cursor.lastrowid
-        conn.executemany(
-            "INSERT INTO backcatalog_videos (run_id, position, video_id, title) "
-            "VALUES (?, ?, ?, ?)",
-            [(run_id, index, c.video_id, c.title) for index, c in enumerate(candidates)],
-        )
-        row = conn.execute("SELECT * FROM backcatalog_runs WHERE id = ?", (run_id,)).fetchone()
+        return store_run_in(conn, column, owner_id, candidates, account_id)
+
+
+def store_run_in(
+    conn: Any,
+    column: str,
+    owner_id: int,
+    candidates: tuple[Candidate, ...],
+    account_id: int | None,
+) -> Run:
+    """`create_run` inside the caller's transaction (a Mediathek subscription and its run are made
+    together, #154)."""
+    assert column in ("subscription_id", "mediathek_id")  # never user input: part of the SQL
+    old = conn.execute(f"SELECT * FROM backcatalog_runs WHERE {column} = ?", (owner_id,)).fetchone()
+    if old is not None:
+        if old["status"] in ("running", "paused"):
+            raise RunActive
+        conn.execute("DELETE FROM backcatalog_runs WHERE id = ?", (old["id"],))
+    cursor = conn.execute(
+        f"INSERT INTO backcatalog_runs ({column}, total, started_by) VALUES (?, ?, ?)",
+        (owner_id, len(candidates), account_id),
+    )
+    run_id = cursor.lastrowid
+    conn.executemany(
+        "INSERT INTO backcatalog_videos (run_id, position, video_id, title, payload) "
+        "VALUES (?, ?, ?, ?, ?)",
+        [(run_id, index, c.video_id, c.title, c.payload) for index, c in enumerate(candidates)],
+    )
+    row = conn.execute("SELECT * FROM backcatalog_runs WHERE id = ?", (run_id,)).fetchone()
     return Run.from_row(row)
 
 
@@ -407,10 +451,14 @@ class BackcatalogManager:
         disk_path: Path | None = None,
         usage: Callable[[Path], Any] = shutil.disk_usage,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        mediathek: Any | None = None,
     ):
         self.db = db
         self._get = subscriptions_get
         self.worker = worker
+        # The Mediathek side of the runs (#154, `ytp.mediathek_core.MediathekRuns`): the manager
+        # does the pacing, pausing and settling for both kinds; this does what is kind-specific.
+        self._mediathek = mediathek
         self._disk_path = disk_path
         self._usage = usage
         self._clock = clock
@@ -426,10 +474,15 @@ class BackcatalogManager:
                 logger.exception("back catalogue tick failed", extra={"run_id": run.id})
         if queued and self.worker is not None:
             self.worker.wake()
+        if queued and self._mediathek is not None:
+            self._mediathek.wake()
         return queued
 
     def _tick_run(self, run: Run) -> int:
-        sub = self._get(self.db, run.subscription_id)
+        if run.mediathek_id is not None:
+            sub = self._mediathek.get(run.mediathek_id) if self._mediathek is not None else None
+        else:
+            sub = self._get(self.db, run.subscription_id)  # type: ignore[arg-type]
         if sub is None:
             return 0  # the subscription is going away (the cascade removes the run)
         self._settle(run)
@@ -495,6 +548,8 @@ class BackcatalogManager:
                 # failed for its own reasons (members only, private, ...), cancelled by a person,
                 # or the job is gone: the run is done with this video
                 self._mark(run, row["video_id"], "settled")
+                if run.mediathek_id is not None and row["kind"] == "gone":
+                    self._mediathek.mark_gone(run.mediathek_id, row["video_id"])  # type: ignore[union-attr]
         if streak != run.fail_streak:
             with self.db.transaction() as conn:
                 conn.execute(
@@ -539,21 +594,27 @@ class BackcatalogManager:
     def _refill(self, run: Run, sub: Subscription) -> int:
         """Queue the next videos until `WAITING_MAX` of the run are waiting. A video the queue
         knows by now (or one that cannot be queued) is settled and does not use up a place."""
-        followers = accounts.followers(self.db, "channel", sub.id)
+        kind = "mediathek" if run.mediathek_id is not None else "channel"
+        followers = accounts.followers(self.db, kind, sub.id)
         queued = 0
         while True:
             room = WAITING_MAX - counts(self.db, run)["waiting"]
             if room <= 0:
                 return queued
             todo = self.db.query(
-                "SELECT video_id, title FROM backcatalog_videos "
+                "SELECT video_id, title, payload FROM backcatalog_videos "
                 "WHERE run_id = ? AND state = 'todo' ORDER BY position LIMIT ?",
                 (run.id, room),
             )
             if not todo:
                 return queued
             for row in todo:
-                queued += self._queue(run, sub, row["video_id"], row["title"], followers)
+                if run.mediathek_id is not None:
+                    queued += self._queue_mediathek(
+                        run, sub, row["video_id"], row["payload"], followers
+                    )
+                else:
+                    queued += self._queue(run, sub, row["video_id"], row["title"], followers)
 
     def _queue(self, run: Run, sub: Subscription, video_id: str, title: str, followers) -> int:
         """Queue one video of the run; 1 if a job was made, 0 if the video was settled instead."""
@@ -590,6 +651,27 @@ class BackcatalogManager:
                 "UPDATE backcatalog_videos SET state = 'queued', job_id = ? "
                 "WHERE run_id = ? AND video_id = ?",
                 (job.id, run.id, video_id),
+            )
+        return 1
+
+    def _queue_mediathek(
+        self, run: Run, sub: Any, video_id: str, payload: str | None, followers
+    ) -> int:
+        """Queue one item of a Mediathek run (#154); 1 if a job was made, 0 if the item was settled
+        instead (no longer readable, no usable address, or the queue knows it already)."""
+        item = self._mediathek.item(payload)  # type: ignore[union-attr]
+        if item is None:
+            self._mark(run, video_id, "settled")
+            return 0
+        outcome = self._mediathek.queue(sub, item, followers, run.id)  # type: ignore[union-attr]
+        if not outcome.created or outcome.job_id is None:
+            self._mark(run, video_id, "settled")
+            return 0
+        with self.db.transaction() as conn:
+            conn.execute(
+                "UPDATE backcatalog_videos SET state = 'queued', job_id = ? "
+                "WHERE run_id = ? AND video_id = ?",
+                (outcome.job_id, run.id, video_id),
             )
         return 1
 

@@ -29,6 +29,7 @@ import logging
 import shutil
 import time
 from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
@@ -47,8 +48,10 @@ from . import workdir as workdir_module
 from .clients.jellyfin import LibraryRefresher
 from .config import Settings
 from .db import Database
+from .fileplace import write_file
 from .job_worker import QueueWorker
 from .jobs import Job
+from .mediathek_match import episode_nfo
 from .metadata import (
     MovieMetadata,
     Name,
@@ -78,6 +81,9 @@ JOB_TYPE = "direct"
 MIN_FREE_BYTES = 1024**3  # refuse to start with less than 1 GiB free
 FREE_SPACE_CHECK_BYTES = 64 * 1024**2  # while streaming, look at the free space this often
 DEADLINE_SECONDS = 4 * 3600.0
+# A season this big is a year (a Mediathek programme without episode numbers is numbered by its
+# broadcast date, docs/mediathek.md): its episode number has four digits (E0412).
+DATE_SEASON_FROM = 1900
 Target = Literal["movies", "series", "audiobooks", "music", "video"]
 
 _EXTENSIONS = VIDEO_EXTENSIONS | AUDIO_EXTENSIONS
@@ -128,6 +134,13 @@ class DirectJobMetadata(BaseModel):
     artist: Name | None = None  # music
     album: Name | None = None  # music
     channel: Name | None = None  # video: the folder in the YouTube library (the show or sender)
+    # A Mediathek subscription's episode (#154): the name after the numbers in the file name, the
+    # broadcast date and the description for the `.nfo` Jellyfin reads. Series only.
+    episode_title: Name | None = None
+    aired: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    plot: str | None = Field(default=None, max_length=1000)
+    # Queued by a back-catalogue run (#137): the downloads of a run are slow and last in line.
+    backcatalog: bool = False
 
     @model_validator(mode="after")
     def _per_target(self) -> DirectJobMetadata:
@@ -145,6 +158,17 @@ class DirectJobMetadata(BaseModel):
 
     def to_json(self) -> str:
         return self.model_dump_json(exclude_none=True)
+
+
+def failure_kind(error: FetchError) -> str | None:
+    """What a failed download says about the item (#154): `gone` when the server says the file is
+    not there (a depublished Mediathek item: never retried), `network` for a passing failure (a
+    back-catalogue run pauses after a few in a row). Anything else says nothing."""
+    if error.kind == "not_found":
+        return "gone"
+    if error.kind in {"temporary", "network"}:
+        return "network"
+    return None
 
 
 def job_external_id(source: str, item_id: str) -> str:
@@ -377,7 +401,7 @@ class DirectWorker(QueueWorker):
                 allow_host=redirect_allowed,  # ... and must stay on the source's hosts
             )
         except FetchError as error:
-            self._fail(job, error.message)
+            self._fail(job, error.message, kind=failure_kind(error))
             return None
         with part.open("rb") as handle:
             head = handle.read(64)
@@ -448,6 +472,8 @@ class DirectWorker(QueueWorker):
                 source,
                 library,
                 ignore_sample=True,
+                episode_title=self._episode_title(meta, title, extension),
+                episode_width=4 if (meta.season or 0) >= DATE_SEASON_FROM else 2,
             )
         elif meta.target == "audiobooks":
             plan = plan_audio(
@@ -474,7 +500,45 @@ class DirectWorker(QueueWorker):
             return (
                 f"already in the library with other content, not overwritten: {result.conflicts[0]}"
             )
+        if meta.target == "series" and meta.episode_title:
+            self._nfo(meta, plan, library)
         return None
+
+    @staticmethod
+    def _episode_title(meta: DirectJobMetadata, title: str, extension: str) -> str | None:
+        """The episode's name for the end of the file name, cut to what the file system's byte limit
+        leaves after the show, the numbers and the extension; None if nothing is left (#154)."""
+        if not meta.episode_title:
+            return None
+        used = len(extension.encode()) + len(title.encode()) + len(b" - S9999E9999 - ")
+        room = MAX_NAME_BYTES - used
+        if room < 8:
+            return None
+        return _fit_name(sanitize_name(meta.episode_title, "episode"), MAX_NAME_BYTES - room)
+
+    def _nfo(self, meta: DirectJobMetadata, plan: Plan, library: Path) -> None:
+        """The `.nfo` Jellyfin reads next to a Mediathek episode: title, show, season, episode, air
+        date and description (#154). It is written like the video: through a temporary name in the
+        same folder, with the video's permission bits and the process's owner, and only inside the
+        library. It never fails a download: a problem is logged and the video stays."""
+        try:
+            video = next(link.target for link in plan.links if link.source.suffix.lower() in
+                         VIDEO_EXTENSIONS)  # fmt: skip
+            target = video.with_suffix(".nfo")
+            if target.is_symlink() or not target.resolve().is_relative_to(library.resolve()):
+                raise OSError("the .nfo would not be inside the library")
+            aired = date.fromisoformat(meta.aired) if meta.aired else date.today()
+            data = episode_nfo(
+                title=meta.episode_title or "",
+                show=meta.title,
+                season=meta.season or 0,
+                episode=meta.episode or 0,
+                aired=aired,
+                plot=meta.plot or "",
+            )
+            write_file(target, data, like=video)
+        except (OSError, ValueError, StopIteration):
+            logger.warning("episode .nfo not written", exc_info=True)
 
     def _progress(self, job: Job):
         reached = {"quarter": 0}
