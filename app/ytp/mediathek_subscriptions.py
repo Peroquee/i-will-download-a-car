@@ -234,6 +234,23 @@ def find(db: Database, topic: str, broadcaster: str = "") -> MediathekSubscripti
     return MediathekSubscription.from_row(rows[0]) if rows else None
 
 
+def followed_programme(
+    db: Database, account_id: int, topic: str, broadcaster: str
+) -> int | None:
+    """The id of the subscription the account follows for this programme on this broadcaster (or
+    on any broadcaster), else None. The search page marks a hit "subscribed" with it."""
+    rows = db.query(
+        "SELECT s.id AS id, s.broadcaster_key AS key FROM mediathek_subscriptions s "
+        "JOIN mediathek_followers f ON f.subscription_id = s.id "
+        "WHERE f.account_id = ? AND s.topic_key = ?",
+        (account_id, mediathek_match.fold(topic)),
+    )
+    wanted = mediathek_match.fold(broadcaster)
+    exact = [row["id"] for row in rows if row["key"] == wanted]
+    anyone = [row["id"] for row in rows if row["key"] == ""]
+    return (exact or anyone or [None])[0]
+
+
 SETTINGS_COLUMNS = (
     "enabled",
     "min_minutes",
@@ -504,12 +521,15 @@ def skipped_by_reason(db: Database, subscription_id: int) -> dict[str, int]:
     }
 
 
-def episodes_of(db: Database, subscription_id: int, states: tuple[str, ...]) -> list[EpisodeRow]:
+def episodes_of(
+    db: Database, subscription_id: int, states: tuple[str, ...], limit: int = 1000
+) -> list[EpisodeRow]:
+    """The newest items of a subscription in the given states (broadcast time, newest first)."""
     marks = ", ".join("?" for _ in states)
     rows = db.query(
         f"SELECT * FROM mediathek_episodes WHERE subscription_id = ? AND state IN ({marks}) "
-        "ORDER BY published DESC, api_id",
-        (subscription_id, *states),
+        "ORDER BY published DESC, api_id LIMIT ?",
+        (subscription_id, *states, limit),
     )
     return [EpisodeRow.from_row(row) for row in rows]
 

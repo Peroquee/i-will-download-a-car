@@ -202,6 +202,9 @@ class _Item:
             suggested_target="series" if series else "movies",
             suggested_metadata=metadata,
             published=self.published,
+            # an episode of a programme can be subscribed (#154)
+            programme=self.topic if series else "",
+            broadcaster=self.channel if series else "",
         )
 
 

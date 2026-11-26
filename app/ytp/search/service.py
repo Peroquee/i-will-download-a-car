@@ -934,6 +934,10 @@ class SearchService:
             if kind:
                 if followed is None:
                     followed = self._followed(account_id)
+                if kind == "mediathek":
+                    self._mark_programme(view, result, account_id)
+                    views.append(view)
+                    continue
                 view["subscribed"] = (
                     (result.feed_url in followed[0])
                     if kind == "podcast"
@@ -944,6 +948,26 @@ class SearchService:
                     view["subscription_id"] = followed[1][result.channel_id]
             views.append(view)
         return views
+
+    def _mark_programme(self, view: dict[str, Any], result: SearchResult, account_id: int) -> None:
+        """`subscribed` (and which subscription) of a Mediathek episode: the account follows its
+        programme on its broadcaster, or on any broadcaster (#154)."""
+        from .. import mediathek_subscriptions  # lazy: it imports this package
+
+        view["subscribed"] = False
+        db = self._database()
+        if db is None:
+            return
+        try:
+            found = mediathek_subscriptions.followed_programme(
+                db, account_id, result.programme, result.broadcaster
+            )
+        except Exception:  # the page still shows its hits
+            logger.warning("followed programmes not read", exc_info=True)
+            return
+        if found is not None:
+            view["subscribed"] = True
+            view["subscription_id"] = found
 
     def _followed(self, account_id: int) -> tuple[set[str], dict[str, int]]:
         db = self._database()
