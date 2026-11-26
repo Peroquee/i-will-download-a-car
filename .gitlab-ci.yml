@@ -267,11 +267,28 @@ test:unit:
     - node --version
     - *venv-test
     - pip install -q -r requirements-app.txt
+  # A hang must not hold the serial runner: a worker that was killed (the runner has 4 GB and runs
+  # three jobs, so the out-of-memory killer is the suspect) once left the job waiting for 15+
+  # minutes at 99 %. The normal run takes 4-6 minutes. A job that times out is NOT retried (the
+  # default retry covers stuck_or_timeout_failure): a second 30 minutes would hold the runner too.
+  timeout: 30m
+  retry:
+    max: 1
+    when: [runner_system_failure, scheduler_failure]
   script:
+    # What the container may use and has used so far (cgroup v2; both files are absent on cgroup
+    # v1 and on a runner without memory accounting: then the line is empty, never an error).
+    - cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.peak 2>/dev/null; free -m || true
     # Two processes (#143): the file is the unit of distribution, so the tests of one file
     # still share their module state and fixtures as they always did. The slow part of the old
     # job was a shutdown wait, not the tests; see docs/testing.md "Pipeline speed".
-    - pytest tests/unit $PYTEST_COMMON -n 2 --dist loadfile
+    # --max-worker-restart=1: a worker that dies is replaced once, a second death fails the run
+    # at once instead of leaving it waiting.
+    - pytest tests/unit $PYTEST_COMMON -n 2 --dist loadfile --max-worker-restart=1 || status=$?
+    # The peak memory of the whole job, so the log says whether it came near the limit. It is read
+    # here and not in an after_script: that runs in a fresh control group and would show its own
+    # few megabytes. The test result is kept: the job fails exactly when pytest did.
+    - cat /sys/fs/cgroup/memory.peak 2>/dev/null; exit ${status:-0}
     # Add --cov=app and a coverage report here once app/ exists (#8).
 
 test:ui:
