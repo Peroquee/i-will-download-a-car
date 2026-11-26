@@ -440,6 +440,9 @@ def test_creates_the_ntfy_state_folder_owned_by_the_service_user(layout):
 
 def test_an_existing_ntfy_folder_and_its_users_are_left_alone(layout):
     layout.ntfy.mkdir(parents=True)
+    layout.ntfy.chmod(0o2775)
+    if os.geteuid() == 0:  # a folder somebody made before, already the service user's own
+        os.chown(layout.ntfy, layout.puid, layout.pgid)
     (layout.ntfy / "user.db").write_text("users")
     before = layout.ntfy.stat().st_mtime_ns
     result = layout.run()
