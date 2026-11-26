@@ -23,6 +23,7 @@ class Layout:
         self.data.mkdir(parents=True)
         self.env_file = tmp / "host.env"
         self.config = tmp / "repo" / "config" / "app"  # stands for ./config/app
+        self.ntfy = tmp / "repo" / "config" / "ntfy"  # stands for ./config/ntfy (#153)
         # As root (CI) any non-root owner can be created; otherwise only our own ids work.
         if os.geteuid() == 0:
             self.puid = self.pgid = 4242
@@ -46,7 +47,11 @@ class Layout:
         return run_script(
             SCRIPT,
             ["--env-file", str(self.env_file), *args],
-            env={"CHECK_ROOT": str(self.root), "APP_CONFIG_DIR": str(self.config)},
+            env={
+                "CHECK_ROOT": str(self.root),
+                "APP_CONFIG_DIR": str(self.config),
+                "NTFY_CONFIG_DIR": str(self.ntfy),
+            },
         )
 
 
@@ -88,8 +93,8 @@ def test_is_safe_to_run_twice(layout):
     assert second.returncode == 0
     assert "creating" not in second.stdout
     assert (
-        second.stdout.count("exists") == 1 + len(DOWNLOADS) + len(ENV) + 1 + 1
-    )  # +1: the app state folder, +1: the backup folder
+        second.stdout.count("exists") == 1 + len(DOWNLOADS) + len(ENV) + 1 + 1 + 1
+    )  # +1: the app state folder, +1: the ntfy state folder, +1: the backup folder
 
 
 @pytest.mark.security
@@ -421,3 +426,60 @@ def test_a_dry_run_does_not_create_the_backup_folder(layout):
     assert result.returncode == 0
     assert not (layout.data / BACKUPS).exists()
     assert "install -d -m 700" in result.stdout
+
+
+# ------------------------------------------------------------------------ ntfy state folder (#153)
+
+
+def test_creates_the_ntfy_state_folder_owned_by_the_service_user(layout):
+    result = layout.run()
+    assert result.returncode == 0, result.stderr
+    assert owner(layout.ntfy) == (layout.puid, layout.pgid)
+    assert stat.S_IMODE(layout.ntfy.stat().st_mode) == 0o2775
+
+
+def test_an_existing_ntfy_folder_and_its_users_are_left_alone(layout):
+    layout.ntfy.mkdir(parents=True)
+    layout.ntfy.chmod(0o2775)
+    if os.geteuid() == 0:  # a folder somebody made before, already the service user's own
+        os.chown(layout.ntfy, layout.puid, layout.pgid)
+    (layout.ntfy / "user.db").write_text("users")
+    before = layout.ntfy.stat().st_mtime_ns
+    result = layout.run()
+    assert result.returncode == 0, result.stderr
+    assert f"exists   {layout.ntfy}" in result.stdout
+    assert layout.ntfy.stat().st_mtime_ns == before
+    assert (layout.ntfy / "user.db").read_text() == "users"
+
+
+def test_a_dry_run_creates_no_ntfy_folder(layout):
+    result = layout.run("--dry-run")
+    assert result.returncode == 0, result.stderr
+    assert not layout.ntfy.exists()
+    assert f"+ install -d -m 2775 -o {layout.puid} -g {layout.pgid} {layout.ntfy}" in result.stdout
+
+
+@pytest.mark.security
+def test_a_symlinked_ntfy_folder_is_refused_and_its_target_untouched(layout, tmp_path):
+    victim = make_victim(tmp_path)
+    before = snapshot(victim), snapshot(victim / "passwd")
+    layout.ntfy.parent.mkdir(parents=True)
+    layout.ntfy.symlink_to(victim)
+    result = layout.run()
+    assert result.returncode != 0
+    assert "symbolic link" in result.stderr
+    assert (snapshot(victim), snapshot(victim / "passwd")) == before
+
+
+@pytest.mark.skipif(os.geteuid() != 0, reason="needs root to create a root-owned folder")
+def test_hands_a_root_owned_ntfy_folder_and_its_databases_to_the_service_user(layout):
+    """Docker made ./config/ntfy as root:root when it was missing at `up`: ntfy cannot write."""
+    layout.ntfy.mkdir(parents=True)
+    layout.ntfy.chmod(0o755)
+    (layout.ntfy / "user.db").write_text("users")
+    (layout.ntfy / "cache.db-wal").write_text("wal")
+    result = layout.run()
+    assert result.returncode == 0, result.stderr
+    for path in (layout.ntfy, layout.ntfy / "user.db", layout.ntfy / "cache.db-wal"):
+        assert owner(path) == (layout.puid, layout.pgid)
+    assert stat.S_IMODE(layout.ntfy.stat().st_mode) == 0o2775

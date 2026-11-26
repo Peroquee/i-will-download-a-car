@@ -74,6 +74,7 @@
           <a id="settings-tab-users" class="nav-sub-item" href="/settings#users" data-settings-tab="users" data-admin-only data-i18n="settings.users"></a>
           <a id="settings-tab-subscriptions" class="nav-sub-item" href="/settings#subscriptions" data-settings-tab="subscriptions" data-admin-only data-i18n="settings.subscriptions"></a>
           <a id="settings-tab-sources" class="nav-sub-item" href="/settings#sources" data-settings-tab="sources" data-admin-only data-i18n="settings.sources"></a>
+          <a id="settings-tab-notifications" class="nav-sub-item" href="/settings#notifications" data-settings-tab="notifications" data-admin-only data-i18n="settings.notify"></a>
           <a id="settings-tab-experimental" class="nav-sub-item" href="/settings#experimental" data-settings-tab="experimental" data-admin-only data-i18n="settings.experimental"></a>
         </div>
       </div>
@@ -423,6 +424,22 @@
             <button type="button" class="ghost" id="cookies-remove" data-i18n="cookies.remove"></button>
           </div>
           <p id="cookies-result" class="result" role="status" aria-live="polite"></p>
+        </section>
+      </div>
+
+      <div id="settings-notifications" class="settings-view" data-settings-view="notifications" data-admin-only hidden>
+        <section class="panel" aria-labelledby="settings-notify-title">
+          <h2 id="settings-notify-title" class="subs-group-title" data-i18n="settings.notify_title"></h2>
+          <p class="note" data-i18n="settings.notify_help"></p>
+          <p id="notify-server" class="note" role="status" aria-live="polite"></p>
+          <div class="row">
+            <label class="field" for="notify-events" data-i18n="settings.notify_events"></label>
+            <select id="notify-events"></select>
+          </div>
+          <div class="actions">
+            <button type="button" class="ghost" id="notify-test" data-i18n="settings.notify_test"></button>
+          </div>
+          <p id="notify-result" class="result" role="status" aria-live="polite"></p>
         </section>
       </div>
 
@@ -1316,6 +1333,23 @@
     "settings.subscriptions": "Abos & Prüfzeiten",
     "settings.sources": "Suche & Quellen",
     "settings.experimental": "Experimentell",
+    "settings.notify": "Mitteilungen",
+    "settings.notify_title": "Mitteilungen aufs Handy",
+    "settings.notify_help": "Eine Nachricht, wenn Downloads fertig sind oder fehlschlagen, über deinen eigenen ntfy-Server und nur im Heimnetz. Viele Downloads kurz nacheinander werden zu einer Nachricht zusammengefasst.",
+    "settings.notify_server": "Mitteilungs-Server: {host}",
+    "settings.notify_unconfigured": "Noch nicht eingerichtet: NOTIFY_URL ist leer. Die Schritte stehen in docs/ntfy.md.",
+    "settings.notify_load_failed": "Die Einstellung konnte nicht geladen werden.",
+    "settings.notify_events": "Wann kommt eine Mitteilung?",
+    "settings.notify_events_both": "Bei fertig und bei Fehler",
+    "settings.notify_events_done": "Nur bei fertig",
+    "settings.notify_events_failed": "Nur bei Fehler",
+    "settings.notify_events_off": "Aus",
+    "settings.notify_saved": "Gespeichert.",
+    "settings.notify_save_failed": "Die Einstellung konnte nicht gespeichert werden.",
+    "settings.notify_test": "Test-Mitteilung senden",
+    "settings.notify_test_ok": "Die Test-Mitteilung wurde gesendet. Sie sollte gleich auf dem Handy erscheinen.",
+    "settings.notify_test_failed": "Der Server hat die Test-Mitteilung nicht angenommen ({detail}).",
+    "settings.notify_test_wait": "Einen Moment bitte, dann noch einmal versuchen.",
     "settings.sources_title": "Quellen für die Suche",
     "settings.sources_help": "Schaltet die übrigen Suchquellen ein oder aus. Sie gelten sofort für jede neue Suche.",
     "settings.sources_empty": "Keine Quellen verfügbar.",
@@ -2102,6 +2136,23 @@
     "settings.subscriptions": "Subscriptions & check times",
     "settings.sources": "Search & sources",
     "settings.experimental": "Experimental",
+    "settings.notify": "Notifications",
+    "settings.notify_title": "Notifications on your phone",
+    "settings.notify_help": "A message when downloads have finished or failed, through your own ntfy server and only inside your home network. Many downloads in a short time become one message.",
+    "settings.notify_server": "Notification server: {host}",
+    "settings.notify_unconfigured": "Not set up yet: NOTIFY_URL is empty. The steps are in docs/ntfy.md.",
+    "settings.notify_load_failed": "The setting could not be loaded.",
+    "settings.notify_events": "When should a message come?",
+    "settings.notify_events_both": "When finished and on errors",
+    "settings.notify_events_done": "Only when finished",
+    "settings.notify_events_failed": "Only on errors",
+    "settings.notify_events_off": "Off",
+    "settings.notify_saved": "Saved.",
+    "settings.notify_save_failed": "The setting could not be saved.",
+    "settings.notify_test": "Send test message",
+    "settings.notify_test_ok": "The test message was sent. It should appear on your phone in a moment.",
+    "settings.notify_test_failed": "The server did not accept the test message ({detail}).",
+    "settings.notify_test_wait": "One moment please, then try again.",
     "settings.sources_title": "Search sources",
     "settings.sources_help": "Switches the other search sources on or off. They apply at once to every new search.",
     "settings.sources_empty": "No sources available.",

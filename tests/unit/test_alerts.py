@@ -162,6 +162,46 @@ def test_a_failing_target_is_retried_then_given_up_without_raising(target, caplo
     assert "giving up" in caplog.text
 
 
+def test_a_click_link_goes_into_the_ntfy_header_and_the_webhook_url(target):
+    """#153: a tap on the message opens the app's job list."""
+    link = "http://192.168.178.10:8088/dashboard"
+    Alerter(target.url).notify(Alert("jobs", "t", "m", "ts", click=link))
+    assert target.wait_for(1)
+    assert target.received[0]["headers"]["click"] == link
+    Alerter(target.url, fmt="webhook").notify(Alert("jobs", "t", "m", "ts", click=link))
+    assert target.wait_for(2)
+    assert json.loads(target.received[-1]["body"])["url"] == link
+
+
+def test_without_a_click_link_nothing_extra_is_sent(target):
+    Alerter(target.url).notify(NOW)
+    assert target.wait_for(1)
+    Alerter(target.url, fmt="webhook").notify(NOW)
+    assert target.wait_for(2)
+    assert "click" not in target.received[0]["headers"]
+    assert "url" not in json.loads(target.received[-1]["body"])
+
+
+def test_a_sender_can_name_its_own_user_agent(target):
+    Alerter(target.url, user_agent="youtube-premium-app").notify(NOW)
+    assert target.wait_for(1)
+    assert target.received[0]["headers"]["user-agent"] == "youtube-premium-app"
+
+
+def test_send_now_reports_success_and_failure_by_name_only(target):
+    alerter = Alerter(target.url, token="bearer-secret-value", retry_pauses=())
+    assert alerter.send_now(NOW) is None
+    assert target.attempts == 1  # once, no retry
+    target.status = 403
+    assert alerter.send_now(NOW) == "HTTP 403"
+    assert target.attempts == 2
+    dead = Alerter(f"http://127.0.0.1:{free_port()}/vpn-alerts-secret-topic", timeout=0.5)
+    answer = dead.send_now(NOW)
+    assert answer is not None
+    assert "vpn-alerts-secret-topic" not in answer
+    assert "127.0.0.1" not in answer
+
+
 def test_a_target_that_recovers_gets_the_alert(target):
     target.fail_first = 2
     alerter = Alerter(target.url, retry_pauses=(0.0, 0.0, 0.0), sleep=lambda s: None)

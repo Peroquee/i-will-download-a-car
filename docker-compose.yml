@@ -189,6 +189,13 @@ services:
       PODCASTINDEX_API_SECRET: ${PODCASTINDEX_API_SECRET:-}
       # Optional TMDb posters for The Pirate Bay hits (#145). Empty = no posters, no TMDb call.
       TMDB_READ_TOKEN: ${TMDB_READ_TOKEN:-}
+      # Push notifications for finished and failed downloads (#153) through the ntfy service
+      # below. NOTIFY_URL is the topic URL (http://ntfy:8080/ytp-jobs) and works like a password;
+      # NOTIFY_TOKEN is the app's write-only token. Both stay in .env; empty URL = off.
+      NOTIFY_URL: ${NOTIFY_URL:-}
+      NOTIFY_TOKEN: ${NOTIFY_TOKEN:-}
+      NOTIFY_LINK_BASE: ${NOTIFY_LINK_BASE:-}
+      NOTIFY_LANGUAGE: ${NOTIFY_LANGUAGE:-de}
     # Defence in depth (#113): the app parses untrusted feeds, search answers and .torrent
     # files and runs yt-dlp/ffmpeg, and it can write the whole media library. The image writes
     # nothing outside /data and /config (PYTHONDONTWRITEBYTECODE; yt-dlp cachedir false), and
@@ -279,6 +286,48 @@ services:
       timeout: 5s
       retries: 3
       start_period: 15s
+
+  # Push notification server (#153, docs/ntfy.md): ntfy, LAN only. The phone subscribes to it and
+  # the app, the watchdog and the CI nightly send to it. It is published on PROXY_BIND, the VM's
+  # LAN address (never 0.0.0.0, never through the Cloudflare tunnel), on NTFY_PORT. Inside the
+  # stack the app reaches it as http://ntfy:8080. Every user, token and topic permission is created
+  # by the owner (ntfy/server.yml has auth-default-access deny-all and no signup), so a fresh
+  # install is closed. The image is pinned by tag AND digest here, not through .env: that is
+  # what Renovate (#155) updates in one step, and a tag alone could be moved.
+  ntfy:
+    <<: *service-defaults
+    image: binwiederhier/ntfy:v2.37.2@sha256:1875ddcf815c8a3c981d6d78c67a93452d0abba79b1ab9520b1f5f5238902bd7
+    command: ["serve"]
+    user: "${PUID:?PUID must be set in .env}:${PGID:?PGID must be set in .env}"
+    environment:
+      TZ: ${TZ:?TZ must be set in .env}
+    ports:
+      # PROXY_BIND:HOST_PORT:CONTAINER_PORT, the same LAN address as the proxy.
+      - "${PROXY_BIND:?PROXY_BIND must be set in .env}:${NTFY_PORT:-2586}:8080"
+    volumes:
+      # The settings, read-only (a folder: a single bind-mounted file keeps its old inode after git pull).
+      - ./ntfy:/etc/ntfy:ro
+      # The user database and the message cache. Like the app's folder it must exist, owned by
+      # PUID:PGID, before `up`: scripts/host/create-layout.sh makes it, and the installer's
+      # update path does too (scripts/install/ytp_install/stack.py).
+      - type: bind
+        source: ./config/ntfy
+        target: /var/lib/ntfy
+        bind:
+          create_host_path: false
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/v1/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   # Reverse proxy with login, LAN only (#29): the ONLY way in from the LAN. Caddy checks that the
   # client is inside LAN_SUBNET and asks for a login (proxy/Caddyfile, docs/proxy.md), then passes

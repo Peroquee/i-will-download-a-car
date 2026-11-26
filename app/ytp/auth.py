@@ -122,6 +122,9 @@ POLICY: dict[tuple[str, str], str] = {
     # admins only
     ("PATCH", "/api/settings/defaults"): ADMIN,
     ("PATCH", "/api/settings/search"): ADMIN,
+    ("GET", "/api/settings/notifications"): ADMIN,
+    ("PATCH", "/api/settings/notifications"): ADMIN,
+    ("POST", "/api/settings/notifications/test"): ADMIN,
     ("GET", "/api/alerts"): ADMIN,
     ("GET", "/api/alerts/{alert_id}"): ADMIN,
     ("POST", "/api/alerts/ack-all"): ADMIN,

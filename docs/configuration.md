@@ -119,6 +119,11 @@ ExpressVPN has no port forwarding: do not add `VPN_PORT_FORWARDING`.
 | `SEARCH_DIRECT_MAX_GB` | `90` | no | The biggest file a direct download from a search result may be, in GB (1 to 2000). 90 fits a whole Mediathek season. Torrents and YouTube downloads have their own limits. |
 | `PODCASTINDEX_API_KEY`, `PODCASTINDEX_API_SECRET` | empty | no | The Podcast Index API credentials (#136): register at podcastindex.org and set **both**. They are used only to sign requests to `api.podcastindex.org` (never sent to any other host) and are never logged or shown. Empty, or only one of them, or a value with a space: the podcast search is listed as unavailable ("API key missing") and nothing else changes. |
 | `TMDB_READ_TOKEN` | empty | no | Optional TMDb API Read Access Token (v4) for 2:3 posters on The Pirate Bay's testing source (#145). Get it from `themoviedb.org/settings/api`; the token is sent only as a Bearer header to `api.themoviedb.org`, never put in a URL, logged or shown. Empty = no posters and no TMDb request; the source keeps its compact rows. It is an optional enrichment, not part of the source's download legality. |
+| `NOTIFY_URL` | empty | no, **secret** | Where push notifications for finished and failed downloads go (#153): the ntfy topic address **inside the stack**, `http://ntfy:8080/ytp-jobs`. Works like a password and is never logged or shown (only the host). **Empty = no notifications.** Setup: [docs/ntfy.md](ntfy.md). |
+| `NOTIFY_TOKEN` | empty | no, **secret** | The app's write-only ntfy token, sent as `Authorization: Bearer ...`. |
+| `NOTIFY_LINK_BASE` | empty | no | The app's own LAN address (`http://192.168.178.50:8088`, no path): a tap on a message opens the job list. Empty = no link. |
+| `NOTIFY_LANGUAGE` | `de` | no | Language of the notification texts, `de` or `en`. |
+| `NTFY_PORT` | `2586` | no | LAN port of the ntfy server (compose only): published on `PROXY_BIND`, never on another address. |
 
 ## Image tags (pinned; [operations.md](operations.md))
 

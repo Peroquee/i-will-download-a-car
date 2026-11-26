@@ -366,7 +366,7 @@ def test_services_that_never_get_healthy_end_in_a_clear_message(repo, tmp_path, 
                 "Health": "unhealthy" if s == "gluetun" else "healthy",
             }
         )
-        for s in ("gluetun", "qbittorrent", "app", "proxy", "watchdog")
+        for s in ("gluetun", "qbittorrent", "app", "proxy", "watchdog", "ntfy")
     )
     runner = FakeRunner(repo)
     runner.compose_ps = [unhealthy]
@@ -382,7 +382,7 @@ def test_services_that_become_healthy_after_a_while_are_waited_for(repo, tmp_pat
 
     starting = "\n".join(
         json.dumps({"Service": s, "State": "running", "Health": "starting"})
-        for s in ("gluetun", "qbittorrent", "app", "proxy", "watchdog")
+        for s in ("gluetun", "qbittorrent", "app", "proxy", "watchdog", "ntfy")
     )
     runner = FakeRunner(repo)
     runner.compose_ps = [starting, starting, healthy_ps()]
@@ -616,6 +616,27 @@ def test_update_adds_new_template_settings_without_touching_the_owners(installed
     assert len(list(installed.glob(".env.bak-*"))) == 1
 
 
+def test_a_plain_update_creates_the_ntfy_state_folder_before_the_stack_starts(installed, tmp_path):
+    """#153: compose mounts ./config/ntfy with create_host_path: false. `./update.sh` on an
+    installation from before ntfy must make the folder itself, or `up` stops with an error."""
+    assert not (installed / "config" / "ntfy").exists()
+    code, term, _ = play(installed, tmp_path, [], argv=["--update"])
+    assert code == 0, term.text
+    assert (installed / "config" / "ntfy").is_dir()
+    assert "creating config/ntfy" in term.text
+    # and again: nothing to do, nothing printed, still fine
+    code, term, _ = play(installed, tmp_path, [], argv=["--update"])
+    assert code == 0, term.text
+    assert "creating config/ntfy" not in term.text
+
+
+def test_a_dry_run_update_does_not_create_the_ntfy_state_folder(installed, tmp_path):
+    code, term, _ = play(installed, tmp_path, [], argv=["--update", "--dry-run"])
+    assert code == 0, term.text
+    assert not (installed / "config" / "ntfy").exists()
+    assert "+ create config/ntfy" in term.text
+
+
 def test_update_without_an_installation_says_so(repo, tmp_path):
     code, term, runner = play(repo, tmp_path, [], argv=["--update"])
     assert code == 1
@@ -626,6 +647,7 @@ def test_update_without_an_installation_says_so(repo, tmp_path):
 def test_update_does_not_pull_as_root_but_as_the_folder_owner(installed, tmp_path, monkeypatch):
     (installed / ".git").mkdir()
     monkeypatch.setattr(os, "geteuid", lambda: 0)
+    monkeypatch.setattr(os, "chown", lambda *args, **kwargs: None)  # we are not really root
     _, _, runner = play(installed, tmp_path, [], argv=["--update"])
     assert runner.ran("runuser -u pat -- git pull --ff-only")
 

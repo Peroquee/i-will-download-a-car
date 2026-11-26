@@ -93,6 +93,19 @@ def test_logs_caches_and_the_live_database_files_are_left_out(repo):
     assert not any(n.startswith("config/app/app.db") for n in names), "the online copy is db/app.db"
 
 
+def test_the_ntfy_users_are_backed_up_but_not_its_message_cache(repo):
+    """#153: without user.db every token would have to be made again; the cache is live noise."""
+    ntfy = repo / "config" / "ntfy"
+    ntfy.mkdir()
+    (ntfy / "user.db").write_text("users")
+    for name in ("cache.db", "cache.db-wal", "cache.db-shm"):
+        (ntfy / name).write_text("messages")
+    run(repo)
+    names = set(members(archives(repo)[0]))
+    assert "config/ntfy/user.db" in names
+    assert not any(n.startswith("config/ntfy/cache.db") for n in names)
+
+
 def test_the_archive_and_the_folder_are_private(repo):
     run(repo)
     (archive,) = archives(repo)

@@ -49,7 +49,7 @@ import asyncio
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from . import server_defaults
+from . import notifier, server_defaults
 from .apiutil import problem
 
 
@@ -75,6 +75,60 @@ async def patch_defaults(request: Request) -> JSONResponse:
     return JSONResponse(fresh)
 
 
+def _notifications_view(job_notifier: notifier.JobNotifier) -> dict[str, object]:
+    return {
+        "configured": job_notifier.configured,
+        "host": job_notifier.host,  # the server's name only: the address is a secret
+        "events": job_notifier.events(),
+        "choices": list(notifier.EVENT_CHOICES),
+        "language": job_notifier.language,
+    }
+
+
+async def get_notifications(request: Request) -> JSONResponse:
+    if request.app.state.db is None or request.app.state.notifier is None:
+        return problem(503, "The database is not available; see /health.")
+    job_notifier = request.app.state.notifier
+    return JSONResponse(await asyncio.to_thread(_notifications_view, job_notifier))
+
+
+async def patch_notifications(request: Request) -> JSONResponse:
+    if request.app.state.db is None or request.app.state.notifier is None:
+        return problem(503, "The database is not available; see /health.")
+    try:
+        data = await request.json()
+    except ValueError:
+        return problem(422, "the request is not JSON")
+    if not isinstance(data, dict) or set(data) != {"events"}:
+        return problem(422, 'send {"events": "both" | "done" | "failed" | "off"}')
+    job_notifier = request.app.state.notifier
+    try:
+        await asyncio.to_thread(job_notifier.set_events, data["events"])
+    except (ValueError, TypeError):
+        return problem(400, "events must be one of " + ", ".join(notifier.EVENT_CHOICES))
+    return JSONResponse(await asyncio.to_thread(_notifications_view, job_notifier))
+
+
+async def send_test_notification(request: Request) -> JSONResponse:
+    """One test message through the real sender. The answer never holds the address or the token:
+    on failure only the name of the problem (`HTTP 403`, `ConnectionRefusedError`, ...)."""
+    job_notifier = request.app.state.notifier
+    if request.app.state.db is None or job_notifier is None:
+        return problem(503, "The database is not available; see /health.")
+    if not job_notifier.configured:
+        return problem(409, "NOTIFY_URL is not set; see docs/ntfy.md")
+    wait = job_notifier.test_wait()
+    if wait > 0:
+        return problem(429, f"wait {int(wait) + 1} seconds before the next test message")
+    error = await asyncio.to_thread(job_notifier.send_test)
+    if error is not None:
+        return problem(502, f"the notification server did not take the message ({error})")
+    return JSONResponse({"ok": True})
+
+
 def register(app: FastAPI) -> None:
     app.add_api_route("/api/settings/defaults", get_defaults, methods=["GET"])
     app.add_api_route("/api/settings/defaults", patch_defaults, methods=["PATCH"])
+    app.add_api_route("/api/settings/notifications", get_notifications, methods=["GET"])
+    app.add_api_route("/api/settings/notifications", patch_notifications, methods=["PATCH"])
+    app.add_api_route("/api/settings/notifications/test", send_test_notification, methods=["POST"])

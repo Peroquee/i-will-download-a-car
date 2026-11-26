@@ -112,9 +112,9 @@ def test_published_ports_use_the_configured_address_and_the_two_container_ports(
 
 
 @pytest.mark.security
-def test_only_the_proxy_and_gluetun_publish_ports():
+def test_only_the_proxy_gluetun_and_ntfy_publish_ports():
     published = {name for name, svc in services(COMPOSE).items() if svc.get("ports")}
-    assert published == {"gluetun", "proxy"}
+    assert published == {"gluetun", "proxy", "ntfy"}
     assert not services(COMPOSE)["app"].get("ports")
     assert not services(COMPOSE)["qbittorrent"].get("ports")
     assert not services(COMPOSE)["app"].get("expose")

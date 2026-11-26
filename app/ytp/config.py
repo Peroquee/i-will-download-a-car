@@ -71,6 +71,10 @@ ENV_SETTINGS = (
     "PODCASTINDEX_API_SECRET",
     "TMDB_READ_TOKEN",
     "BACKCATALOG_RATE_LIMIT",
+    "NOTIFY_URL",
+    "NOTIFY_TOKEN",
+    "NOTIFY_LINK_BASE",
+    "NOTIFY_LANGUAGE",
 )
 # Development/test-only names: compose never passes them (docs/configuration.md says so).
 ENV_DEV_ONLY = frozenset({"APP_HOST", "APP_PORT", "CONFIG_DIR"})
@@ -192,6 +196,19 @@ class Settings:
     # The name of the variable when it was set but not usable (a space, a control character or
     # an absurd length). The value itself is never kept or logged.
     tmdb_read_token_problems: tuple[str, ...] = ()
+    # Push notifications for finished and failed downloads (#153), through the owner's own ntfy
+    # server. `notify_url` is the topic URL (EMPTY = off) and works like a password, so it is
+    # never in a repr, a log line or an answer; only its host is ever shown. `notify_token` is
+    # sent as a bearer token. `notify_link_base` is the app's own LAN address for the link in
+    # a message ("" = no link); `notify_language` is the language of the message texts.
+    notify_url: str = field(default="", repr=False)
+    notify_token: str = field(default="", repr=False)
+    notify_link_base: str = ""
+    notify_language: str = "de"
+
+    @property
+    def notify_configured(self) -> bool:
+        return bool(self.notify_url)
 
     @property
     def podcastindex_configured(self) -> bool:
@@ -260,6 +277,7 @@ class Settings:
             "search_direct_max_gb": self.search_direct_max_gb,
             "backcatalog_rate_limit": self.backcatalog_rate_limit,
             "podcastindex": "configured" if self.podcastindex_configured else "no key",
+            "notify": "configured" if self.notify_configured else "off",
             "tmdb": (
                 "configured"
                 if self.tmdb_configured
@@ -509,9 +527,39 @@ class Settings:
             tmdb_problems = ["TMDB_READ_TOKEN"]
             tmdb_token = ""
 
+        # Push notifications (#153). The URL and the token are secrets: a problem names the
+        # variable, never the value.
+        notify_url = text("NOTIFY_URL")
+        if notify_url:
+            parsed_notify = urlparse(notify_url)
+            if parsed_notify.scheme not in {"http", "https"} or not parsed_notify.hostname:
+                problems.append("NOTIFY_URL must be an http(s) address (its value is not shown)")
+        notify_token = text("NOTIFY_TOKEN")
+        if notify_token and (not notify_token.isprintable() or " " in notify_token):
+            problems.append("NOTIFY_TOKEN must not contain spaces or control characters")
+        notify_link_base = text("NOTIFY_LINK_BASE").rstrip("/")
+        if notify_link_base:
+            parsed_link = urlparse(notify_link_base)
+            if (
+                parsed_link.scheme not in {"http", "https"}
+                or not parsed_link.hostname
+                or parsed_link.path.strip("/")
+            ):
+                problems.append(
+                    f"NOTIFY_LINK_BASE must be scheme://host[:port] without a path, "
+                    f"got {notify_link_base!r}"
+                )
+        notify_language = text("NOTIFY_LANGUAGE", "de").lower()
+        if notify_language not in {"de", "en"}:
+            problems.append(f"NOTIFY_LANGUAGE must be de or en, got {notify_language!r}")
+
         if problems:
             raise ConfigError(problems)
         return cls(
+            notify_url=notify_url,
+            notify_token=notify_token,
+            notify_link_base=notify_link_base,
+            notify_language=notify_language,
             podcastindex_api_key=key,
             podcastindex_api_secret=secret,
             podcastindex_problems=tuple(podcastindex_problems),

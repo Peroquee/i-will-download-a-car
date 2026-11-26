@@ -12,6 +12,7 @@ host's crontab or systemd.
 | Secrets: VPN login, proxy password hash, API keys | `.env` | **never** | **yes** |
 | gluetun's auth file and custom `.ovpn`, qBittorrent's settings and resume data | `config/` | **never** | **yes** |
 | Jobs and subscriptions | `config/app/app.db` (SQLite, WAL) | no | **yes**, as an online copy |
+| ntfy users and tokens (hashed) | `config/ntfy/user.db` ([ntfy.md](ntfy.md)) | no | **yes**; its message cache (`cache.db`, 24 h) is left out |
 | Downloads and the media libraries | `/data` on the share | no | **no** (large; protect the share itself) |
 | Jellyfin | its own LXC | no | no (its own backup) |
 

@@ -37,7 +37,7 @@ GIT_ENV = {
 }  # fmt: skip
 REAL_MIGRATIONS = [m.name for m in load_migrations()]
 TOKEN = "glpat-test-token-12345"  # a test value, low entropy on purpose
-SERVICES = ("gluetun", "qbittorrent", "app", "proxy", "watchdog")
+SERVICES = ("gluetun", "qbittorrent", "app", "proxy", "watchdog", "ntfy")
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -359,6 +359,15 @@ def test_a_new_green_commit_is_deployed_after_both_backups(world):
     assert (state["deployed"], state["previous"]) == (sha, world.v1)
     assert state["history"][-1]["result"] == "ok"
     assert world.alerts() == ["update_done"]
+
+
+def test_a_deploy_makes_the_state_folder_a_new_service_needs_before_compose_up(world):
+    """#153: a version that adds ntfy (bind mount ./config/ntfy, create_host_path: false) must
+    not stop at `up` on a machine that never had the folder."""
+    assert not (world.stack / "config" / "ntfy").exists()
+    world.publish("feature")
+    assert run(world).result == "deployed"
+    assert (world.stack / "config" / "ntfy").is_dir()
 
 
 def test_the_deploy_alert_names_the_versions_and_nothing_secret(world):

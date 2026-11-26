@@ -106,6 +106,8 @@ def test_the_app_exposes_only_the_known_routes(tmp_path):
         "/api/youtube/options",  # the default resolution for the form (#47)
         "/api/youtube/download",
         "/api/youtube/cookies",  # the admin's YouTube login cookies (#46)
+        "/api/settings/notifications",  # the push messages' setting and test button (#153)
+        "/api/settings/notifications/test",
         "/api/jobs",  # the job list (#26)
         "/api/jobs/{job_id}/retry",
         "/api/jobs/{job_id}/redownload",

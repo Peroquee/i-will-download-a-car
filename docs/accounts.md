@@ -140,6 +140,9 @@ logged as `login` / `login failed` with the account id and the client address.
 | `PATCH /api/me/settings` | logged in | `{default_max_height}`; `403` without the resolution right (#65) |
 | `GET /api/settings/defaults` | logged in | the server-wide defaults in force, which of them an admin set, the time zone and the limits (#79) |
 | `PATCH /api/settings/defaults` | admin | one or more of `max_height`, `subscription_poll_minutes`, `subscription_poll_at`, `podcast_poll_minutes`, `podcast_poll_at`; `null` = back to the `.env` value (#79) |
+| `GET /api/settings/notifications` | admin | `{configured, host, events, choices, language}`: which ntfy server (its name only) and which events are announced (#153) |
+| `PATCH /api/settings/notifications` | admin | `{events}`: `both`, `done`, `failed` or `off`; the address and token live in `.env` only |
+| `POST /api/settings/notifications/test` | admin | sends one test message: `200 {ok}`, `409` not configured, `429` too soon (10 s), `502` the server said no (names only the status or error class) |
 | `GET /api/accounts` | admin | list |
 | `POST /api/accounts` | admin | `{username, password, role?}` → `201`; `409` exists; `422` |
 | `PATCH /api/accounts/{id}` | admin | `{role?, disabled?, default_max_height?, can_set_resolution?}` (#65) |

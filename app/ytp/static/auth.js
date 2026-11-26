@@ -609,6 +609,97 @@
         });
     }
 
+    /* ---------------------------------------------------------------- push notifications (admin, #153) */
+
+    var notifyState = null;       // GET /api/settings/notifications
+    var notifyLoadFailed = false;
+
+    function notifyResult(text, ok) {
+      var node = $("notify-result");
+      if (!node) return;
+      node.textContent = text;
+      node.className = "result " + (ok ? "ok" : "bad");
+    }
+
+    function renderNotifications() {
+      var select = $("notify-events");
+      var server = $("notify-server");
+      var test = $("notify-test");
+      if (!select || !server || !test) return;
+      select.textContent = "";
+      if (!notifyState) {
+        server.textContent = notifyLoadFailed ? t("settings.notify_load_failed") : "";
+        select.disabled = true;
+        test.disabled = true;
+        return;
+      }
+      (notifyState.choices || []).forEach(function (choice) {
+        var option = el("option", null, t("settings.notify_events_" + choice));
+        option.value = choice;
+        option.selected = choice === notifyState.events;
+        select.appendChild(option);
+      });
+      var configured = notifyState.configured === true;
+      /* Only the server's name is ever shown: the address is a secret (it works like a password). */
+      server.textContent = configured
+        ? t("settings.notify_server", { host: notifyState.host })
+        : t("settings.notify_unconfigured");
+      select.disabled = !configured;
+      test.disabled = !configured;
+    }
+
+    function loadNotifications() {
+      return ctx.getJson("/api/settings/notifications").then(function (data) {
+        notifyState = data;
+        notifyLoadFailed = false;
+      }).catch(function () {
+        notifyState = null;
+        notifyLoadFailed = true;
+      }).then(renderNotifications);
+    }
+
+    function onChangeNotifyEvents() {
+      var select = $("notify-events");
+      notifyResult("", true);
+      ctx.request("PATCH", "/api/settings/notifications", { events: select.value })
+        .then(function (reply) {
+          if (reply.status === 200 && reply.data) {
+            notifyState = reply.data;
+            renderNotifications();
+            notifyResult(t("settings.notify_saved"), true);
+          } else {
+            renderNotifications();
+            notifyResult(t("settings.notify_save_failed"), false);
+          }
+        })
+        .catch(function () {
+          renderNotifications();
+          notifyResult(t("settings.notify_save_failed") + " " + t("result.network"), false);
+        });
+    }
+
+    function onSendNotifyTest() {
+      var button = $("notify-test");
+      button.disabled = true;
+      notifyResult("", true);
+      ctx.post("/api/settings/notifications/test", {}).then(function (reply) {
+        button.disabled = !(notifyState && notifyState.configured);
+        if (reply.status === 200) {
+          notifyResult(t("settings.notify_test_ok"), true);
+        } else if (reply.status === 429) {
+          notifyResult(t("settings.notify_test_wait"), false);
+        } else if (reply.status === 409) {
+          notifyResult(t("settings.notify_unconfigured"), false);
+        } else {
+          var detail = reply.data && reply.data.detail ? reply.data.detail : String(reply.status);
+          notifyResult(t("settings.notify_test_failed", { detail: detail }), false);
+        }
+      }).catch(function () {
+        button.disabled = !(notifyState && notifyState.configured);
+        notifyResult(t("settings.notify_test_failed", { detail: t("result.network") }), false);
+      });
+    }
+
     /* ---------------------------------------------------------------- wiring */
 
     function wire() {
@@ -619,6 +710,8 @@
       $("accounts-form").addEventListener("submit", onCreate);
       $("cookies-save").addEventListener("click", onSaveCookies);
       $("cookies-remove").addEventListener("click", onRemoveCookies);
+      $("notify-events").addEventListener("change", onChangeNotifyEvents);
+      $("notify-test").addEventListener("click", onSendNotifyTest);
     }
 
     /* Called once the page knows who is signed in. */
@@ -628,6 +721,7 @@
         loadAccounts();
         loadCookies();
         loadSourceSwitches();
+        loadNotifications();
       }
     }
 
@@ -639,6 +733,7 @@
       renderAccounts();
       renderCookies();
       renderSourceSwitches();
+      renderNotifications();
     }
 
     return {

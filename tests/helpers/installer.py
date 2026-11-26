@@ -137,7 +137,7 @@ def healthy_ps() -> str:
 
     return "\n".join(
         json.dumps({"Service": s, "State": "running", "Health": "healthy"})
-        for s in ("gluetun", "qbittorrent", "app", "proxy", "watchdog")
+        for s in ("gluetun", "qbittorrent", "app", "proxy", "watchdog", "ntfy")
     )
 
 

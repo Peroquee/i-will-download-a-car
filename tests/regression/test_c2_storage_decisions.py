@@ -46,9 +46,9 @@ def script_code() -> str:
 
 
 def split_app_config(code: str) -> tuple[str, str]:
-    """(the rest of the script, the body of ensure_app_config)."""
-    match = re.search(r"^ensure_app_config\(\) \{\n(.*?)^\}\n", code, re.S | re.M)
-    assert match, "ensure_app_config() is gone"
+    """(the rest of the script, the body of ensure_state_dir for the app's and ntfy's folders)."""
+    match = re.search(r"^ensure_state_dir\(\) \{\n(.*?)^\}\n", code, re.S | re.M)
+    assert match, "ensure_state_dir() is gone"
     return code.replace(match.group(0), ""), match.group(1)
 
 
@@ -73,9 +73,10 @@ def test_c2_layout_script_never_touches_existing_folders_or_files():
 
 @pytest.mark.security
 def test_c2_only_the_app_state_folder_may_be_handed_over_and_never_recursively():
-    """Decision (#9): ./config/app, the app's database folder, is the one existing folder the
-    script fixes (Docker creates it as root:root, the app runs as PUID:PGID and cannot write).
-    Only that folder and the database files, non-recursively; never anything under DATA_ROOT."""
+    """Decision (#9, #153): ./config/app (the app's database folder) and ./config/ntfy (ntfy's
+    users) are the only existing folders the script fixes (Docker creates them as root:root, the
+    services run as PUID:PGID and cannot write). Only those folders and their database files,
+    non-recursively; never anything under DATA_ROOT."""
     _, body = split_app_config(script_code())
     for forbidden in ("rm ", "mv ", "find ", " -R", " -r ", "DATA_ROOT", "data_root", "$root"):
         assert forbidden not in body, forbidden
@@ -85,4 +86,10 @@ def test_c2_only_the_app_state_folder_may_be_handed_over_and_never_recursively()
     assert len(re.findall(r"\bchown\b", body)) == len(re.findall(r"\bchown -h\b", body)) == 2
     assert body.count('[ -L "$dir" ]') == 1
     assert body.count('[ -L "$dir/$file" ]') == 1
-    assert "for file in app.db app.db-wal app.db-shm" in body
+    assert body.count('for file in "${files[@]}"') == 2
+    # The folders it may fix are exactly these two, each with the database files it owns (#9, #153).
+    calls = re.findall(r'^\s*ensure_state_dir "\$(\w+)"(.*)$', script_code(), re.M)
+    assert calls == [
+        ("APP_CONFIG_DIR", " app.db app.db-wal app.db-shm"),
+        ("NTFY_CONFIG_DIR", " user.db user.db-wal user.db-shm cache.db cache.db-wal cache.db-shm"),
+    ]

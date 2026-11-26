@@ -137,6 +137,7 @@ sudo scripts/host/check-host.sh --only layout  # hardlink test between downloads
   the same script, owned by `PUID:PGID`, because the app runs as that user and cannot create it.
   If it already exists as `root:root` (Docker's doing), the script hands it over, that folder
   and `app.db*` only; it refuses symbolic links and hard-linked files there. This is the one existing folder it changes. Details: [app.md](app.md#database-issue-9).
+- **ntfy's folder `config/ntfy`** (#153, [ntfy.md](ntfy.md)) is handled the same way, for the same reason. `./update.sh` and the autodeploy timer also make it before they start the stack, so updating an installation from before ntfy needs no extra step.
 
 ## 5. docker-compose.yml skeleton and .env with VPN credentials
 

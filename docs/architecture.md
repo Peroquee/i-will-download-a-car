@@ -43,6 +43,7 @@ sees the media folders; the app calls its API to refresh a library.
 | `qbittorrent` | Torrent client. | **gluetun's network namespace** (`network_mode: service:gluetun`) | no network of its own: if gluetun is down it has none. Starts only when gluetun is healthy. |
 | `app` | FastAPI app (`app/ytp`): API, web page, SQLite job queue, schedulers, workers. | default bridge | runs as `PUID:PGID`; no published port; read-only root, no capabilities, `no-new-privileges`, 1 GiB / 512 pids, 30 s stop grace (#113) |
 | `proxy` | Caddy: the only way in. Refuses clients outside `LAN_SUBNET`, then asks for the login. Port 80 = the app, 8081 = the qBittorrent UI. | default bridge; published on `PROXY_BIND` only | starts after the app is healthy |
+| `ntfy` | Push notifications for finished and failed downloads, VPN alerts and the CI's alerts (#153, [ntfy.md](ntfy.md)). Closed to everyone without a login (`deny-all`), no web app. | default bridge; published on `PROXY_BIND`:`NTFY_PORT` only (LAN, never the tunnel) | pinned by tag **and** digest; read-only root, no capabilities; data in `config/ntfy` |
 | `watchdog` | Second layer: pauses all torrents when the VPN drops, checks the exit address, sends alerts, serves the status for the page's VPN bar. | default bridge | same image as the app; read-only, no capabilities |
 
 Start order, enforced by `depends_on` and health checks: **gluetun -> (healthy) -> qbittorrent**,

@@ -60,7 +60,14 @@ def test_image_tag_is_explicit(name):
 
 def test_only_built_services_start_by_default():
     # Placeholders for later issues sit behind profiles so `up -d` works today.
-    assert set(default_services(COMPOSE)) == {"gluetun", "qbittorrent", "app", "proxy", "watchdog"}
+    assert set(default_services(COMPOSE)) == {
+        "gluetun",
+        "qbittorrent",
+        "app",
+        "proxy",
+        "watchdog",
+        "ntfy",
+    }
 
 
 def test_no_placeholder_services_are_left():
@@ -162,11 +169,12 @@ def test_gluetun_has_its_own_health_check_that_qbittorrent_waits_for():
 
 
 @pytest.mark.security
-def test_only_gluetun_and_the_proxy_publish_ports():
+def test_only_gluetun_the_proxy_and_ntfy_publish_ports():
     # qbittorrent shares gluetun's namespace, so its ports are gluetun's. The proxy (#29) is the
-    # way in from the LAN; the app publishes nothing.
+    # way in from the LAN, ntfy (#153) the way the phone gets its messages; the app publishes
+    # nothing.
     published = {n for n, svc in services(COMPOSE).items() if svc.get("ports")}
-    assert published == {"gluetun", "proxy"}
+    assert published == {"gluetun", "proxy", "ntfy"}
 
 
 @pytest.mark.security

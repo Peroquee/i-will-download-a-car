@@ -12,6 +12,10 @@
 # makes a missing bind-mount source as root:root) it is handed to PUID:PGID, non-recursively
 # (the folder and app.db*). The app runs as PUID:PGID and cannot do that itself.
 #
+# The ntfy server's state folder config/ntfy (#153: its user database and message cache) is handled
+# the same way: owned by PUID:PGID, created if missing, handed over if Docker made it root-owned
+# (user.db, cache.db and their -wal/-shm files, non-recursively).
+#
 # Also the backup folder DATA_ROOT/.youtube-premium-backups (issue #41), created owned by PUID:PGID with
 # mode 700: on the media drive (so backups survive the loss of the VM's disk), hidden, outside
 # downloads/ and the libraries (Jellyfin never indexes it). An existing one, its mode and its
@@ -31,13 +35,14 @@
 #   --dry-run   print what would be created, change nothing
 #
 # Test hooks: CHECK_ROOT prefixes every filesystem path under DATA_ROOT (default empty);
-# APP_CONFIG_DIR replaces the repository's config/app.
+# APP_CONFIG_DIR and NTFY_CONFIG_DIR replace the repository's config/app and config/ntfy.
 
 set -euo pipefail
 
 CHECK_ROOT="${CHECK_ROOT:-}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 APP_CONFIG_DIR="${APP_CONFIG_DIR:-$REPO_ROOT/config/app}"
+NTFY_CONFIG_DIR="${NTFY_CONFIG_DIR:-$REPO_ROOT/config/ntfy}"
 ENV_FILE=".env"
 DRY_RUN=0
 
@@ -49,7 +54,7 @@ log() { printf '%s\n' "$*"; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-  sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 run() {
@@ -92,11 +97,14 @@ ensure_dir() {
   fi
 }
 
-# The app's state folder: owned by PUID:PGID, created if missing, handed over if it is not
-# (see the header). The parent (config/) stays owned by whoever owns the repository, so
+# A service's state folder (the app's, ntfy's): owned by PUID:PGID, created if missing, handed
+# over if it is not (see the header). The names after the folder are its database files, whose
+# owner is fixed too. The parent (config/) stays owned by whoever owns the repository, so
 # the login user can still put files like config/expressvpn.ovpn there.
-ensure_app_config() {
+ensure_state_dir() {
   local dir="$1" parent owner file
+  shift
+  local -a files=("$@")
   # This runs as root and chowns. A symlink (config/app -> /etc, or app.db -> /etc/passwd) would
   # make it change something else entirely, so links are refused, never followed. (-L also
   # catches a dangling link, which "! -e" alone would treat as "missing".)
@@ -119,7 +127,7 @@ ensure_app_config() {
       log "exists   $dir"
     else
       # Check every database file BEFORE changing anything, so a refusal leaves no half-done fix.
-      for file in app.db app.db-wal app.db-shm; do
+      for file in "${files[@]}"; do
         if [ -L "$dir/$file" ]; then
           die "$dir/$file is a symbolic link; refusing to change ownership through it"
         fi
@@ -130,7 +138,7 @@ ensure_app_config() {
       log "fixing   $dir (owned by $owner; the app runs as $PUID:$PGID and must write there)"
       run chown -h "$PUID:$PGID" "$dir"
       run chmod 2775 "$dir"
-      for file in app.db app.db-wal app.db-shm; do
+      for file in "${files[@]}"; do
         if [ -e "$dir/$file" ]; then
           run chown -h "$PUID:$PGID" "$dir/$file"
         fi
@@ -208,7 +216,9 @@ main() {
     ensure_dir "$root/$name"
   done
   log "App state folder (the app's database; the app runs as $PUID:$PGID)"
-  ensure_app_config "$APP_CONFIG_DIR"
+  ensure_state_dir "$APP_CONFIG_DIR" app.db app.db-wal app.db-shm
+  log "ntfy state folder (its users and message cache; ntfy runs as $PUID:$PGID)"
+  ensure_state_dir "$NTFY_CONFIG_DIR" user.db user.db-wal user.db-shm cache.db cache.db-wal cache.db-shm
 
   local custom_backups
   custom_backups="$(env_value YTP_BACKUP_DIR || true)"

@@ -219,8 +219,12 @@ Off by default. Set `ALERT_URL` in `.env` to get a message when the VPN goes dow
 it is back (and when the watchdog itself cannot read the VPN status):
 
 ```
-# ntfy, self-hosted on the LAN or on a server you choose
-ALERT_URL=http://ntfy.lan/vpn-alerts
+# ntfy, self-hosted on the LAN or on a server you choose. The server of this stack (#153,
+# ntfy.md) is reached inside the stack as http://ntfy:8080/<topic>, with a write-only token:
+ALERT_URL=http://ntfy:8080/ytp-vpn
+ALERT_TOKEN=tk_...
+# any other ntfy:
+# ALERT_URL=http://ntfy.lan/vpn-alerts
 # or any webhook that takes JSON
 ALERT_URL=http://homeassistant.lan:8123/api/webhook/vpn
 ALERT_FORMAT=webhook

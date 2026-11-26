@@ -82,6 +82,19 @@ def vpn_condition(status: dict[str, Any]) -> str:
     return "ok" if view == "reconnecting" else view
 
 
+def expected_failure(job: jobs.Job) -> bool:
+    """A failed job nobody needs to be told about, in the alert log or in a push message (#153).
+
+    * `members`: expected for a subscription (and for a hand-submitted video) (#131);
+    * a video of a back-catalogue run that is private, gone, blocked, or hit YouTube's check:
+      expected over hundreds of old videos, and the run shows its own pause and its failed count
+      on the subscription (#137). Not one alert per video.
+    """
+    if job.failure_kind == "members":
+        return True
+    return job.backcatalog_run_id is not None and job.failure_kind is not None
+
+
 class AlertMonitor:
     def __init__(
         self,
@@ -213,13 +226,7 @@ class AlertMonitor:
         for row in rows:
             job = jobs.Job.from_row(row)
             newest = max(newest, job.updated_at)
-            if job.failure_kind == "members":
-                # Expected for a subscription (and for a hand-submitted video): no alert (#131).
-                continue
-            if job.backcatalog_run_id is not None and job.failure_kind is not None:
-                # A video of a back-catalogue run that is private, gone, blocked, or hit YouTube's
-                # check: expected over hundreds of old videos, and the run shows its own pause
-                # and its failed count on the subscription (#137). Not one alert per video.
+            if expected_failure(job):
                 continue
             label = job_label(job)
             reason = job.error or ""
