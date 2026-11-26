@@ -93,6 +93,33 @@ def test_the_unit_job_runs_on_two_processes_by_file():
     assert "--dist loadfile" in script, "a file stays on one process (its tests share module state)"
 
 
+def test_a_hung_unit_job_cannot_hold_the_serial_runner():
+    """A killed xdist worker once left the job at 99 % for 15+ minutes: a timeout ends it, a
+    timeout is not retried (the default retry would hold the runner twice as long), and a worker
+    that dies a second time fails the run at once."""
+    job = resolved(JOBS["test:unit"])
+    assert job["timeout"] == "30m"
+    assert "stuck_or_timeout_failure" not in job["retry"]["when"]
+    assert job["retry"]["max"] == 1
+    assert "--max-worker-restart=1" in script_text(job)
+    assert "-n 2" in script_text(job)  # processes and test selection are unchanged
+    assert "--dist loadfile" in script_text(job)
+
+
+def test_the_unit_job_logs_its_memory_before_and_after_the_tests():
+    job = resolved(JOBS["test:unit"])
+    probe = "cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.peak 2>/dev/null; free -m || true"
+    lines = script_text(job).splitlines()
+    assert probe in lines
+    assert lines.index(probe) < next(i for i, line in enumerate(lines) if line.startswith("pytest"))
+    assert probe in "\n".join(job["after_script"])
+
+
+def test_the_pinned_xdist_has_the_worker_restart_option():
+    pins = (REPO_ROOT / "requirements-test.txt").read_text(encoding="utf-8")
+    assert re.search(r"^pytest-xdist==3\.", pins, re.MULTILINE)  # --max-worker-restart exists there
+
+
 @pytest.mark.parametrize("name", sorted(JOBS))
 def test_needs_reference_real_jobs(name):
     for need in resolved(JOBS[name]).get("needs", []):
