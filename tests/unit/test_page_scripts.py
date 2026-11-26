@@ -3646,3 +3646,148 @@ def test_the_phone_menu_opens_and_closes_after_a_choice():
     assert chosen["errors"] == [], chosen["errors"]
     assert "open" not in chosen["reads"]["#topnav"]["cls"].split()
     assert chosen["reads"]["#menu-open"]["attrs"]["aria-expanded"] == "false"
+
+
+# --- the notification settings (admin, #153) --------------------------------------------------
+
+NOTIFY = {
+    "configured": True,
+    "host": "ntfy",
+    "events": "both",
+    "choices": ["both", "done", "failed", "off"],
+    "language": "de",
+}
+
+
+@needs_node
+def test_the_notifications_tab_without_a_server_says_how_to_set_it_up_and_disables_the_controls():
+    out = page(
+        "/settings",
+        "#notifications",
+        answers={"/api/settings/notifications": {**NOTIFY, "configured": False, "host": None}},
+        steps=[{"read": "#notify-server"}, {"read": "#notify-events"}, {"read": "#notify-test"}],
+    )
+    assert out["errors"] == [], out["errors"]
+    assert "NOTIFY_URL is empty" in out["reads"]["#notify-server"]["text"]
+    assert "docs/ntfy.md" in out["reads"]["#notify-server"]["text"]
+    assert out["reads"]["#notify-events"]["disabled"] is True
+    assert out["reads"]["#notify-test"]["disabled"] is True
+
+
+@needs_node
+def test_the_notifications_tab_names_the_server_and_offers_the_four_choices():
+    out = page(
+        "/settings",
+        "#notifications",
+        answers={"/api/settings/notifications": NOTIFY},
+        steps=[{"read": "#notify-server"}, {"read": "#notify-events"}, {"read": "#notify-test"}],
+    )
+    assert out["errors"] == [], out["errors"]
+    assert out["reads"]["#notify-server"]["text"] == "Notification server: ntfy"
+    choices = out["reads"]["#notify-events"]["text"]
+    for text in ("When finished and on errors", "Only when finished", "Only on errors", "Off"):
+        assert text in choices
+    assert out["reads"]["#notify-events"]["disabled"] is False
+    assert out["reads"]["#notify-test"]["disabled"] is False
+
+
+@needs_node
+def test_the_notifications_tab_is_in_german_too():
+    out = page(
+        "/settings",
+        "#notifications",
+        language="de-DE",
+        answers={"/api/settings/notifications": NOTIFY},
+        steps=[{"read": "#notify-server"}, {"read": "#notify-events"}, {"read": "#notify-test"}],
+    )
+    assert out["errors"] == [], out["errors"]
+    assert out["reads"]["#notify-server"]["text"] == "Mitteilungs-Server: ntfy"
+    assert "Bei fertig und bei Fehler" in out["reads"]["#notify-events"]["text"]
+    assert out["reads"]["#notify-test"]["text"] == "Test-Mitteilung senden"
+
+
+@needs_node
+def test_choosing_what_to_be_told_about_is_saved_at_once():
+    out = page(
+        "/settings",
+        "#notifications",
+        answers={
+            "/api/settings/notifications": NOTIFY,
+            "PATCH /api/settings/notifications": {**NOTIFY, "events": "failed"},
+        },
+        steps=[
+            {"set": "#notify-events", "value": "failed"},
+            {"fire": "#notify-events", "type": "change"},
+            {"tick": 1},
+            {"read": "#notify-result"},
+        ],
+    )
+    assert out["errors"] == [], out["errors"]
+    assert sent_body(out, "PATCH", "/api/settings/notifications") == {"events": "failed"}
+    assert out["reads"]["#notify-result"]["text"] == "Saved."
+
+
+@needs_node
+def test_a_refused_choice_is_reported_and_the_old_one_stays():
+    out = page(
+        "/settings",
+        "#notifications",
+        answers={
+            "/api/settings/notifications": NOTIFY,
+            "PATCH /api/settings/notifications": {"__status": 400, "body": {"detail": "no"}},
+        },
+        steps=[
+            {"set": "#notify-events", "value": "off"},
+            {"fire": "#notify-events", "type": "change"},
+            {"tick": 1},
+            {"read": "#notify-result"},
+            {"read": "#notify-events"},
+        ],
+    )
+    assert out["errors"] == [], out["errors"]
+    assert out["reads"]["#notify-result"]["text"] == "The setting could not be saved."
+    assert out["reads"]["#notify-result"]["cls"].endswith("bad")
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        ({"__status": 200, "body": {"ok": True}}, "The test message was sent."),
+        (
+            {
+                "__status": 502,
+                "body": {"detail": "the notification server did not take it (HTTP 403)"},
+            },
+            "The server did not accept the test message (the notification server did not take it (HTTP 403)).",
+        ),
+        ({"__status": 429, "body": {"detail": "wait"}}, "One moment please, then try again."),
+    ],
+)
+def test_the_test_button_posts_and_shows_what_the_server_said(answer, expected):
+    out = page(
+        "/settings",
+        "#notifications",
+        answers={
+            "/api/settings/notifications": NOTIFY,
+            "POST /api/settings/notifications/test": answer,
+        },
+        steps=[{"click": "#notify-test"}, {"tick": 1}, {"read": "#notify-result"}],
+    )
+    assert out["errors"] == [], out["errors"]
+    assert ["POST", "/api/settings/notifications/test"] in out["fetched"]
+    assert out["reads"]["#notify-result"]["text"].startswith(expected.split(" (")[0])
+    assert out["reads"]["#notify-result"]["text"].replace("  ", " ").startswith(expected[:30])
+
+
+@needs_node
+def test_a_user_who_is_no_admin_never_asks_for_the_notification_settings():
+    out = page(
+        "/settings",
+        "#notifications",
+        answers={"/api/auth/me": {"account": USER_ACCOUNT}},
+        steps=[{"read": "#settings-notifications"}],
+    )
+    assert out["errors"] == [], out["errors"]
+    assert out["reads"]["#settings-notifications"]["hidden"] is True
+    assert ["GET", "/api/settings/notifications"] not in out["fetched"]

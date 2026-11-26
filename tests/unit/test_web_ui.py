@@ -1681,6 +1681,7 @@ def test_the_subscriptions_hash_is_a_view_of_its_own(path, hash_, view):
         ("/settings", "#users", True, "users"),
         ("/settings", "#subscriptions", True, "subscriptions"),
         ("/settings", "#sources", True, "sources"),
+        ("/settings", "#notifications", True, "notifications"),
         ("/settings", "#experimental", True, "experimental"),
         ("/settings", "#unknown", True, "account"),
         ("/accounts", "", True, "users"),
@@ -1745,6 +1746,7 @@ def test_the_sidebar_groups_the_sub_pages_and_has_a_phone_menu():
         "settings-tab-users",
         "settings-tab-subscriptions",
         "settings-tab-sources",
+        "settings-tab-notifications",
         "settings-tab-experimental",
     ):
         assert f'id="{item}"' in HTML
@@ -1753,13 +1755,13 @@ def test_the_sidebar_groups_the_sub_pages_and_has_a_phone_menu():
     assert "prefers-reduced-motion" in CSS
 
 
-def test_the_settings_section_has_five_tabs_and_account_is_for_everyone():
-    for tab in ("account", "users", "subscriptions", "sources", "experimental"):
+def test_the_settings_section_has_six_tabs_and_account_is_for_everyone():
+    for tab in ("account", "users", "subscriptions", "sources", "notifications", "experimental"):
         assert f'data-settings-tab="{tab}"' in HTML
         assert f'data-settings-view="{tab}"' in HTML
     account = re.search(r'<a id="settings-tab-account"[^>]*>', HTML).group(0)
     assert "data-admin-only" not in account
-    for tab in ("users", "subscriptions", "sources", "experimental"):
+    for tab in ("users", "subscriptions", "sources", "notifications", "experimental"):
         tag = re.search(rf'<a id="settings-tab-{tab}"[^>]*>', HTML).group(0)
         assert "data-admin-only" in tag, tab
 

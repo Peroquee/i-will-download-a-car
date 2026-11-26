@@ -16,7 +16,7 @@ help:
 	@echo "vpn-config        render config/expressvpn.ovpn for gluetun (resolves the server name to an IP)"
 	@echo "up                vpn-config, then docker compose up -d"
 	@echo "killswitch-test   on the media VM: stop gluetun, prove qbittorrent has no network, check recovery"
-	@echo "layout            on the media VM: create missing download/library folders and config/app (owned by PUID:PGID), prove hardlinks"
+	@echo "layout            on the media VM: create missing download/library folders, config/app and config/ntfy (owned by PUID:PGID), prove hardlinks"
 	@echo "categories        set up the qBittorrent categories and save paths (asks for the Web UI password)"
 	@echo "admin-password  set the app's admin account in .env (asks for the password, scrypt hash)"
 	@echo "proxy-password  set the qBittorrent port's proxy login in .env (asks for the password, hashes it with Caddy)"

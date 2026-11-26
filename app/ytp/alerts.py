@@ -51,6 +51,9 @@ class Alert:
     # nightly test run, #106: worth a message, not a night-time alarm) names its own.
     priority: str = ""
     tags: str = ""
+    # ntfy `Click` header (the page a tap on the message opens) and the webhook's `url`: an
+    # http(s) address, or empty for none. Not a secret (the app's own page), but ASCII only.
+    click: str = ""
 
 
 class Alerter:
@@ -61,6 +64,7 @@ class Alerter:
         fmt: str = "ntfy",
         *,
         timeout: float = 5.0,
+        user_agent: str = "youtube-premium-watchdog",
         retry_pauses: tuple[float, ...] = (2.0, 10.0, 30.0),
         sleep: Callable[[float], None] = time.sleep,
     ):
@@ -73,6 +77,7 @@ class Alerter:
         self._token = token
         self._format = fmt
         self._timeout = timeout
+        self._user_agent = user_agent
         self._retry_pauses = retry_pauses
         self._sleep = sleep
         self.host = parts.hostname  # the only part of the URL that is ever logged
@@ -94,6 +99,24 @@ class Alerter:
         except queue.Full:
             self.dropped += 1
             logger.error("alert queue is full, dropping an alert", extra={"kind": alert.kind})
+
+    def send_now(self, alert: Alert) -> str | None:
+        """Deliver one alert on the calling thread, once, without the queue or any retry.
+
+        For a "send a test message" button that must tell the person whether it worked.
+        Returns None on success, else the NAME of what went wrong (an exception class or
+        `HTTP 403`): never the URL, the token or a message text.
+        """
+        try:
+            self._post(alert)
+        except ValueError as exc:
+            return type(exc).__name__
+        except http.client.HTTPException as exc:
+            return str(exc) if str(exc).startswith("HTTP ") else type(exc).__name__
+        except OSError as exc:
+            return type(exc).__name__
+        self.sent += 1
+        return None
 
     def close(self, wait: float = 3.0) -> None:
         """Deliver what is queued (up to `wait` seconds) and stop the worker."""
@@ -133,7 +156,7 @@ class Alerter:
         )
 
     def _post(self, alert: Alert) -> None:
-        headers = {"User-Agent": "youtube-premium-watchdog"}
+        headers = {"User-Agent": self._user_agent}
         if self._token:
             headers["Authorization"] = f"Bearer {self._token}"
         if self._format == "ntfy":
@@ -145,6 +168,8 @@ class Alerter:
                 "Tags": _ascii(alert.tags)
                 or ("rotating_light" if alert.urgent else "white_check_mark"),
             }
+            if alert.click:
+                headers["Click"] = _ascii(alert.click)
         else:
             body = json.dumps(
                 {
@@ -153,6 +178,7 @@ class Alerter:
                     "message": alert.message,
                     "timestamp": alert.timestamp,
                     "urgent": alert.urgent,
+                    **({"url": alert.click} if alert.click else {}),
                 },
                 ensure_ascii=False,
             ).encode("utf-8")

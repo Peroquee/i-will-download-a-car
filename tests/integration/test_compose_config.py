@@ -35,7 +35,14 @@ def test_config_is_valid_with_every_profile():
 
 def test_default_services_are_only_the_built_ones():
     result = compose("config", "--services")
-    assert sorted(result.stdout.split()) == ["app", "gluetun", "proxy", "qbittorrent", "watchdog"]
+    assert sorted(result.stdout.split()) == [
+        "app",
+        "gluetun",
+        "ntfy",
+        "proxy",
+        "qbittorrent",
+        "watchdog",
+    ]
 
 
 def test_every_rendered_service_restarts_unless_stopped():
@@ -245,6 +252,58 @@ def test_there_is_no_jellyfin_service():
     assert "jellyfin" not in config["services"]
 
 
+# --- ntfy (#153) ---
+
+
+@pytest.mark.security
+def test_ntfy_is_published_on_the_lan_address_and_never_on_every_interface(tmp_path: Path):
+    config = rendered_config(write_env(tmp_path / ".env", PROXY_BIND="192.168.178.50"))
+    (port,) = config["services"]["ntfy"]["ports"]
+    assert (port["host_ip"], port["published"], port["target"]) == ("192.168.178.50", "2586", 8080)
+    other = write_env(tmp_path / "other.env", PROXY_BIND="192.168.178.50", NTFY_PORT="2999")
+    (port,) = rendered_config(other)["services"]["ntfy"]["ports"]
+    assert port["published"] == "2999"
+    assert port["host_ip"] == "192.168.178.50"
+
+
+@pytest.mark.security
+def test_ntfy_without_a_bind_address_stops_compose_instead_of_listening_everywhere(tmp_path):
+    env_file = write_env(tmp_path / ".env", PROXY_BIND=None)
+    result = compose("config", "--quiet", env_file=env_file)
+    assert result.returncode != 0
+    assert "PROXY_BIND must be set" in result.stderr
+
+
+@pytest.mark.security
+def test_ntfy_renders_closed_and_confined():
+    ntfy = rendered_config()["services"]["ntfy"]
+    assert ntfy["read_only"] is True
+    assert ntfy["cap_drop"] == ["ALL"]
+    assert "cap_add" not in ntfy
+    assert not ntfy.get("privileged")
+    assert ntfy["user"] == "1000:1000"
+    assert ntfy["image"].startswith("binwiederhier/ntfy:v")
+    assert "@sha256:" in ntfy["image"]
+    sources = {v["target"]: v for v in ntfy["volumes"]}
+    assert sources["/etc/ntfy"]["read_only"] is True
+    assert sources["/var/lib/ntfy"]["bind"]["create_host_path"] is False
+
+
+def test_the_app_gets_the_notification_settings_from_env(tmp_path: Path):
+    env_file = write_env(
+        tmp_path / ".env",
+        NOTIFY_URL="http://ntfy:8080/ytp-jobs",
+        NOTIFY_TOKEN="tk_test",
+        NOTIFY_LINK_BASE="http://192.168.178.50:8088",
+        NOTIFY_LANGUAGE="en",
+    )
+    env = rendered_config(env_file)["services"]["app"]["environment"]
+    assert env["NOTIFY_URL"] == "http://ntfy:8080/ytp-jobs"
+    assert env["NOTIFY_TOKEN"] == "tk_test"
+    assert env["NOTIFY_LINK_BASE"] == "http://192.168.178.50:8088"
+    assert env["NOTIFY_LANGUAGE"] == "en"
+
+
 # --- reverse proxy (#29) ---
 
 
@@ -258,10 +317,10 @@ def test_proxy_ports_are_published_on_the_configured_address(tmp_path: Path):
 
 
 @pytest.mark.security
-def test_the_app_publishes_no_port_and_only_the_proxy_and_gluetun_do():
+def test_the_app_publishes_no_port_and_only_the_proxy_gluetun_and_ntfy_do():
     config = rendered_config(profiles=("*",))["services"]
     assert "ports" not in config["app"]
-    assert {n for n, svc in config.items() if svc.get("ports")} == {"gluetun", "proxy"}
+    assert {n for n, svc in config.items() if svc.get("ports")} == {"gluetun", "proxy", "ntfy"}
 
 
 @pytest.mark.security

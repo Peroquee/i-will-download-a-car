@@ -401,6 +401,22 @@ def use_watchdog(app, stand_in) -> None:
             part.watchdog = stand_in
 
 
+class StandInNtfy:
+    """The ntfy server of the Robot cases (#153): takes every message and sends nothing anywhere.
+    It replaces the sender of the app's notifier, which is off without NOTIFY_URL."""
+
+    host = "ntfy"
+
+    def notify(self, alert):
+        pass
+
+    def send_now(self, alert):
+        return None
+
+    def close(self, wait=3.0):
+        pass
+
+
 def start_server(app):
     """The app in a thread. `YTP_UI_BIND` and `YTP_UI_HOST` are for a browser in another
     container (CI): listen on all addresses, and name the address that browser can reach."""
@@ -458,6 +474,7 @@ def base_url(tmp_path_factory: pytest.TempPathFactory):
     app.state.direct_worker.run_one = lambda: False
     use_watchdog(app, OkWatchdog())
     app.state.internet = OkInternet()
+    app.state.notifier.alerter = StandInNtfy()
     app.state.podcast_feeds = PodcastFeedClient(StubFeedFetcher())
     if app.state.podcast_worker is not None:
         app.state.podcast_worker.feeds = app.state.podcast_feeds

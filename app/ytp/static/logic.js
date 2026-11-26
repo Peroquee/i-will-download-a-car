@@ -433,8 +433,8 @@
   }
 
   /* The settings page's tabs (#103), in the order the page shows them. `users`, `subscriptions`,
-     `sources` and `experimental` are admins only; `account` is for every signed-in account. */
-  var SETTINGS_TABS = ["account", "users", "subscriptions", "sources", "experimental"];
+     `sources`, `notifications` and `experimental` are admins only; `account` is for every signed-in account. */
+  var SETTINGS_TABS = ["account", "users", "subscriptions", "sources", "notifications", "experimental"];
 
   /* Which view of the one page is wanted: "dashboard" for /dashboard, "settings" for /settings
      (and the old /accounts, which opens its Users tab), "search" for /search (#95),

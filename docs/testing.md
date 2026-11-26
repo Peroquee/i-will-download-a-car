@@ -80,7 +80,7 @@ other job is switched off**, so a red nightly run is always about the real inter
    active. (Without the variable a schedule is just a normal full pipeline.)
 2. *Settings > CI/CD > Variables* (all optional, for the message on a failure; without them GitLab's own
    "pipeline failed" email to the schedule's owner is the only notice):
-   - `NIGHTLY_ALERT_URL`: where to send it, an ntfy topic URL or a webhook (the same kind of address as the
+   - `NIGHTLY_ALERT_URL`: where to send it (the stack's own ntfy server works, [ntfy.md](ntfy.md#5-the-ci-nightly-and-the-other-scheduled-pipelines-optional)), an ntfy topic URL or a webhook (the same kind of address as the
      watchdog's `ALERT_URL`, possibly another topic). **Masked** (it works like a password).
    - `NIGHTLY_ALERT_FORMAT`: `ntfy` (default) or `webhook`.
    - `NIGHTLY_ALERT_TOKEN`: a bearer token, if the target wants one. Masked.

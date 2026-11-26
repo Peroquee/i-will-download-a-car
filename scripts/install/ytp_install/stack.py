@@ -13,10 +13,17 @@ steps. They had drifted: autodeploy recreated the proxy but did not run
 
 The two callers still decide what a failure means: `update.py` stops, autodeploy rolls back.
 Verify is a post-check: this function reports it, the caller decides.
+
+Before step 2 the state folders of the services that keep data in the install folder are made
+(`ensure_state_dirs`): a bind mount with `create_host_path: false` (docker-compose.yml) fails the
+whole `up` when its folder is missing, and Docker would make a missing one root-owned, which a
+service running as PUID:PGID cannot write. So a plain update, or an autodeploy, of a version
+that adds a service with a data folder (ntfy, #153) must create it, with the right owner.
 """
 
 from __future__ import annotations
 
+import os
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -52,6 +59,72 @@ def _tail(result: Any) -> str:
     return (lines[-1] if lines else "?")[:200]
 
 
+# The state folders under the install folder that compose mounts with `create_host_path: false`
+# and that a service writes as PUID:PGID. `config/app` is made by the installer's folder step and
+# `make layout` (it exists on every installation); a folder added by a later version is made here.
+# name: the database files whose owner is fixed too when the folder was made by Docker as root.
+STATE_DIRS = {
+    "config/ntfy": (
+        *("user.db", "user.db-wal", "user.db-shm"),
+        *("cache.db", "cache.db-wal", "cache.db-shm"),
+    ),
+}
+
+
+def _id(values: dict[str, str], name: str) -> int | None:
+    value = values.get(name, "")
+    return int(value) if value.isdigit() and int(value) != 0 else None
+
+
+def ensure_state_dirs(
+    root: Path, say: Callable[[str], None], *, dry_run: bool = False
+) -> list[str]:
+    """Create the missing state folders, owned by PUID:PGID and group-writable (mode 2775).
+
+    Safe to run again: an existing folder is left as it is, except that a root-owned one (made by
+    Docker) is handed to PUID:PGID when this runs as root (`./update.sh` does; the autodeploy
+    timer runs as the stack's own user, whose folder is already the right owner). Never recursive,
+    never through a symbolic link. Returns the folders it created or fixed.
+    """
+    env_file = root / ".env"
+    values = parse_env(env_file.read_text(encoding="utf-8")) if env_file.is_file() else {}
+    puid, pgid = _id(values, "PUID"), _id(values, "PGID")
+    root_user = os.geteuid() == 0
+    changed: list[str] = []
+    for name, files in STATE_DIRS.items():
+        path = root / name
+        if path.is_symlink():
+            raise StackError(f"{name} is a symbolic link; make it a real folder", name)
+        if not path.exists():
+            say(f"+ create {name}" if dry_run else f"creating {name}")
+            changed.append(name)
+            if dry_run:
+                continue
+            path.mkdir(parents=True, exist_ok=True)
+            os.chmod(path, 0o2775)
+            if root_user and puid is not None and pgid is not None:
+                os.chown(path, puid, pgid)
+        elif not path.is_dir():
+            raise StackError(f"{name} exists but is not a folder", name)
+        elif root_user and puid is not None and pgid is not None:
+            info = path.stat()
+            if (info.st_uid, info.st_gid) == (puid, pgid):
+                continue
+            for file in files:
+                if (path / file).is_symlink():
+                    raise StackError(f"{name}/{file} is a symbolic link", name)
+            say(f"+ hand {name} to {puid}:{pgid}" if dry_run else f"fixing {name} (owner)")
+            changed.append(name)
+            if dry_run:
+                continue
+            os.chown(path, puid, pgid)
+            os.chmod(path, 0o2775)
+            for file in files:
+                if (path / file).exists():
+                    os.chown(path / file, puid, pgid, follow_symlinks=False)
+    return changed
+
+
 def bring_stack_up(
     root: Path,
     run: Callable[..., Any],
@@ -82,6 +155,8 @@ def bring_stack_up(
             timeout=300,
             readonly=False,
         )
+
+    ensure_state_dirs(root, say, dry_run=dry_run)
 
     report = StackReport()
     up = run(

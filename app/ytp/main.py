@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from fastapi import FastAPI, Response, status
 
 from . import __version__, accounts, api, auth, auth_api, jobs, subscriptions, youtube_cookies
+from .alerts import Alerter
 from .auth import AuthMiddleware, LoginLimiter
 from .backcatalog import TICK_SECONDS as BACKCATALOG_TICK_SECONDS
 from .backcatalog import Backcatalog, BackcatalogManager
@@ -40,6 +41,7 @@ from .logging_setup import configure_logging
 from .logos import LogoService
 from .monitor import MONITOR_JOB_ID, MONITOR_SECONDS, AlertMonitor
 from .netstatus import InternetChecker
+from .notifier import NOTIFY_JOB_ID, NOTIFY_SECONDS, JobNotifier
 from .organizer import FileOrganizer
 from .podcast_backlog import FEEDER_JOB_ID as BACKLOG_JOB_ID
 from .podcast_backlog import FEEDER_SECONDS as BACKLOG_SECONDS
@@ -104,6 +106,7 @@ class AppState:
     podcast_poller: PodcastPoller | None = None
     backlog_feeder: BacklogFeeder | None = None
     monitor: AlertMonitor | None = None
+    notifier: JobNotifier | None = None
     watchdog_status: WatchdogStatusClient | None = None
     internet: InternetChecker | None = None
     youtube: YoutubeProbe | None = None
@@ -455,11 +458,35 @@ def _start_scheduler(state: AppState, settings: Settings) -> None:
         job_id=MONITOR_JOB_ID,
         seconds=MONITOR_SECONDS,
     )
+    # Push messages for finished and failed downloads (#153): off without NOTIFY_URL.
+    state.notifier = JobNotifier(
+        state.db,
+        _notify_sender(settings),
+        link_base=settings.notify_link_base,
+        language=settings.notify_language,
+    )
+    state.scheduler.add_interval_job(
+        state.notifier.run_once, job_id=NOTIFY_JOB_ID, seconds=NOTIFY_SECONDS
+    )
     if state.jellyfin is not None and state.jellyfin.enabled:
         # Sends the debounced library refresh once things have been quiet for a while.
         state.scheduler.add_interval_job(
             state.jellyfin.flush_due, job_id="jellyfin-refresh", seconds=5
         )
+
+
+def _notify_sender(settings: Settings) -> Alerter | None:
+    """The sender of the push messages (#153): the watchdog's `Alerter` with its own name, ntfy
+    format, and ONE retry after ten seconds (a dead server must not pile messages up)."""
+    if not settings.notify_url:
+        return None
+    return Alerter(
+        settings.notify_url,
+        settings.notify_token,
+        "ntfy",
+        user_agent="youtube-premium-app",
+        retry_pauses=(10.0,),
+    )
 
 
 def _stop(state: AppState) -> None:
@@ -498,6 +525,8 @@ def _stop(state: AppState) -> None:
         state.podcast_poller.stop.set()
     if state.scheduler is not None:
         state.scheduler.shutdown()
+    if state.notifier is not None and state.notifier.alerter is not None:
+        state.notifier.alerter.close()  # deliver what is queued, then stop its thread
     if state.storage is not None:
         state.storage.stop()
     if state.db is not None:

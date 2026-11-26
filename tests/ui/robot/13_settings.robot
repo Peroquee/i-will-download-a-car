@@ -195,6 +195,39 @@ Late Resolution Choices Keep The Settings Windows Typed Values
     Wait Until Keyword Succeeds    10s    0.2s    Element Should Contain    ${row}    every 90 min
     Element Should Contain    ${row}    from 07:30
 
+The Admin Chooses Which Notifications Come And Sends A Test Message
+    [Documentation]    #153: the Notifications tab names the server (never its address or token), saves the choice
+    ...    at once so that it survives a reload, and the test button reports that the message was sent.
+    ...    The app of this suite talks to a stand-in ntfy server that takes every message.
+    Go To    ${BASE_URL}/settings#notifications
+    Wait Until Element Is Visible    id:notify-events
+    Wait Until Keyword Succeeds    10s    0.2s    Element Text Should Be    id:notify-server    Notification server: ntfy
+    Element Attribute Value Should Be    id:settings-tab-notifications    aria-current    page
+    Wait Until Keyword Succeeds    10s    0.2s    List Selection Should Be Value    id:notify-events    both
+    Select From List By Value    id:notify-events    failed
+    Wait Until Keyword Succeeds    10s    0.2s    Element Text Should Be    id:notify-result    Saved.
+    Reload Page
+    Wait Until Element Is Visible    id:notify-events
+    Wait Until Keyword Succeeds    10s    0.2s    List Selection Should Be Value    id:notify-events    failed
+    Click Button    id:notify-test
+    Wait Until Keyword Succeeds    10s    0.2s    Element Should Contain    id:notify-result    The test message was sent.
+    Page Should Not Contain    tk_
+    Page Should Not Contain    ntfy:8080
+    [Teardown]    Run Keywords    Select From List By Value    id:notify-events    both
+    ...    AND    Wait Until Keyword Succeeds    10s    0.2s    Element Text Should Be    id:notify-result    Saved.
+    ...    AND    Finish The Case
+
+The Notifications Tab Fits A Phone
+    [Documentation]    #153: on a 360 px screen the tab, its choice and the test button are all there and the page does
+    ...    not scroll sideways.
+    [Teardown]    Close The Phone
+    Open A Phone    360    740
+    Go To    ${BASE_URL}/settings#notifications
+    Wait Until Element Is Visible    id:notify-events
+    Wait Until Element Is Visible    id:notify-test
+    Wait Until Keyword Succeeds    10s    0.2s    Element Text Should Be    id:notify-server    Notification server: ntfy
+    Page Should Not Scroll Sideways    notifications tab    360    strict=${TRUE}
+
 *** Variables ***
 ${LATE_OPTIONS}    {"max_height": 1080, "choices": [0, 2160, 1440, 1080, 720, 480, 360], "can_choose": true}
 

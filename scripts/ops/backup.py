@@ -82,6 +82,12 @@ EXCLUDED_PARTS = (
     ("app", "app.db-wal"),
     ("app", "app.db-shm"),
     ("app", "app.db-journal"),
+    # ntfy's message cache (#153): a live database nobody needs back (messages are kept 24 h).
+    # Its user database (`ntfy/user.db`: users and token hashes) IS archived: without it every
+    # token would have to be made again.
+    ("ntfy", "cache.db"),
+    ("ntfy", "cache.db-wal"),
+    ("ntfy", "cache.db-shm"),
 )
 EXCLUDED_DIR_NAMES = {"logs", "cache", "__pycache__"}
 

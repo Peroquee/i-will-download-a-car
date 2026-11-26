@@ -1,0 +1,34 @@
+# ntfy server for the youtube-premium stack (#153, docs/ntfy.md). Mounted read-only at /etc/ntfy.
+#
+# Private by construction: nobody can read or publish without a user the owner created
+# (`docker compose exec ntfy ntfy user add ...`, docs/ntfy.md). The port is published on the VM's
+# LAN address only (docker-compose.yml), never through the tunnel. Keep every line of this file
+# that says deny/disable/off as it is: tests/unit/test_ntfy_config.py pins them.
+
+# Inside the container, above 1024 because the container does not run as root. Compose maps it
+# to ${PROXY_BIND}:${NTFY_PORT}.
+listen-http: ":8080"
+
+# No user can do anything unless an access rule lets them (the app: write-only to ytp-jobs and
+# ytp-vpn, the CI runner: write-only to ytp-ci, the phone: read-only).
+auth-default-access: "deny-all"
+auth-file: "/var/lib/ntfy/user.db"
+
+# Nobody signs up or creates a user through the web; the owner does that on the command line.
+enable-signup: false
+enable-login: true
+enable-reservations: false
+
+# No web app: the phone app and curl are enough, and there is less to expose.
+web-root: disable
+
+# Messages are kept for a day so a phone that was offline catches up. No attachments, no e-mail,
+# no upstream server: nothing here talks to a third party. (iPhone push through ntfy.sh is an
+# opt-in the owner can add later, docs/ntfy.md "On the road".)
+cache-file: "/var/lib/ntfy/cache.db"
+cache-duration: "24h"
+
+# The server sits behind no proxy and sees the real address of its clients.
+behind-proxy: false
+
+log-level: info
