@@ -324,6 +324,8 @@ def _start_workers(state: AppState, settings: Settings) -> None:
             max_height=settings.youtube_max_height,
             # What an admin set as the server-wide default (#79) wins over the .env value.
             max_height_source=state.defaults.max_height,
+            # SponsorBlock (#152): the server default (mark unless an admin chose otherwise).
+            sponsorblock_source=state.defaults.sponsorblock_default,
             # The admin's YouTube login cookies, if one was stored (#46).
             cookie_file=youtube_cookies.cookie_path(settings),
         ),

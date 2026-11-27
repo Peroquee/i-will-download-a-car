@@ -630,6 +630,7 @@ class BackcatalogManager:
             target=sub.target,
             audio_only=sub.audio_only,
             max_height=sub.max_height,
+            sponsorblock=sub.sponsorblock,  # None = the server default (#152)
             from_subscription=True,
             backcatalog=True,
         )

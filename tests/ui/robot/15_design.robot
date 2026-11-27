@@ -38,6 +38,7 @@ Every Page Follows The Design On A Computer
     desktop    subscriptions        /#subscriptions      id:subs-youtube-group
     desktop    settings-account     /settings#account    id:settings-account
     desktop    settings-users       /settings#users      id:settings-users
+    desktop    settings-subscriptions    /settings#subscriptions    id:server-defaults
 
 Every Page Follows The Design On A Phone
     [Documentation]    The same on a phone (360 px).
@@ -53,6 +54,7 @@ Every Page Follows The Design On A Phone
     phone    subscriptions        /#subscriptions      id:subs-youtube-group
     phone    settings-account     /settings#account    id:settings-account
     phone    settings-users       /settings#users      id:settings-users
+    phone    settings-subscriptions    /settings#subscriptions    id:server-defaults
 
 The Download Dialogs Follow The Design On A Computer
     [Documentation]    The dialog of #140 for each kind, on a computer; the phone's sheet is the next case.
@@ -249,6 +251,17 @@ Open Every Question And Window
     Audit The Screen    ${kind}    subscription-settings-window
     Press Keys    NONE    ESCAPE
     Wait Until Element Is Not Visible    id:sub-settings
+    # The SponsorBlock categories of the server defaults (#152), opened.
+    Go To    ${BASE_URL}/settings#subscriptions
+    Reload Page
+    Wait Until Element Is Visible    id:server-defaults    timeout=15s
+    # Opened by the script, not by a click: a touch on a summary leaves the browser's solid highlight band
+    # behind it in the picture (the click itself is exercised in 23_sponsorblock).
+    Execute Javascript    document.getElementById('sd-sb-details').open = true
+    Wait Until Element Is Visible    id:sd-sb-sponsor
+    Scroll Element Into The Middle    id:sd-sb-details
+    Settle The Page
+    Audit The Screen    ${kind}    settings-sponsorblock-categories
     # Loading a channel's whole back catalogue (#137): the question with its count, the running run, and the paused
     # run with the two-step cancel question. (Its own channel: the run is left cancelled.)
     Go To    ${BASE_URL}/#subscriptions

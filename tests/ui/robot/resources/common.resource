@@ -283,13 +283,13 @@ Reset The Server Defaults And The Settings Channel
     ...    environment's value and the Settings Channel following them. (A case may change them.)
     ${admin}=    Admin Device
     ${status}    ${answer}=    Device Asks    ${admin}    PATCH    /api/settings/defaults
-    ...    ${{ {"max_height": None, "subscription_poll_minutes": None, "podcast_poll_minutes": None, "subscription_poll_at": None, "podcast_poll_at": None, "poll_mode": None, "smart_before_minutes": None, "smart_after_minutes": None, "smart_step_minutes": None, "smart_base_minutes": None} }}
+    ...    ${{ {"max_height": None, "subscription_poll_minutes": None, "podcast_poll_minutes": None, "subscription_poll_at": None, "podcast_poll_at": None, "poll_mode": None, "sponsorblock": None, "sponsorblock_categories": None, "smart_before_minutes": None, "smart_after_minutes": None, "smart_step_minutes": None, "smart_base_minutes": None} }}
     Should Be Equal As Integers    ${status}    200    msg=The server defaults could not be reset: ${answer}
     ${status}    ${answer}=    Device Asks    ${admin}    GET    /api/subscriptions
     ${ids}=    Evaluate    [s['id'] for s in $answer['subscriptions'] if s['channel_name'] == 'Settings Channel']
     Length Should Be    ${ids}    1    msg=There must be exactly one Settings Channel.
     ${status}    ${answer}=    Device Asks    ${admin}    PATCH    /api/subscriptions/${ids}[0]
-    ...    ${{ {"max_height": None, "poll_minutes": None, "poll_at": None, "poll_mode": None} }}
+    ...    ${{ {"max_height": None, "poll_minutes": None, "poll_at": None, "poll_mode": None, "sponsorblock": None} }}
     Should Be Equal As Integers    ${status}    200    msg=The Settings Channel could not be reset: ${answer}
 
 The Settings Channel Row

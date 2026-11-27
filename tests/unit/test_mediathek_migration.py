@@ -79,7 +79,9 @@ def test_the_rebuild_keeps_every_run_video_and_job_in_every_state(tmp_path):
     jobs_before = rows(conn, "jobs", "id")
     assert len(runs_before) == 4
     assert len(videos_before) == 12
-    assert dbmod.migrate(conn, migrations) == [NAME]
+    assert dbmod.migrate(conn, [m for m in migrations if m.version <= 28]) == [
+        NAME
+    ]  # later ones: their own tests
     # same ids, same values: the new column mediathek_id is NULL, the rest is untouched
     runs_after = rows(conn, "backcatalog_runs", "id")
     columns = [c["name"] for c in conn.execute("PRAGMA table_info(backcatalog_runs)")]

@@ -44,6 +44,7 @@ class Subscription:
     poll_errors: int = 0  # failed checks in a row (#80): the retry waits longer each time
     history_checked_at: str | None = None  # when the publication history was last filled (#80)
     logo_fetched_at: str | None = None  # when the stored logo was fetched (#133)
+    sponsorblock: str | None = None  # "off" | "mark" | "remove" (#152); None = the server default
 
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> Subscription:
@@ -65,6 +66,7 @@ class Subscription:
             poll_errors=row["poll_errors"],
             history_checked_at=row["history_checked_at"],
             logo_fetched_at=row["logo_fetched_at"],
+            sponsorblock=row["sponsorblock"],
         )
 
     def as_dict(self) -> dict[str, object]:
@@ -84,6 +86,7 @@ class Subscription:
             "poll_minutes": self.poll_minutes,
             "poll_at": self.poll_at,
             "poll_mode": self.poll_mode,
+            "sponsorblock": self.sponsorblock,
         }
 
 
@@ -123,7 +126,7 @@ def get(db: Database, subscription_id: int) -> Subscription | None:
     return Subscription.from_row(rows[0]) if rows else None
 
 
-SETTINGS_COLUMNS = ("max_height", "poll_minutes", "poll_at", "poll_mode")
+SETTINGS_COLUMNS = ("max_height", "poll_minutes", "poll_at", "poll_mode", "sponsorblock")
 
 
 def update_settings(

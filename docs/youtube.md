@@ -452,6 +452,57 @@ Musik/<artist>/<album>/<title>.<ext>
 
 Real test: `YTP_NETWORK_TESTS=1 make test-system` runs `tests/system/test_c36_music.py` (Docker).
 
+## SponsorBlock: sponsor segments as chapters, or cut out (#152)
+
+[SponsorBlock](https://sponsor.ajay.app) is a community database of the segments of a YouTube video that
+are sponsor talk, self-promotion, "subscribe!" reminders, intros, outros and so on. yt-dlp can look
+them up; this app lets an admin choose what happens to them.
+
+**The setting** (the same pattern as the resolution: a server default, a choice of the subscription, a
+choice of one download):
+
+* **Off:** nothing is looked up, the download is exactly what it was before.
+* **Mark** (the factory default): the segments become **chapters** in the file (title "[SponsorBlock]:
+  Sponsor"), so Jellyfin shows them and you can skip them. Nothing is cut. For a video that has no
+  segments and no chapters of its own nothing is written at all.
+* **Remove:** the segments are cut out of the file. The cut is a **stream copy** (`ffmpeg -c copy`): no
+  re-encoding, so it costs little CPU, about the time of copying the file. The price: the cuts land on
+  **keyframes**, so a cut can sit a few seconds off. (yt-dlp can re-encode the whole video to cut exactly;
+  that would take hours for a long 4K video on a small server, so it is never used.)
+* **Categories** (server-wide, Settings, "Subscriptions & check times"): `sponsor`, `selfpromo` and
+  `interaction` by default; `intro`, `outro`, `preview` and `filler` are optional boxes. Without any
+  category nothing is looked up.
+* **Where:** the server default is on the Settings page (admins); a subscription's own choice is in its
+  Settings window ("Server default" follows the server); a single download chooses in the download dialog.
+  The last two need the same right as the resolution (`can_set_resolution`; an admin always has it).
+  A queued job or a back-catalogue run without its own choice follows the server default at the moment it
+  runs. Applies to videos, podcast episodes and music (audio only too).
+
+**Privacy and the VPN.** The lookup is made by the same yt-dlp object that downloads the video, so it goes
+through the same proxy (`YTDLP_PROXY`, gluetun by default): there is no other HTTP client in the app for it
+and no fallback to a direct request; if the proxy is down the lookup simply fails (see below). With
+`YTDLP_PROXY` empty (the owner's explicit choice, see below) SponsorBlock goes out the same way as the
+video. yt-dlp asks by a **hash prefix**: the request is `GET https://sponsor.ajay.app/api/skipSegments/<the
+first 4 hex characters of sha256(video id)>?service=YouTube&categories=...`, and yt-dlp picks the right
+video out of the answer itself, so the service never learns which video it was. The address is yt-dlp's
+default and a constant in the code (`app/ytp/sponsorblock.py`), not a setting. `tests/unit/test_sponsorblock.py`
+proves it with real sockets: the request reaches a fake proxy (also as a `CONNECT` for the https address),
+carries the 4 characters and not the id, and with a refusing proxy nothing reaches the service directly.
+
+**Failure is harmless.** yt-dlp itself raises when the service cannot be reached, which would fail the whole
+download. The app wraps the three yt-dlp postprocessors involved (`SponsorBlock`, `ModifyChapters`,
+`FFmpegMetadata`): an unreachable service, a 5xx answer or a broken one means one INFO line ("SponsorBlock is
+not available (...), the download goes on without it") and the download continues; "no data for this video" is
+not even a line. A cut or an embedding of chapters that fails keeps the downloaded file as it is (yt-dlp writes
+the cut to a new file and renames only when it worked; if the renaming itself stops half-way the original is
+put back) and logs a warning. The job never fails because of SponsorBlock. The names and signatures of yt-dlp's
+classes that this relies on are pinned in `tests/unit/test_sponsorblock_ytdlp_pins.py`: an update of yt-dlp
+that changes them fails the build instead of silently dropping a guard.
+
+The library's `.info.json` of the video says what happened (`"sponsorblock": {"mode", "segments", "cut",
+"unavailable"}`) and shows the real duration after a cut. `tests/system/test_c152_sponsorblock.py` (opt-in,
+needs the VPN proxy) checks against a real video that Mark gives chapters and Remove a shorter file.
+
 ## Through the VPN or not (recommendation; the owner decides)
 
 By default yt-dlp asks YouTube **through the VPN**: `YTDLP_PROXY=http://gluetun:8888` is gluetun's

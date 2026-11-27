@@ -58,6 +58,7 @@ from . import (
     resolution,
     search_api,
     settings_api,
+    sponsorblock,
     subscriptions_api,
     youtube_cookies_api,
 )
@@ -171,6 +172,8 @@ class DownloadRequest(BaseModel):
     # The resolution cap chosen in the form (#47), validated in the handler below so a bad value
     # is a clear 400 rather than FastAPI's 422. Missing = the server default.
     max_height: object = None
+    # SponsorBlock mode chosen in the dialog (#152): off | mark | remove; validated in the handler.
+    sponsorblock: object = None
     # Music only (issue #36): `channel` is then the artist, `title` the track. Left out, the track
     # is a single: the album is named like the track.
     album: Name | None = None
@@ -245,12 +248,20 @@ async def youtube_download(body: DownloadRequest, request: Request) -> JSONRespo
     not send a value other than the one that already applies to it; that is a 403 with a clear
     message, never silently ignored. Admins may always choose.
 
+    Optional `sponsorblock` (#152): "off", "mark" or "remove" for THIS job (the sponsor segments of
+    the video become chapters, or are cut out); missing = the server default at the time the job
+    runs. The same right as the resolution: without it only the server default may be sent (403).
+    Any other value is a 400.
+
     Optional `high_priority` (#51): true starts this job before normal queued downloads and holds
     normal work back while it runs.
     """
     chosen = body.max_height
     if chosen is not None and not resolution.valid(chosen):
         return problem(400, resolution.DETAIL)
+    chosen_sponsorblock = body.sponsorblock
+    if chosen_sponsorblock is not None and not sponsorblock.valid_mode(chosen_sponsorblock):
+        return problem(400, sponsorblock.DETAIL_MODE)
     db: Database | None = request.app.state.db
     worker: YoutubeWorker | None = request.app.state.youtube_worker
     if db is None or worker is None:
@@ -263,7 +274,12 @@ async def youtube_download(body: DownloadRequest, request: Request) -> JSONRespo
             chosen=chosen,
             server_default=request.app.state.defaults.max_height(),
         )
-    except resolution.NotAllowed as error:
+        sponsorblock_mode = sponsorblock.for_download(
+            allowed=resolution.may_choose(account.is_admin, account.can_set_resolution),
+            chosen=chosen_sponsorblock,
+            server_default=request.app.state.defaults.sponsorblock_mode(),
+        )
+    except (resolution.NotAllowed, sponsorblock.NotAllowed) as error:
         return problem(403, str(error))
     ref = parse_video_url(body.url)
     metadata = YoutubeJobMetadata(
@@ -273,6 +289,7 @@ async def youtube_download(body: DownloadRequest, request: Request) -> JSONRespo
         target=body.target,
         audio_only=body.audio_only,
         max_height=max_height,
+        sponsorblock=sponsorblock_mode,
         album=(body.album or body.title) if body.target == "music" else None,
     )
     job, outcome = await asyncio.to_thread(
@@ -306,7 +323,10 @@ async def youtube_download(body: DownloadRequest, request: Request) -> JSONRespo
 async def youtube_options(request: Request) -> JSONResponse:
     """GET /api/youtube/options: the resolution of the logged-in account and the fixed choices.
 
-    200 {"max_height": 1080, "choices": [0, 2160, 1440, 1080, 720, 480, 360], "can_choose": true}
+    200 {"max_height": 1080, "choices": [0, 2160, 1440, 1080, 720, 480, 360], "can_choose": true,
+         "sponsorblock": {"mode": "mark", "choices": ["off", "mark", "remove"]}}
+
+    `sponsorblock.mode` (#152) is what a download without a choice does (the server default).
 
     `max_height` is the account's effective default (#65): its `default_max_height` when set,
     else the server-wide default (an admin's value, #79, else `YOUTUBE_MAX_HEIGHT`; 0 = best).
@@ -322,6 +342,10 @@ async def youtube_options(request: Request) -> JSONResponse:
             ),
             "choices": list(resolution.MAX_HEIGHTS),
             "can_choose": resolution.may_choose(account.is_admin, account.can_set_resolution),
+            "sponsorblock": {
+                "mode": request.app.state.defaults.sponsorblock_mode(),
+                "choices": list(sponsorblock.MODES),
+            },
         }
     )
 

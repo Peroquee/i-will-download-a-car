@@ -91,6 +91,9 @@ class YoutubeJobMetadata(BaseModel):
     audio_only: bool = False
     # The cap chosen in the input form (#47); absent = the server default (YOUTUBE_MAX_HEIGHT).
     max_height: int | None = None
+    # SponsorBlock mode of this job (#152): off | mark | remove; absent = the server default at the
+    # time the job runs (a subscription's own value is copied here by the poller / a run).
+    sponsorblock: Literal["off", "mark", "remove"] | None = None
     album: Name | None = None  # music only (issue #36)
     # YYYY-MM-DD, when the feed told us (the poller); the download's own upload date wins.
     published: str | None = None
@@ -208,6 +211,8 @@ class YoutubeWorker(QueueWorker):
                 max_height=(
                     None if meta.audio_only or meta.target == "podcast" else meta.max_height
                 ),
+                # A job's own SponsorBlock mode; without one the downloader asks the server (#152).
+                **({} if meta.sponsorblock is None else {"sponsorblock": meta.sponsorblock}),
                 cancel=self._token(job),  # a cancel stops yt-dlp and its ffmpeg (#128)
                 **self._throttle(job, meta),
             )

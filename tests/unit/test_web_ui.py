@@ -462,6 +462,10 @@ def test_no_translation_is_empty_and_german_differs_from_english():
     assert set(same) <= {
         "popup.tab_videos",  # the same word in both languages (#150)
         "popup.tab_streams",
+        "sb.label",  # a name (#152): SponsorBlock, Sponsor, Intro
+        "sb.meta",
+        "sb.cat.sponsor",
+        "sb.cat.intro",
         "link.label",
         "mode.youtube",
         "field.title",
