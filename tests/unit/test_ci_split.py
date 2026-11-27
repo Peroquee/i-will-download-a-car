@@ -83,6 +83,11 @@ def test_the_table_is_valid_and_names_files_of_the_unit_tests():
         ({}, (0, 1)),
         ({"CI_NODE_INDEX": "", "CI_NODE_TOTAL": ""}, (0, 1)),
         ({"CI_NODE_INDEX": "1", "CI_NODE_TOTAL": "1"}, (0, 1)),
+        # what GitLab really sets in a job that is not parallel (the ui and integration jobs):
+        ({"CI_NODE_INDEX": "", "CI_NODE_TOTAL": "1"}, (0, 1)),
+        ({"CI_NODE_TOTAL": "1"}, (0, 1)),
+        ({"CI_NODE_INDEX": "7", "CI_NODE_TOTAL": "1"}, (0, 1)),  # no split, whatever the index says
+        ({"CI_NODE_INDEX": "1"}, (0, 1)),  # no total: no split
         ({"CI_NODE_INDEX": "1", "CI_NODE_TOTAL": "2"}, (0, 2)),
         ({"CI_NODE_INDEX": "2", "CI_NODE_TOTAL": "2"}, (1, 2)),
         ({"CI_NODE_INDEX": " 3 ", "CI_NODE_TOTAL": "4"}, (2, 4)),
@@ -95,12 +100,13 @@ def test_the_node_comes_from_the_gitlab_variables_and_a_local_run_has_none(env, 
 @pytest.mark.parametrize(
     "env",
     [
-        {"CI_NODE_TOTAL": "2"},  # half set: a node that ran everything would hide a broken split
-        {"CI_NODE_INDEX": "1"},
+        {"CI_NODE_TOTAL": "2"},  # no index: a node that ran everything would hide a broken split
+        {"CI_NODE_INDEX": "", "CI_NODE_TOTAL": "2"},
         {"CI_NODE_INDEX": "0", "CI_NODE_TOTAL": "2"},
         {"CI_NODE_INDEX": "3", "CI_NODE_TOTAL": "2"},
         {"CI_NODE_INDEX": "x", "CI_NODE_TOTAL": "2"},
         {"CI_NODE_INDEX": "1", "CI_NODE_TOTAL": "0"},
+        {"CI_NODE_INDEX": "1", "CI_NODE_TOTAL": "two"},
     ],
 )
 def test_a_broken_pair_of_variables_is_an_error_not_everything(env):

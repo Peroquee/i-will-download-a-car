@@ -54,13 +54,15 @@ def assign(
 def node_from_env(env: Mapping[str, str]) -> tuple[int, int]:
     """(index 0-based, total) from GitLab's CI_NODE_INDEX (1-based) and CI_NODE_TOTAL.
 
-    (0, 1) means no split.
-
-    A half-set or nonsensical pair is an error, not a silent "run everything": a node that ran
-    everything would hide a broken split behind a green job."""
+    (0, 1) means no split (no total, or a total of 1). For more than one node a missing or
+    nonsensical index (or a total that is not a number) is an error, not a silent "run everything":
+    a node that ran everything would hide a broken split behind a green job."""
     raw_total = env.get("CI_NODE_TOTAL", "").strip()
     raw_index = env.get("CI_NODE_INDEX", "").strip()
-    if not raw_total and not raw_index:
+    # A job that is not parallel gets CI_NODE_TOTAL=1 and an EMPTY CI_NODE_INDEX from GitLab (the
+    # other jobs of the pipeline: ui, integration, ...): with no total, or a total of 1, there is no
+    # split, whatever the index says.
+    if raw_total in ("", "1"):
         return 0, 1
     try:
         total, index = int(raw_total), int(raw_index)
