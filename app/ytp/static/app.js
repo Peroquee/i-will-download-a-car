@@ -1401,17 +1401,29 @@
     return when.toLocaleTimeString(lang === "de" ? "de-DE" : "en-GB", { hour: "2-digit", minute: "2-digit" });
   }
 
-  function catalogueRunText(run) {
-    var text = t(L.backcatalogKey(run), {
+  function catalogueRunText(run, kind) {
+    var text = t(L.backcatalogKey(run, kind), {
       done: run.done, total: run.total, when: pausedUntilText(run.paused_until)
     });
     return run.failed ? text + t("subs.bc_failed_count", { n: run.failed }) : text;
   }
 
-  function cataloguePanelText(panel) {
-    if (panel.state === "counting") return [t("subs.bc_counting")];
+  /* The question of "load all" for a Mediathek programme: how many episodes, no size estimate (the
+     Mediathek does not tell), and the filters' and the baseline's share of what is left out. */
+  function programmePanelText(d) {
+    if (!d.count) return [t(L.catalogueKey("nothing", "mediathek"))];
+    var lines = [t(L.catalogueKey("ask", "mediathek"), { n: d.count }), t(L.catalogueKey("wait", "mediathek"))];
+    var left = 0;
+    Object.keys(d.skipped || {}).forEach(function (reason) { left += d.skipped[reason] || 0; });
+    if (left || d.known) lines.push(t(L.catalogueKey("skipped", "mediathek"), { n: left, known: d.known || 0 }));
+    return lines;
+  }
+
+  function cataloguePanelText(panel, kind) {
+    if (panel.state === "counting") return [t(L.catalogueKey("counting", kind))];
     if (panel.state === "error") return [panel.reply ? failureText(panel.reply, panel.key) : t(panel.key) + " " + t("result.network")];
     var d = panel.data;
+    if (kind === "mediathek") return programmePanelText(d);
     if (!d.count) return [t("subs.bc_nothing")];
     var size = "";
     if (d.estimate_bytes) {
@@ -1430,13 +1442,13 @@
     if (sub.backcatalog) {
       var line = document.createElement("div");
       line.className = "job-meta";
-      line.textContent = catalogueRunText(sub.backcatalog);
+      line.textContent = catalogueRunText(sub.backcatalog, sub.kind);
       line.dataset.backcatalog = sub.backcatalog.status;
       li.appendChild(line);
     }
     var panel = subsCatalogue[rowKey];
     if (panel) {
-      cataloguePanelText(panel).forEach(function (text) {
+      cataloguePanelText(panel, sub.kind).forEach(function (text) {
         var note = document.createElement("p");
         note.className = panel.state === "error" ? "job-error" : "job-note";
         note.textContent = text;
@@ -1446,7 +1458,7 @@
     if (subsConfirm[rowKey + ":bc"]) {
       var ask = document.createElement("p");
       ask.className = "job-note";
-      ask.textContent = t("subs.bc_cancel_note");
+      ask.textContent = t(L.catalogueKey("cancel_note", sub.kind));
       li.appendChild(ask);
     }
   }
@@ -1480,11 +1492,11 @@
       return [
         catalogueButton(paused ? "continue" : "pause", t(paused ? "subs.bc_continue" : "subs.bc_pause"), false,
           function () { catalogueControl(sub, paused ? "continue" : "pause"); }, busy),
-        catalogueButton("cancel", t(subsConfirm[rowKey + ":bc"] ? "subs.bc_cancel_confirm" : "subs.bc_cancel"), true,
+        catalogueButton("cancel", t(subsConfirm[rowKey + ":bc"] ? "subs.bc_cancel_confirm" : L.catalogueKey("cancel", sub.kind)), true,
           function () { catalogueCancel(sub); }, busy)
       ];
     }
-    return [catalogueButton("load", t(sub.kind === "mediathek" ? "subs.bc_load_programme" : "subs.bc_load"), false, function () { cataloguePreview(sub); }, busy)];
+    return [catalogueButton("load", t(L.catalogueKey("load", sub.kind)), false, function () { cataloguePreview(sub); }, busy)];
   }
 
   function cataloguePreview(sub) {
@@ -1494,9 +1506,9 @@
     subsRequest("POST", subPath(sub) + "/backcatalog/preview").then(function (reply) {
       subsCatalogue[key] = reply.status === 200
         ? { state: "ready", data: reply.data }
-        : { state: "error", key: "subs.bc_failed", reply: reply };
+        : { state: "error", key: L.catalogueKey("failed", sub.kind), reply: reply };
     }).catch(function () {
-      subsCatalogue[key] = { state: "error", key: "subs.bc_failed" };
+      subsCatalogue[key] = { state: "error", key: L.catalogueKey("failed", sub.kind) };
     }).then(renderSubs);
   }
 

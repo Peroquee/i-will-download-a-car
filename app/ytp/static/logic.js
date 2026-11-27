@@ -390,13 +390,19 @@
   /* "1.5 GB", "320 KB"; null/negative = unknown. The decimal mark follows the language. */
   /* The message key of a back-catalogue run's line on a subscription (#137): running, paused with
      its reason, done or cancelled. "" without a run. */
-  function backcatalogKey(run) {
+  /* The text key of the "load all" panel of a subscription row: the YouTube channel's own, or, for a
+     Mediathek programme (#154), the "..._programme" one (episodes and programme, not videos and channel). */
+  function catalogueKey(name, kind) {
+    return "subs.bc_" + name + (kind === "mediathek" ? "_programme" : "");
+  }
+
+  function backcatalogKey(run, kind) {
     if (!run) return "";
     if (run.status === "paused") {
-      var reasons = ["manual", "bot_check", "network", "disk"];
-      return "subs.bc_paused_" + (reasons.indexOf(run.reason) >= 0 ? run.reason : "manual");
+      var reasons = kind === "mediathek" ? ["manual", "network", "disk"] : ["manual", "bot_check", "network", "disk"];
+      return catalogueKey("paused_" + (reasons.indexOf(run.reason) >= 0 ? run.reason : "manual"), kind);
     }
-    return "subs.bc_" + run.status;
+    return catalogueKey(run.status, kind);
   }
 
   /* A run that still works (it may be paused, continued or cancelled). */
@@ -1422,6 +1428,7 @@
     MEDIA_TYPES: MEDIA_TYPES,
     formatBytes: formatBytes,
     backcatalogKey: backcatalogKey,
+    catalogueKey: catalogueKey,
     backcatalogActive: backcatalogActive,
     formatSpeed: formatSpeed,
     formatEta: formatEta,

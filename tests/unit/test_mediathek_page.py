@@ -483,3 +483,134 @@ def test_every_reason_and_state_the_server_names_has_a_text_in_both_languages():
             assert f"mt.reason.{reason}" in texts[lang], (lang, reason)
         for state in (s for s in EPISODE_STATES if s != "skipped"):
             assert f"mt.state.{state}" in texts[lang], (lang, state)
+
+
+# --- the "load all" panel of a programme row speaks of episodes and the programme ---------------------
+
+FORBIDDEN = {
+    "en-US": ("channel", "video", "youtube", "back catalogue"),
+    "de-DE": ("kanal", "video", "youtube", "backkatalog"),
+}
+LOAD_ALL = "#subs-mediathek-list button[data-backcatalog-action=load]"
+ROW = "#subs-mediathek-list li"
+
+
+def row_after(steps, language, sub_extra=None, answers=None):
+    sub = {**MT_SUB, **(sub_extra or {})}
+    out = subs_page(
+        [*steps, {"read": ROW}],
+        language=language,
+        answers={"/api/mediathek": {"mediathek": [sub]}, **(answers or {})},
+    )
+    return out["reads"][ROW]["text"]
+
+
+def assert_about_programmes(text, language):
+    lowered = text.lower()
+    for word in FORBIDDEN[language]:
+        assert word not in lowered, (word, text)
+
+
+@needs_node
+@pytest.mark.parametrize("language", ["en-US", "de-DE"])
+def test_the_question_of_load_all_for_a_programme_speaks_of_episodes(language):
+    answer = {"count": 3, "listed": 9, "known": 5, "skipped": {"short": 1, "words": 2}}
+    text = row_after(
+        [{"click": LOAD_ALL}],
+        language,
+        answers={"POST /api/mediathek/7/backcatalog/preview": answer},
+    )
+    assert_about_programmes(text, language)
+    if language == "en-US":
+        assert "3 episodes are not loaded yet" in text
+        assert "Not included: 3 episodes the filters leave out and 5 episodes already known" in text
+    else:
+        assert "3 Folgen sind noch nicht geladen" in text
+        assert (
+            "Nicht dabei: 3 Folgen, die die Filter auslassen, und 5 bereits bekannte Folgen" in text
+        )
+
+
+@needs_node
+@pytest.mark.parametrize("language", ["en-US", "de-DE"])
+@pytest.mark.parametrize(
+    ("steps", "answers"),
+    [
+        ([{"click": LOAD_ALL}], {"POST /api/mediathek/7/backcatalog/preview": {"__hold": True}}),
+        (
+            [{"click": LOAD_ALL}],
+            {"POST /api/mediathek/7/backcatalog/preview": {"count": 0, "known": 0}},
+        ),
+        (
+            [{"click": LOAD_ALL}],
+            {"POST /api/mediathek/7/backcatalog/preview": {"__status": 502, "body": {}}},
+        ),
+    ],
+    ids=["counting", "nothing", "failed"],
+)
+def test_counting_nothing_and_failed_speak_of_the_programme(language, steps, answers):
+    assert_about_programmes(row_after(steps, language, answers=answers), language)
+
+
+@needs_node
+@pytest.mark.parametrize("language", ["en-US", "de-DE"])
+@pytest.mark.parametrize(
+    ("status", "reason"),
+    [
+        ("running", None),
+        ("paused", "manual"),
+        ("paused", "network"),
+        ("paused", "disk"),
+        ("paused", "bot_check"),  # no such reason for a programme: shown as a plain pause
+        ("done", None),
+        ("cancelled", None),
+    ],
+)
+def test_a_run_of_a_programme_row_says_all_episodes(language, status, reason):
+    run = {
+        "status": status,
+        "reason": reason,
+        "done": 2,
+        "total": 4,
+        "failed": 0,
+        "paused_until": None,
+    }
+    text = row_after([], language, sub_extra={"backcatalog": run})
+    assert_about_programmes(text, language)
+    assert ("All episodes: 2 / 4" if language == "en-US" else "Alle Folgen: 2 / 4") in text
+
+
+@needs_node
+@pytest.mark.parametrize("language", ["en-US", "de-DE"])
+def test_cancelling_a_programme_run_asks_with_its_own_words(language):
+    run = {
+        "status": "running",
+        "reason": None,
+        "done": 1,
+        "total": 4,
+        "failed": 0,
+        "paused_until": None,
+    }
+    text = row_after(
+        [{"click": "#subs-mediathek-list button[data-backcatalog-action=cancel]"}],
+        language,
+        sub_extra={"backcatalog": run},
+    )
+    assert_about_programmes(text, language)
+    assert ("waiting episodes are removed" if language == "en-US" else "wartende Folgen") in text
+    # and the button before the question has its own label
+    before = row_after([], language, sub_extra={"backcatalog": run})
+    assert ("Cancel loading" if language == "en-US" else "Laden abbrechen") in before
+
+
+def test_every_text_of_the_programme_panel_exists_in_both_languages():
+    from tests.unit.test_web_ui import HTML, translations
+
+    texts = translations(HTML)
+    names = (
+        "load", "counting", "ask", "wait", "skipped", "nothing", "failed", "running",
+        "paused_manual", "paused_network", "paused_disk", "done", "cancelled", "cancel", "cancel_note",
+    )  # fmt: skip
+    for lang in ("de", "en"):
+        for name in names:
+            assert f"subs.bc_{name}_programme" in texts[lang], (lang, name)
