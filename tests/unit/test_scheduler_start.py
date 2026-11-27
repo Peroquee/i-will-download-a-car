@@ -1,7 +1,7 @@
 """How the app's scheduler starts in a test and in production (#151).
 
 Production: the reconciler, the priority manager and the pollers run once at once, so a restart
-does not leave a finished torrent unnoticed for 30 s. Tests: an app starts quiet (tests/conftest.py),
+does not leave a finished torrent unnoticed for 30 s. Tests: an app starts quiet (conftest.py),
 so no tick races the test's own arrangement. The first test pins the production behaviour: it fails
 if the quiet scheduler ever leaks into the app itself, or if a job loses its immediate first run."""
 
