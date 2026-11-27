@@ -13,6 +13,7 @@ import pytest
 
 from tests.helpers.accounts_app import add_account, client_for
 from tests.helpers.accounts_app import running as auth_running
+from tests.helpers.app import stop_download_workers
 from tests.helpers.clock import Clock
 from tests.helpers.fake_search import FakeAdapter, context, fake_registry, spec_for
 from ytp import accounts, jobs, subscriptions
@@ -613,6 +614,13 @@ def test_a_failed_lookup_is_the_usual_error_with_its_kind(tmp_path, kind, status
         reply = tiles_request(client_for(base, "boss"), source="youtube", item_id="hitvideo001")
         assert reply.status_code == status
         assert reply.json() == {"detail": f"message for {kind}", "kind": kind}
+
+
+@pytest.fixture(autouse=True)
+def _no_download_workers(monkeypatch):
+    """The jobs these tests queue must stay queued: the app's real worker threads would pick one
+    up and fail it under the test's feet (a flaky `KeyError: 'state'`, #151)."""
+    stop_download_workers(monkeypatch)
 
 
 def test_the_downloaded_and_queued_videos_are_marked(tmp_path):

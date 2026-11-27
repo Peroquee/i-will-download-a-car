@@ -29,6 +29,7 @@ markers = [
   "security: guards a ground rule (VPN-only traffic, LAN-only, no secrets in git)",
   "real_ytdlp: the test asks the real YouTube through yt-dlp (gated system tests only)",
   "real_auth: the real login applies; without it every test request counts as a test admin (#44)",
+  "live_scheduler: the app's scheduler starts its jobs at once, as in production (tests/conftest.py, #151)",
 ]
 
 [tool.ruff]
