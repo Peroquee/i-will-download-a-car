@@ -23,6 +23,7 @@
   var dash = null;   // the alert strip and the dashboard (dashboard.js, #38)
   var auth = null;   // sign-in, account menu, accounts page (auth.js, #44)
   var searchPage = null;   // the search page (search.js, #95)
+  var mediathek = null;    // the Mediathek subscription dialog (mediathek.js, #154)
   var catalogue = null;       // what "all episodes" would do for the feed in the form (#45)
   var allConfirmed = false;   // the question "download N episodes?" has been shown
   var ytDefaultMaxHeight = null;   // the account's effective default resolution (#47, #65)
@@ -73,6 +74,7 @@
     renderExperimentalDefaults();
     if (dash) dash.render();
     if (auth) auth.render();
+    if (mediathek) mediathek.refreshLanguage();
     if (searchPage) searchPage.render();
   }
 
@@ -801,6 +803,14 @@
      episodes) or the channel of a video (the options of the input page's channel variant, the whole
      channel included). The page names the hit only; the server knows the feed or the channel. */
   function openSearchSubscribe(hit, kind, opener, done) {
+    if (kind === "mediathek") {   // its own dialog (mediathek.js, #154)
+      if (!mediathek) return;   // may sit on top of the download dialog
+      mediathek.openSubscribe(hit, opener, function (text, ok) {
+        if (ok) loadSubs();
+        done(text, ok);
+      });
+      return;
+    }
     if (dlg.isOpen()) return;
     var meta = hit.suggested_metadata || {};
     var name = kind === "channel" ? (meta.channel || hit.title) : (meta.title || hit.title);
@@ -1304,8 +1314,12 @@
 
   /* Channels and podcasts share one list; the kind says which API a row belongs to. */
   function subKey(sub) { return sub.kind + ":" + sub.id; }
-  function subPath(sub) { return (sub.kind === "podcast" ? "/api/podcasts/" : "/api/subscriptions/") + sub.id; }
-  function subName(sub) { return sub.kind === "podcast" ? sub.title : sub.channel_name; }
+  var SUB_PATHS = { podcast: "/api/podcasts/", mediathek: "/api/mediathek/" };
+  function subPath(sub) { return (SUB_PATHS[sub.kind] || "/api/subscriptions/") + sub.id; }
+  function subName(sub) {
+    if (sub.kind === "mediathek") return sub.topic + (sub.broadcaster ? " \u00b7 " + sub.broadcaster : "");
+    return sub.kind === "podcast" ? sub.title : sub.channel_name;
+  }
 
   function getJson(path) {
     return api(path, { credentials: "same-origin", headers: { "Accept": "application/json" } })
@@ -1318,11 +1332,12 @@
   function loadSubs() {
     if (subsLoading) return;
     subsLoading = true;
-    Promise.all([getJson("/api/subscriptions"), getJson("/api/podcasts"), loadDefaults()])
+    Promise.all([getJson("/api/subscriptions"), getJson("/api/podcasts"), getJson("/api/mediathek"), loadDefaults()])
       .then(function (answers) {
         var channels = answers[0].subscriptions.map(function (sub) { sub.kind = "channel"; return sub; });
         var podcasts = answers[1].podcasts;   // these carry kind: "podcast" already
-        subsData = channels.concat(podcasts).sort(function (a, b) {
+        var programmes = answers[2].mediathek;   // ... and these kind: "mediathek" (#154)
+        subsData = channels.concat(podcasts, programmes).sort(function (a, b) {
           return subName(a).toLowerCase().localeCompare(subName(b).toLowerCase());
         });
         subsLoadFailed = false;
@@ -1414,17 +1429,29 @@
     return when.toLocaleTimeString(lang === "de" ? "de-DE" : "en-GB", { hour: "2-digit", minute: "2-digit" });
   }
 
-  function catalogueRunText(run) {
-    var text = t(L.backcatalogKey(run), {
+  function catalogueRunText(run, kind) {
+    var text = t(L.backcatalogKey(run, kind), {
       done: run.done, total: run.total, when: pausedUntilText(run.paused_until)
     });
     return run.failed ? text + t("subs.bc_failed_count", { n: run.failed }) : text;
   }
 
-  function cataloguePanelText(panel) {
-    if (panel.state === "counting") return [t("subs.bc_counting")];
+  /* The question of "load all" for a Mediathek programme: how many episodes, no size estimate (the
+     Mediathek does not tell), and the filters' and the baseline's share of what is left out. */
+  function programmePanelText(d) {
+    if (!d.count) return [t(L.catalogueKey("nothing", "mediathek"))];
+    var lines = [t(L.catalogueKey("ask", "mediathek"), { n: d.count }), t(L.catalogueKey("wait", "mediathek"))];
+    var left = 0;
+    Object.keys(d.skipped || {}).forEach(function (reason) { left += d.skipped[reason] || 0; });
+    if (left || d.known) lines.push(t(L.catalogueKey("skipped", "mediathek"), { n: left, known: d.known || 0 }));
+    return lines;
+  }
+
+  function cataloguePanelText(panel, kind) {
+    if (panel.state === "counting") return [t(L.catalogueKey("counting", kind))];
     if (panel.state === "error") return [panel.reply ? failureText(panel.reply, panel.key) : t(panel.key) + " " + t("result.network")];
     var d = panel.data;
+    if (kind === "mediathek") return programmePanelText(d);
     if (!d.count) return [t("subs.bc_nothing")];
     var size = "";
     if (d.estimate_bytes) {
@@ -1443,13 +1470,13 @@
     if (sub.backcatalog) {
       var line = document.createElement("div");
       line.className = "job-meta";
-      line.textContent = catalogueRunText(sub.backcatalog);
+      line.textContent = catalogueRunText(sub.backcatalog, sub.kind);
       line.dataset.backcatalog = sub.backcatalog.status;
       li.appendChild(line);
     }
     var panel = subsCatalogue[rowKey];
     if (panel) {
-      cataloguePanelText(panel).forEach(function (text) {
+      cataloguePanelText(panel, sub.kind).forEach(function (text) {
         var note = document.createElement("p");
         note.className = panel.state === "error" ? "job-error" : "job-note";
         note.textContent = text;
@@ -1459,7 +1486,7 @@
     if (subsConfirm[rowKey + ":bc"]) {
       var ask = document.createElement("p");
       ask.className = "job-note";
-      ask.textContent = t("subs.bc_cancel_note");
+      ask.textContent = t(L.catalogueKey("cancel_note", sub.kind));
       li.appendChild(ask);
     }
   }
@@ -1493,11 +1520,11 @@
       return [
         catalogueButton(paused ? "continue" : "pause", t(paused ? "subs.bc_continue" : "subs.bc_pause"), false,
           function () { catalogueControl(sub, paused ? "continue" : "pause"); }, busy),
-        catalogueButton("cancel", t(subsConfirm[rowKey + ":bc"] ? "subs.bc_cancel_confirm" : "subs.bc_cancel"), true,
+        catalogueButton("cancel", t(subsConfirm[rowKey + ":bc"] ? "subs.bc_cancel_confirm" : L.catalogueKey("cancel", sub.kind)), true,
           function () { catalogueCancel(sub); }, busy)
       ];
     }
-    return [catalogueButton("load", t("subs.bc_load"), false, function () { cataloguePreview(sub); }, busy)];
+    return [catalogueButton("load", t(L.catalogueKey("load", sub.kind)), false, function () { cataloguePreview(sub); }, busy)];
   }
 
   function cataloguePreview(sub) {
@@ -1507,9 +1534,9 @@
     subsRequest("POST", subPath(sub) + "/backcatalog/preview").then(function (reply) {
       subsCatalogue[key] = reply.status === 200
         ? { state: "ready", data: reply.data }
-        : { state: "error", key: "subs.bc_failed", reply: reply };
+        : { state: "error", key: L.catalogueKey("failed", sub.kind), reply: reply };
     }).catch(function () {
-      subsCatalogue[key] = { state: "error", key: "subs.bc_failed" };
+      subsCatalogue[key] = { state: "error", key: L.catalogueKey("failed", sub.kind) };
     }).then(renderSubs);
   }
 
@@ -1552,9 +1579,92 @@
     catalogueControl(sub, "cancel");
   }
 
+  /* ---- Mediathek subscriptions on the subscriptions page (#154) */
+
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text != null) node.textContent = text;
+    return node;
+  }
+
+  var mtEpisodes = {};   // subscription id -> the answer of GET /api/mediathek/{id}/episodes (or "failed")
+  var mtOpen = {};       // subscription id -> true while its episode list is open
+
+  /* A time that lies ahead ("next check"), short and in the page's language. */
+  function futureText(iso) {
+    var when = new Date(iso);
+    if (isNaN(when.getTime())) return "";
+    return when.toLocaleString(lang === "de" ? "de-DE" : "en-GB", { dateStyle: "short", timeStyle: "short" });
+  }
+
+  function mediathekMeta(sub) {
+    var parts = [sub.last_checked ? t("subs.checked", { when: timeText(sub.last_checked) }) : t("subs.never")];
+    if (sub.poll_minutes === 0 || sub.enabled === false) parts.push(t("subs.mt_paused"));
+    else if (sub.next_check) parts.push(t("subs.mt_next", { when: futureText(sub.next_check) }));
+    parts.push(t("subs.mt_quality", { value: t("mt.quality." + (sub.quality || "hd")) }));
+    return parts.join(" \u00b7 ");
+  }
+
+  function mediathekEpisodeLine(item) {
+    var number = item.season != null && item.episode != null
+      ? "S" + String(item.season).padStart(2, "0") + "E" + String(item.episode).padStart(item.season >= 1900 ? 4 : 2, "0") + " \u00b7 " : "";
+    return number + item.title + " \u00b7 " + t("mt.state." + item.state);
+  }
+
+  function fillMediathekEpisodes(list, answer) {
+    list.textContent = "";
+    if (answer === "failed") { list.appendChild(el("li", "job-error", t("subs.mt_episodes_failed"))); return; }
+    if (!answer) return;
+    if (!answer.episodes.length) { list.appendChild(el("li", "job-meta", t("subs.mt_episodes_none"))); return; }
+    answer.episodes.forEach(function (item) { list.appendChild(el("li", null, mediathekEpisodeLine(item))); });
+    var all = L.mediathekTaken(answer.counts);   // what the toggle's number says; the list shows the newest of them
+    if (all > answer.episodes.length) {
+      list.appendChild(el("li", "job-meta", t("subs.mt_episodes_newest", { shown: answer.episodes.length, n: all })));
+    }
+  }
+
+  function mediathekExtras(li, sub) {
+    var gone = sub.episodes && sub.episodes.gone ? sub.episodes.gone : 0;
+    if (gone > 0) li.appendChild(el("p", "job-error mt-gone", t(gone === 1 ? "subs.mt_gone_one" : "subs.mt_gone", { n: gone })));
+    var skipped = L.mediathekSkipped(sub.skipped_by);
+    if (skipped.length) {
+      var what = skipped.map(function (pair) { return t("mt.reason." + pair[0]) + " " + pair[1]; }).join(", ");
+      li.appendChild(el("div", "job-meta", t("subs.mt_skipped", { what: what })));
+    }
+    var taken = L.mediathekTaken(sub.episodes);
+    if (!taken) return;
+    var details = el("details", "skipped mt-episodes");
+    details.id = "mt-episodes-" + sub.id;
+    details.open = !!mtOpen[sub.id];
+    details.appendChild(el("summary", null, t("subs.mt_episodes", { n: taken })));
+    var list = el("ul");
+    details.appendChild(list);
+    fillMediathekEpisodes(list, mtEpisodes[sub.id]);
+    details.addEventListener("toggle", function () {
+      mtOpen[sub.id] = details.open;
+      if (!details.open || mtEpisodes[sub.id]) return;
+      subsRequest("GET", "/api/mediathek/" + sub.id + "/episodes?limit=30").then(function (reply) {
+        mtEpisodes[sub.id] = reply.status === 200 ? reply.data : "failed";
+        fillMediathekEpisodes(list, mtEpisodes[sub.id]);
+      }).catch(function () { mtEpisodes[sub.id] = "failed"; fillMediathekEpisodes(list, "failed"); });
+    });
+    li.appendChild(details);
+  }
+
+  function openMediathekSettings(sub, openerId) {
+    if (!mediathek) return;
+    mediathek.openSettings(sub, openerId ? $(openerId) : null, function (text) {
+      subsMessages[subKey(sub)] = { ok: true, text: function () { return text; } };
+      delete mtEpisodes[sub.id];
+      loadSubs();
+    });
+  }
+
   function subRow(sub) {
     var li = document.createElement("li");
-    li.className = "job sub-row" + (sub.last_error ? " job-failed" : "");
+    // A Mediathek row grows tall with its episode list: its logo sits at the top, not in the middle.
+    li.className = "job sub-row" + (sub.kind === "mediathek" ? " sub-row-top" : "") + (sub.last_error ? " job-failed" : "");
 
     var name = document.createElement("span");
     name.className = "job-name";
@@ -1563,7 +1673,7 @@
 
     var meta = document.createElement("div");
     meta.className = "job-meta";
-    var usual = sub.smart && sub.smart.regular ? L.slotsText(sub.smart.slots, lang) : "";
+    var usual = sub.kind === "mediathek" ? "" : sub.smart && sub.smart.regular ? L.slotsText(sub.smart.slots, lang) : "";
     var metaText = usual
       ? (sub.last_checked
         ? t("subs.usually_checked", { slots: usual, when: timeText(sub.last_checked) })
@@ -1571,14 +1681,16 @@
       : (sub.last_checked
         ? t("subs.checked", { when: timeText(sub.last_checked) })
         : t("subs.never"));
-    if (sub.target === "podcast") {
+    if (sub.kind === "mediathek") {
+      metaText = mediathekMeta(sub);
+    } else if (sub.target === "podcast") {
       metaText = t(sub.audio_only ? "subs.target_audio" : "subs.target_podcast") + " \u00b7 " + metaText;
     }
-    if (sub.kind !== "podcast") {
+    if (sub.kind === "channel") {
       metaText += " \u00b7 " + t("subs.resolution_meta", { value: resolutionLabel(sub.max_height) });
       if (sub.sponsorblock) metaText += " \u00b7 " + t("sb.meta", { value: t("sb.mode." + sub.sponsorblock) });
     }
-    metaText += " \u00b7 " + t("subs.schedule_meta", { value: scheduleSummary(sub) });
+    if (sub.kind !== "mediathek") metaText += " \u00b7 " + t("subs.schedule_meta", { value: scheduleSummary(sub) });
     meta.textContent = metaText;
     li.appendChild(meta);
     var others = (sub.follower_count || 0) - (sub.following ? 1 : 0);
@@ -1602,6 +1714,7 @@
     }
     if (sub.skipped && sub.skipped.count > 0) li.appendChild(skippedDetails(sub.skipped));
     var rowKey = subKey(sub);
+    if (sub.kind === "mediathek") mediathekExtras(li, sub);
     if (sub.kind !== "podcast") appendCatalogueText(li, sub, rowKey);
     if (subsMessages[rowKey]) {
       var note = document.createElement("p");
@@ -1634,7 +1747,7 @@
     settings.textContent = t("subs.settings");
     settings.addEventListener("click", function () { openSettings(sub, settings.id); });
     buttons.appendChild(poll);
-    if (searchPage) {
+    if (searchPage && sub.kind !== "mediathek") {
       var all = document.createElement("button");
       all.type = "button";
       all.id = "subs-all-" + sub.kind + "-" + sub.id;
@@ -1682,19 +1795,23 @@
       $("subs-empty").hidden = true;
       $("subs-youtube-group").hidden = true;
       $("subs-podcast-group").hidden = true;
+      $("subs-mediathek-group").hidden = true;
       return;
     }
-    var channels = subsData.filter(function (sub) { return sub.kind !== "podcast"; });
+    var channels = subsData.filter(function (sub) { return sub.kind === "channel"; });
     var podcasts = subsData.filter(function (sub) { return sub.kind === "podcast"; });
+    var programmes = subsData.filter(function (sub) { return sub.kind === "mediathek"; });
     // The rows are rebuilt on every refresh: a focused button of the list keeps the focus.
     var focused = document.activeElement && /^subs-/.test(document.activeElement.id || "")
       ? document.activeElement.id : "";
     fillSubs("subs-youtube-list", channels);
     fillSubs("subs-podcast-list", podcasts);
+    fillSubs("subs-mediathek-list", programmes);
     var again = focused ? $(focused) : null;
     if (again && again !== document.activeElement && typeof again.focus === "function") again.focus();
     $("subs-youtube-group").hidden = channels.length === 0;
     $("subs-podcast-group").hidden = podcasts.length === 0;
+    $("subs-mediathek-group").hidden = programmes.length === 0;
     $("subs-empty").hidden = subsData.length > 0;
   }
 
@@ -2050,6 +2167,7 @@
   }
 
   function openSettings(sub, openerId) {
+    if (sub.kind === "mediathek") { openMediathekSettings(sub, openerId); return; }
     if (settingsFor) return;   // one window at a time: a second click while one opens must not rebuild it
     settingsFor = sub;
     settingsOpener = openerId;
@@ -2422,6 +2540,9 @@
         subscribeAfter: subscribeFromSearch,
       }) : null;
     } catch (e) { searchPage = null; }
+    try {
+      mediathek = window.Mediathek ? window.Mediathek.create({ t: t, $: $, request: request }) : null;
+    } catch (e) { mediathek = null; }
     applyLanguage();
     $("media-type").addEventListener("change", function () { clearErrors(); refreshDialog(); });
     $("ch-target").addEventListener("change", refreshDialog);

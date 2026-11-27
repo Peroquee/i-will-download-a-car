@@ -327,21 +327,30 @@
     function keepFilling() {
       if (typeof root.setTimeout !== "function") return;
       root.setTimeout(function () {
-        var sentinel = $("cp-sentinel");
-        var body = $("cp-body");
         if (!state || !current().more || current().loading || !isOpen()) return;
-        if (typeof sentinel.getBoundingClientRect !== "function") return;
-        var box = sentinel.getBoundingClientRect();
-        var frame = body.getBoundingClientRect();
-        if (frame.height > 0 && box.top <= frame.bottom + 240) more();
+        if (sentinelIsNear()) more();
       }, 60);
+    }
+
+    /* Is the end of the grid within 240 px of the visible part of the body, now? */
+    function sentinelIsNear() {
+      var sentinel = $("cp-sentinel");
+      var body = $("cp-body");
+      if (typeof sentinel.getBoundingClientRect !== "function") return false;
+      var box = sentinel.getBoundingClientRect();
+      var frame = body.getBoundingClientRect();
+      return frame.height > 0 && box.top <= frame.bottom + 240;
     }
 
     function watch() {
       if (observer) { observer.disconnect(); observer = null; }
       if (typeof root.IntersectionObserver !== "function") return;   // the button does it
       observer = new root.IntersectionObserver(function (entries) {
-        entries.forEach(function (entry) { if (entry.isIntersecting && state) more(); });
+        // An entry says where the sentinel was when the browser measured, which can be before the first
+        // page's tiles were added (the empty grid has its sentinel at the top: "in view"); the answer may
+        // have arrived before this callback runs. So the sentinel is measured again now (#151: a second
+        // page was loaded without anybody scrolling).
+        entries.forEach(function (entry) { if (entry.isIntersecting && state && sentinelIsNear()) more(); });
       }, { root: $("cp-body"), rootMargin: "0px 0px 240px 0px" });
       observer.observe($("cp-sentinel"));
     }

@@ -314,6 +314,11 @@ class SearchResult:
     feed_url: str = ""  # a podcast hit: the show's RSS feed
     channel_id: str = ""  # a YouTube hit: the channel of the video
     episode_count: int | None = None  # a podcast hit: how many episodes the directory knows
+    # A Mediathek episode of a programme (#154): the programme and its broadcaster. Server-only too:
+    # the page is told `subscribe: "mediathek"`, and the server finds the programme again by the
+    # hit's id (`SearchService.programme_of`).
+    programme: str = ""
+    broadcaster: str = ""
 
     def __post_init__(self) -> None:
         if self.kind not in KINDS:
@@ -333,11 +338,14 @@ class SearchResult:
 
     @property
     def subscribe_kind(self) -> str:
-        """ "podcast" for a show with a feed, "channel" for a video with a channel, else ""."""
+        """ "podcast" for a show with a feed, "channel" for a video with a channel, "mediathek"
+        for an episode of a programme, else ""."""
         if self.kind == "podcast" and self.feed_url:
             return "podcast"
         if self.channel_id:
             return "channel"
+        if self.programme:
+            return "mediathek"
         return ""
 
     def as_dict(self) -> dict[str, Any]:

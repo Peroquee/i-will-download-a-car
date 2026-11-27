@@ -7,9 +7,8 @@ new host is ever added (downloads come only from the source's reviewed host list
 [search.md](search.md)). The legal basis is the one of the source: freely offered programmes, a
 private copy under § 53 UrhG on the owner's own server.
 
-This page is the server side and the rules. The API is in `app/ytp/mediathek_api.py`; the page
-(subscribe from a search hit, the Mediathek section of the subscriptions list) is the next merge
-request of the issue.
+This page is the rules and the server side; the API is in `app/ytp/mediathek_api.py`. The pages are
+at the end ([The pages](#the-pages)).
 
 ## What a subscription is
 
@@ -113,6 +112,23 @@ The update rebuilds one table (`backcatalog_runs`, so that a run can belong to a
 too). Every row and id is kept (tested on a populated copy), but it is the one migration that rewrites a
 table in use: **run `make backup` before `./update.sh`.**
 
+## The pages
+
+* **Search:** an episode of a programme has **Subscribe to programme** (next to its download). It opens the
+  programme's own dialog (`mediathek.js`, `#mt-dialog`, a `dialog.modal` like the others). The dialog first
+  asks the server for the count (`POST /api/mediathek/preview`, a few seconds for a big programme; nothing
+  is created by looking) and offers: only this broadcaster or all of them, **Load only new episodes** (the
+  default) or **Load all (n)**, and under *Filters and quality* the length, the three switches, own words,
+  the quality and the check interval. The same button is in the download dialog of a single episode.
+  An episode of a programme you already follow shows **Subscribed**.
+* **Subscriptions:** a group **Mediathek programmes** next to YouTube and Podcasts, with the same
+  buttons (Check now, Settings, Remove, back catalogue). A row says when it was last checked and when the
+  next check is, how many episodes are no longer available, and which filter left out how many items. The
+  list **Episodes (n)** opens on demand (`GET /api/mediathek/{id}/episodes`, newest first, only what was
+  taken). Settings opens the same dialog with the filters of the programme.
+* No address of an episode ever reaches the page: the hit is named by its id, the server finds its
+  programme again (`programme_of`).
+
 ## What is tested
 
 | What | Test |
@@ -123,4 +139,6 @@ table in use: **run `make backup` before `./update.sh`.**
 | The throttled run, expiry, `sweep_orphans` | `tests/unit/test_mediathek_runs.py` |
 | The migration on a populated database | `tests/unit/test_mediathek_migration.py` |
 | The routes and their rights | `tests/unit/test_mediathek_api.py` |
+| The dialog, the group, the episode list, the helpers of `logic.js` (node) | `tests/unit/test_mediathek_page.py` |
+| The page in a real browser, on a phone too; the design guard's screens | `tests/ui/robot/22_mediathek.robot`, `tests/ui/robot/15_design.robot` |
 | The real API for one small programme | `tests/system/test_c154_mediathek_subscription.py` (opt-in) |

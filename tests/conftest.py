@@ -131,6 +131,34 @@ def _no_real_channel_listing(monkeypatch: pytest.MonkeyPatch, request: pytest.Fi
 
 
 @pytest.fixture(autouse=True)
+def _no_background_ticks_at_start(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest):
+    """The app's scheduler runs the reconciler, the priority manager and the pollers once right
+    when the app starts (`run_immediately`), in a scheduler thread, while the test is still
+    arranging its jobs and its fake qBittorrent. That race made tests flaky under load (#151: a
+    cancelled torrent was deleted twice, a queued job failed under the test's feet). An app built
+    in a test therefore starts quiet: only the heartbeat runs at once, every other job first runs
+    after its own interval (30 s and more, longer than a test); a test that wants a tick calls
+    the job itself (`app.state.reconciler.run_once()`). `@pytest.mark.live_scheduler` keeps the
+    production behaviour. The scheduler's own tests build `AppScheduler` directly and are not
+    affected."""
+    if _ytp_main is None or request.node.get_closest_marker("live_scheduler"):
+        return
+    from ytp.scheduler import HEARTBEAT_JOB_ID, AppScheduler
+
+    class QuietScheduler(AppScheduler):
+        def add_interval_job(self, func, *, job_id, seconds, args=(), run_immediately=False):
+            super().add_interval_job(
+                func,
+                job_id=job_id,
+                seconds=seconds,
+                args=args,
+                run_immediately=run_immediately and job_id == HEARTBEAT_JOB_ID,
+            )
+
+    monkeypatch.setattr(_ytp_main, "AppScheduler", QuietScheduler)
+
+
+@pytest.fixture(autouse=True)
 def _test_admin(request: pytest.FixtureRequest) -> Iterator[None]:
     """Issue #44: the app needs a login for nearly everything. Tests of other things should not
     each have to log in, so by default every request counts as a test admin, injected into the

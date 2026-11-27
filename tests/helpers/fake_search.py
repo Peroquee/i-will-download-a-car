@@ -139,9 +139,49 @@ class FakeMediathek(FakeAdapter):
             page = SearchList(list(self.season_results)[offset : offset + limit])
             page.more = offset + limit < len(self.season_results)
             return page
+        if PROGRAMME_QUERY in query.lower():  # two hits that know their programme (#154)
+            page = SearchList(
+                [
+                    result(
+                        "mediathek",
+                        item_id,
+                        title=title,
+                        page_url="",
+                        kind="direct",
+                        suggested_target="series",
+                        suggested_metadata={"title": PROGRAMME},
+                        published=published,
+                        programme=PROGRAMME,
+                        broadcaster=PROGRAMME_BROADCASTER,
+                    )
+                    for item_id, title, published in (
+                        ("pg5", "Fünfte Folge", 1_795_500_000),
+                        ("pg4", "Vierte Folge", 1_795_400_000),
+                    )
+                ][offset : offset + limit]
+            )
+            page.more = False
+            return page
         if MEDIATHEK_QUERY not in query.lower():
             return SearchList(more=False)
         return super().search(query, limit, deadline, offset)
+
+    def programme(self, topic, broadcaster, offset, deadline, size=50):
+        """The programme's listing as the real adapter answers it (#154): one page of items."""
+        from ytp.search.adapters.mediathekview import ProgrammePage
+
+        found = [
+            item
+            for item in _programme_items()
+            if item.topic == topic and (not broadcaster or item.channel == broadcaster)
+        ]
+        page = tuple(found[offset : offset + size])
+        return ProgrammePage(page, len(found), len(page))
+
+    def programme_of(self, item_id):
+        if item_id in {item.api_id for item in _programme_items()}:
+            return (PROGRAMME, PROGRAMME_BROADCASTER)
+        return None
 
 
 def mediathek_adapter() -> FakeMediathek:
@@ -203,7 +243,41 @@ def mediathek_adapter() -> FakeMediathek:
             for item_id, title, _meta, _target in seasons
         }
     )
+    adapter.plans.update(
+        {
+            item.api_id: DownloadPlan(
+                "direct",
+                f"https://mediathek.example/{item.api_id}.mp4",
+                item.title,
+                extension_hint="mp4",
+            )
+            for item in _programme_items()
+        }
+    )
     return adapter
+
+
+PROGRAMME_QUERY = "sendungsuche"  # two episodes of one programme that can be subscribed (#154)
+PROGRAMME = "Die Sendung"
+PROGRAMME_BROADCASTER = "ARD"
+
+
+def _programme_items():
+    """The programme's whole listing, newest first: four on ARD, one on SWR (the dialog's
+    broadcaster choice), none of them numbered."""
+    from tests.helpers.mediathek import make_item
+
+    def item(api_id, title, channel, published):
+        # the addresses are on a host of the real adapter's list (the judge checks that one)
+        return make_item(api_id, title, topic=PROGRAMME, channel=channel, published=published)
+
+    return [
+        item("pg5", "Fünfte Folge", PROGRAMME_BROADCASTER, 1_795_500_000),
+        item("pg4", "Vierte Folge", PROGRAMME_BROADCASTER, 1_795_400_000),
+        item("pg3", "Dritte Folge", "SWR", 1_795_300_000),
+        item("pg2", "Zweite Folge", PROGRAMME_BROADCASTER, 1_795_200_000),
+        item("pg1", "Erste Folge", PROGRAMME_BROADCASTER, 1_795_100_000),
+    ]
 
 
 MANY_QUERY = "viele"
