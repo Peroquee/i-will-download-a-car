@@ -504,3 +504,56 @@ def test_the_picture_box_of_a_tile_has_its_own_surface_not_the_dialogs():
     dialog = re.search(r"dialog\.modal \{([^}]*)\}", css).group(1)
     assert "background: var(--panel)" in dialog, "the surface differs from the dialog's own"
     assert re.search(r"\.tile-loaded \.tile-fallback \{ display: none; \}", css)
+
+
+def next_page_requests(out):
+    return [
+        b["offset"] for b in sent_bodies(out, "POST", "/api/channel/tiles") if b["tab"] == "videos"
+    ]
+
+
+@needs_node
+def test_a_stale_in_view_report_of_the_sentinel_loads_no_second_page():
+    """#151: the browser measured the sentinel while the grid was still empty (at the top, in view);
+    the first page arrived before that report was delivered. The sentinel is far below now, so
+    nothing is loaded (it used to load a second page by itself, 2 of 14 runs under load)."""
+    out = run(
+        open_popup(
+            {"rect": "#cp-body", "top": 100, "bottom": 700, "height": 600},
+            {"rect": "#cp-sentinel", "top": 1500, "bottom": 1501, "height": 1},
+            {"intersect": True},
+            {"count": ".tile"},
+            first=tiles(1, 3, more=True),
+        )
+    )
+    assert next_page_requests(out) == [0]
+    assert out["counts"][".tile"] == 3
+
+
+@needs_node
+def test_the_sentinel_coming_into_view_loads_the_next_page():
+    out = run(
+        open_popup(
+            {"rect": "#cp-body", "top": 100, "bottom": 700, "height": 600},
+            {"rect": "#cp-sentinel", "top": 900, "bottom": 901, "height": 1},  # within the 240 px
+            {"intersect": True},
+            {"release": "POST /api/channel/tiles", "answer": tiles(3, 6, more=False)},
+            {"count": ".tile"},
+            first=tiles(1, 3, more=True),
+        )
+    )
+    assert next_page_requests(out) == [0, 3]
+    assert out["counts"][".tile"] == 6
+
+
+@needs_node
+def test_a_report_while_the_popup_has_no_size_loads_nothing():
+    out = run(
+        open_popup(
+            {"rect": "#cp-body", "top": 0, "bottom": 0, "height": 0},
+            {"rect": "#cp-sentinel", "top": 0, "bottom": 0, "height": 0},
+            {"intersect": True},
+            first=tiles(1, 3, more=True),
+        )
+    )
+    assert next_page_requests(out) == [0]

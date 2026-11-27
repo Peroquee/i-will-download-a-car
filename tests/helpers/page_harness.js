@@ -18,6 +18,7 @@ const answers = JSON.parse(answersJson || "{}");
 
 // ------------------------------------------------------------------ the DOM
 const scrolled = [];
+const observers = [];   // the callbacks of the page's IntersectionObservers
 const VOID = new Set(["meta", "link", "input", "br", "img", "hr", "source", "path", "ellipse", "circle", "text", "rect", "line"]);
 class TextNode { constructor(t) { this.nodeType = 3; this._text = t; this.parentNode = null; } get textContent() { return this._text; } }
 class El {
@@ -54,6 +55,7 @@ class El {
   }
   set value(v) { this._value = String(v); }
   get options() { return this.querySelectorAll("option"); }
+  getBoundingClientRect() { const r = this.rect || { top: 0, bottom: 0, height: 0 }; return { left: 0, right: 0, width: 0, ...r }; }   // set by the step "rect"
   contains(other) { for (let n = other; n; n = n.parentNode) if (n === this) return true; return false; }
   get dataset() {
     const el = this;
@@ -177,6 +179,8 @@ const window = {
   setInterval: (f, ms) => { const id = ++timerIds; timers.push({ id, f, ms }); return id; },
   clearInterval: (id) => { const i = timers.findIndex((t) => t.id === id); if (i >= 0) timers.splice(i, 1); },
   addEventListener() {}, scrollTo() {},
+  // The browser's IntersectionObserver: the test delivers the entries by hand (step "intersect").
+  IntersectionObserver: class { constructor(callback) { observers.push(callback); } observe() {} disconnect() {} },
 };
 window.Collapse = require(path.join(staticDir, "collapse.js"))(window);
 const navigator = { language };
@@ -240,6 +244,8 @@ const pause = (ms = 15) => new Promise((resolve) => setTimeout(resolve, ms));
       else if ("fire" in step) { fireEvent(select(step.fire, step.nth), step.type, step.key ? { key: step.key } : {}); }
       else if ("submit" in step) { prevented[step.submit] = fireEvent(select(step.submit), "submit").defaultPrevented; }
       else if ("click" in step) { fireEvent(select(step.click), "click"); }
+      else if ("rect" in step) { select(step.rect).rect = { top: step.top, bottom: step.bottom, height: step.height }; }   // what getBoundingClientRect answers
+      else if ("intersect" in step) { observers.forEach((callback) => callback([{ isIntersecting: !!step.intersect }])); }   // the browser reports the sentinel (in view or not)
       else if ("cancel" in step) { const dialog = select(step.cancel); if (!fireEvent(dialog, "cancel").defaultPrevented) dialog.close(); }   // Esc: the page may take its own way out
       else if ("close" in step) { select(step.close).close(); }   // what Esc does: closes, then "close"
       else if ("tick" in step) { const due = timers.filter((t) => t.once).splice(0); timers.splice(0, timers.length, ...timers.filter((t) => !t.once)); due.forEach((t) => { try { t.f(); } catch (e) { errors.push({ file: "timer", message: String(e && e.message), stack: String(e && e.stack).split("\n").slice(0, 5).join("\n") }); } }); }
