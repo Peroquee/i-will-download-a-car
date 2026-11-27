@@ -267,10 +267,15 @@ test:unit:
     - node --version
     - *venv-test
     - pip install -q -r requirements-app.txt
-  # A hang must not hold the serial runner: a worker that was killed (the runner has 4 GB and runs
-  # three jobs, so the out-of-memory killer is the suspect) once left the job waiting for 15+
-  # minutes at 99 %. The normal run takes 4-6 minutes. A job that times out is NOT retried (the
-  # default retry covers stuck_or_timeout_failure): a second 30 minutes would hold the runner too.
+  # The job container may use 1.2 GB and one process over every unit test grows to about 1.5 GB (two
+  # xdist workers in one container to twice that): the out-of-memory killer ended those runs. So the
+  # job is split over TWO nodes (`parallel`), each in ONE process with about half of the test FILES
+  # (tests/conftest.py and tests/helpers/ci_split.py, which also prove that every test runs exactly
+  # once); GitLab sets CI_NODE_INDEX and CI_NODE_TOTAL, a local run sets none and runs everything.
+  parallel: 2
+  # A hang must not hold the serial runner. The run of one node takes 3-5 minutes. A job that
+  # times out is NOT retried (the default retry covers stuck_or_timeout_failure): a second 30
+  # minutes would hold the runner too. Both apply to every node.
   timeout: 30m
   retry:
     max: 1
@@ -279,16 +284,17 @@ test:unit:
     # What the container may use and has used so far (cgroup v2; both files are absent on cgroup
     # v1 and on a runner without memory accounting: then the line is empty, never an error).
     - cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.peak 2>/dev/null; free -m || true
-    # Two processes (#143): the file is the unit of distribution, so the tests of one file
-    # still share their module state and fixtures as they always did. The slow part of the old
-    # job was a shutdown wait, not the tests; see docs/testing.md "Pipeline speed".
-    # --max-worker-restart=1: a worker that dies is replaced once, a second death fails the run
-    # at once instead of leaving it waiting.
-    - pytest tests/unit $PYTEST_COMMON -n 2 --dist loadfile --max-worker-restart=1 || status=$?
-    # The peak memory of the whole job, so the log says whether it came near the limit. It is read
-    # here and not in an after_script: that runs in a fresh control group and would show its own
-    # few megabytes. The test result is kept: the job fails exactly when pytest did.
-    - cat /sys/fs/cgroup/memory.peak 2>/dev/null; exit ${status:-0}
+    # One process per node: the node's share of the test files (see above), in order, no xdist.
+    - pytest tests/unit $PYTEST_COMMON || status=$?
+    # The memory of THIS node, so the log says how close it came to the limit. It is read here and
+    # not in an after_script: that runs in a fresh control group and would show its own few
+    # megabytes. `memory.peak` counts the page cache too, which fills up to the limit and is given
+    # back when needed, so it can read "the limit" without any trouble; what the processes hold
+    # (`anon`, at the end of the run: the tests only add to it) and whether the limit killed
+    # something (`oom_kill`) say more. The test result is kept: the node fails exactly when pytest did.
+    - echo "node ${CI_NODE_INDEX:-1} of ${CI_NODE_TOTAL:-1}, peak memory in bytes (with the cache)"
+    - cat /sys/fs/cgroup/memory.peak 2>/dev/null; grep -E "^(anon|file) " /sys/fs/cgroup/memory.stat 2>/dev/null
+    - grep -E "^(oom|oom_kill) " /sys/fs/cgroup/memory.events 2>/dev/null; exit ${status:-0}
     # Add --cov=app and a coverage report here once app/ exists (#8).
 
 test:ui:
