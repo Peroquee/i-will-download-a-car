@@ -143,6 +143,13 @@ logged as `login` / `login failed` with the account id and the client address.
 | `GET /api/settings/notifications` | admin | `{configured, host, events, choices, language}`: which ntfy server (its name only) and which events are announced (#153) |
 | `PATCH /api/settings/notifications` | admin | `{events}`: `both`, `done`, `failed` or `off`; the address and token live in `.env` only |
 | `POST /api/settings/notifications/test` | admin | sends one test message: `200 {ok}`, `409` not configured, `429` too soon (10 s), `502` the server said no (names only the status or error class) |
+| `POST /api/mediathek/preview` | logged in | how many episodes a Mediathek programme has, per broadcaster and after the filters (#154, [mediathek.md](mediathek.md)) |
+| `POST /api/mediathek` | logged in | subscribe to a programme (`item_id` of a search hit, or `topic` + `broadcaster`; `mode` new/all, the filters, `quality`, `poll_minutes`); joins an identical subscription |
+| `GET /api/mediathek` | logged in | the programmes the account follows (an admin: all, with the followers) |
+| `PATCH /api/mediathek/{id}` | follower or admin | filters, quality, interval, enabled; needs the right to change settings like the other subscriptions |
+| `DELETE /api/mediathek/{id}` | follower or admin | stop following; `?everyone=1` ends it for everybody (admin) |
+| `POST /api/mediathek/{id}/poll` | follower or admin | check now |
+| `POST /api/mediathek/{id}/backcatalog` (+ `/preview`, `/pause`, `/continue`, `/cancel`) | follower or admin | the throttled "load all" of #137 for this programme |
 | `GET /api/accounts` | admin | list |
 | `POST /api/accounts` | admin | `{username, password, role?}` → `201`; `409` exists; `422` |
 | `PATCH /api/accounts/{id}` | admin | `{role?, disabled?, default_max_height?, can_set_resolution?}` (#65) |

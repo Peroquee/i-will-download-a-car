@@ -703,6 +703,31 @@ class SearchService:
                 raise SourceError(f"{spec.label} is being asked too often; try again in a moment")
             return self.adapter(name).resolve(item_id, deadline)
 
+    # -- the items of a Mediathek programme (#154) ---------------------------------------------
+
+    def programme(self, name: str, topic: str, broadcaster: str, offset: int, deadline: float):
+        """One page of a programme's newest items, asked through the source's token bucket like a
+        search (so the 1 request/s of the source holds for the poller too). Raises
+        UnknownSource, SourceUnavailable, NoSourceEnabled and SourceError."""
+        spec = self.spec(name)
+        reason = self.unavailable_reason(name)
+        if reason:
+            raise SourceUnavailable(reason)
+        if not self.enabled(name):
+            raise NoSourceEnabled("this search source is switched off")
+        adapter = self.adapter(name)
+        listing = getattr(adapter, "programme", None)
+        if listing is None:
+            raise UnknownSource(f"{name} has no programmes")
+        if not self._buckets[name].acquire(deadline):
+            raise SourceError(f"{spec.label} is being asked too often; try again in a moment")
+        return listing(topic, broadcaster, offset, deadline)
+
+    def programme_of(self, name: str, item_id: str) -> tuple[str, str] | None:
+        """The (programme, broadcaster) of a hit of a search this server answered lately."""
+        found = getattr(self.adapter(name), "programme_of", None)
+        return found(item_id) if found is not None else None
+
     @contextlib.contextmanager
     def _account_slot(self, account_id: int):
         """At most `MAX_RESOLVING_PER_ACCOUNT` downloads or episode lists of one account at a

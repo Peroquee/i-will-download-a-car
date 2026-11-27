@@ -572,7 +572,12 @@ def test_adopting_never_takes_what_somebody_already_owns(db, two):
     accounts.follow(db, "channel", sub.id, alice.id)
     accounts.add_job_owner(db, job.id, alice.id)
     boss = accounts.create_with_hash(db, "boss", fast_hash(), "admin")
-    assert accounts.adopt_orphans(db, boss.id) == {"jobs": 0, "channels": 0, "podcasts": 1}
+    assert accounts.adopt_orphans(db, boss.id) == {
+        "jobs": 0,
+        "channels": 0,
+        "podcasts": 1,
+        "mediathek": 0,
+    }
     assert accounts.followers(db, "channel", sub.id) == [alice.id]
 
 

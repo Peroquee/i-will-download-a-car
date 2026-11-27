@@ -166,6 +166,8 @@ def job_label(job: Job) -> str:
         # whole season all read the same (#101).
         tag = _season_tag(meta) if meta.get("target") == "series" else ""
         label = f"Direct - {text('title')} {tag}"
+        if text("episode_title"):  # a Mediathek subscription's episode (#154)
+            label = f"{label.strip()} - {text('episode_title')}"
     else:
         label = ""
     label = label.strip(" -")
