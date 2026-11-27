@@ -52,8 +52,8 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from . import sponsorblock, youtube_cookies
 from . import workdir as workdir_module
-from . import youtube_cookies
 from .cancel import CancelToken, JobCancelled
 from .fileplace import move_file
 from .youtube import ProbeError, VideoRef, _SilentLogger, classify
@@ -107,8 +107,13 @@ def download_options(
     audio_only: bool = False,
     cookie_file: Path | None = None,
     rate_limit: int | None = None,
+    sponsorblock_plan: sponsorblock.Plan | None = None,
 ) -> dict[str, Any]:
     """The yt-dlp options for a download (fixed in code; pinned by tests).
+
+    `sponsorblock_plan` (#152): None (Off) adds nothing at all. A plan adds the private key
+    `_sponsorblock`, which `_download_with_ytdlp` takes out again and turns into guarded
+    postprocessors on the same `YoutubeDL` (so on the same proxy); yt-dlp never sees the key.
 
     `cookie_file` (#46) is passed only when it exists: the admin's YouTube login cookies.
     `rate_limit` (#137) is a speed limit in bytes per second, set for back-catalogue downloads
@@ -157,6 +162,8 @@ def download_options(
         options["cookiefile"] = str(cookie_file)
     if rate_limit:
         options["ratelimit"] = int(rate_limit)
+    if sponsorblock_plan is not None:
+        options["_sponsorblock"] = sponsorblock_plan.as_dict()
     return options
 
 
@@ -268,16 +275,30 @@ def popen_timeout(seconds: float, cancel: CancelToken | None = None) -> Iterator
 def _download_with_ytdlp(url: str, options: dict[str, Any]) -> dict[str, Any]:
     import yt_dlp
 
+    options = dict(options)
+    planned = options.pop("_sponsorblock", None)  # ours (#152), not a yt-dlp option
     try:
         with (
             popen_timeout(SUBPROCESS_TIMEOUT_SECONDS, _CANCEL.get()),
             yt_dlp.YoutubeDL(options) as ydl,
         ):
+            outcome = None
+            if planned is not None:
+                outcome = sponsorblock.register(
+                    ydl, sponsorblock.Plan(planned["mode"], tuple(planned["categories"]))
+                )
             info = ydl.extract_info(url, download=True)
     except yt_dlp.utils.DownloadError as exc:
         raise classify(str(exc)) from exc
     if not isinstance(info, dict):
         raise DownloadFailed("YouTube returned nothing for this video.")
+    if planned is not None and outcome is not None:
+        info["sponsorblock"] = {
+            "mode": planned["mode"],
+            "segments": outcome.segments,
+            "cut": outcome.cut,
+            "unavailable": outcome.lookup_failed,
+        }
     return info
 
 
@@ -290,6 +311,10 @@ def summary(info: dict[str, Any], ref: VideoRef) -> dict[str, Any]:
         result["description"] = result["description"][:5000]
     if isinstance(result.get("tags"), list):
         result["tags"] = [str(tag)[:100] for tag in result["tags"][:50]]
+    if isinstance(
+        info.get("sponsorblock"), dict
+    ):  # what SponsorBlock did (#152): mode, segments, cut
+        result["sponsorblock"] = info["sponsorblock"]
     result["saved_by"] = "youtube-premium"
     return result
 
@@ -353,6 +378,7 @@ class YoutubeDownloader:
         max_height: int | None = None,
         cancel: CancelToken | None = None,
         rate_limit: int | None = None,
+        sponsorblock_plan: sponsorblock.Plan | None = None,
     ) -> Downloaded:
         """Download into `workdir` (created fresh). Raises ProbeError or DownloadFailed.
 
@@ -391,6 +417,7 @@ class YoutubeDownloader:
                 audio_only=audio_only,
                 cookie_file=cookie_copy,
                 rate_limit=rate_limit,
+                sponsorblock_plan=sponsorblock_plan,
             )
             marker = _CANCEL.set(cancel)
             try:
