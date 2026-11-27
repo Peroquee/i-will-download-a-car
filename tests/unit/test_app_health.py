@@ -107,6 +107,15 @@ def test_the_app_exposes_only_the_known_routes(tmp_path):
         "/api/youtube/download",
         "/api/youtube/cookies",  # the admin's YouTube login cookies (#46)
         "/api/settings/notifications",  # the push messages' setting and test button (#153)
+        "/api/mediathek/preview",  # Mediathek subscriptions (#154)
+        "/api/mediathek",
+        "/api/mediathek/{subscription_id}",
+        "/api/mediathek/{subscription_id}/poll",
+        "/api/mediathek/{subscription_id}/backcatalog",
+        "/api/mediathek/{subscription_id}/backcatalog/preview",
+        "/api/mediathek/{subscription_id}/backcatalog/pause",
+        "/api/mediathek/{subscription_id}/backcatalog/continue",
+        "/api/mediathek/{subscription_id}/backcatalog/cancel",
         "/api/settings/notifications/test",
         "/api/jobs",  # the job list (#26)
         "/api/jobs/{job_id}/retry",

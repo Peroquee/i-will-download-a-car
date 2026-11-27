@@ -71,6 +71,7 @@ ENV_SETTINGS = (
     "PODCASTINDEX_API_SECRET",
     "TMDB_READ_TOKEN",
     "BACKCATALOG_RATE_LIMIT",
+    "MEDIATHEK_POLL_MINUTES",
     "NOTIFY_URL",
     "NOTIFY_TOKEN",
     "NOTIFY_LINK_BASE",
@@ -155,6 +156,10 @@ class Settings:
     # How often a subscribed podcast's feed is looked at, in minutes (0 = never). Slower than the
     # YouTube channels: a podcast publishes a few times a week at most.
     podcast_poll_minutes: int = 240
+    # How often a subscribed Mediathek programme is looked at, in minutes (0 = never; #154). Six
+    # hours by default; a programme's own interval overrides it. The source allows one request per
+    # second, a look is one request in the common case.
+    mediathek_poll_minutes: int = 360
     # Give up on a magnet link with no progress for this many days; 0 = never (#40).
     magnet_stall_days: int = 7
     # The first admin account (#44): created from these at start if it does not exist, and its
@@ -421,6 +426,15 @@ class Settings:
         else:
             problems.append("PODCAST_POLL_MINUTES must be 0 (off) or between 30 and 1440")
 
+        raw_mediathek_poll = text("MEDIATHEK_POLL_MINUTES", "360")
+        mediathek_poll = 360
+        if raw_mediathek_poll.isdigit() and (
+            int(raw_mediathek_poll) == 0 or 60 <= int(raw_mediathek_poll) <= 1440
+        ):
+            mediathek_poll = int(raw_mediathek_poll)
+        else:
+            problems.append("MEDIATHEK_POLL_MINUTES must be 0 (off) or between 60 and 1440")
+
         raw_stall = text("MAGNET_STALL_DAYS", "7")
         stall_days = _bounded_int(
             raw_stall,
@@ -586,6 +600,7 @@ class Settings:
             subscription_poll_minutes=poll_minutes,
             podcast_proxy=podcast_proxy,
             podcast_poll_minutes=podcast_poll,
+            mediathek_poll_minutes=mediathek_poll,
             magnet_stall_days=stall_days,
             admin_user=admin_user,
             admin_password_hash=admin_hash,

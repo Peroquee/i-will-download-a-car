@@ -316,6 +316,10 @@ def delete(db: Database, account_id: int) -> None:
             "DELETE FROM podcast_subscriptions "
             "WHERE id NOT IN (SELECT subscription_id FROM podcast_followers)"
         )
+        conn.execute(
+            "DELETE FROM mediathek_subscriptions "
+            "WHERE id NOT IN (SELECT subscription_id FROM mediathek_followers)"
+        )
 
 
 def record_login(db: Database, account_id: int) -> None:
@@ -530,8 +534,16 @@ def unfollow(db: Database, kind: str, subscription_id: int, account_id: int) -> 
         return "kept"
 
 
-FOLLOW_TABLES = {"channel": "subscription_followers", "podcast": "podcast_followers"}
-PARENT_TABLES = {"channel": "subscriptions", "podcast": "podcast_subscriptions"}
+FOLLOW_TABLES = {
+    "channel": "subscription_followers",
+    "podcast": "podcast_followers",
+    "mediathek": "mediathek_followers",  # #154
+}
+PARENT_TABLES = {
+    "channel": "subscriptions",
+    "podcast": "podcast_subscriptions",
+    "mediathek": "mediathek_subscriptions",
+}
 
 
 def adopt_orphans(db: Database, admin_id: int) -> dict[str, int]:
@@ -555,7 +567,13 @@ def adopt_orphans(db: Database, admin_id: int) -> dict[str, int]:
             "WHERE id NOT IN (SELECT subscription_id FROM podcast_followers)",
             (admin_id,),
         ).rowcount
-    return {"jobs": jobs, "channels": channels, "podcasts": podcasts}
+        mediathek = conn.execute(
+            "INSERT INTO mediathek_followers (subscription_id, account_id) "
+            "SELECT id, ? FROM mediathek_subscriptions "
+            "WHERE id NOT IN (SELECT subscription_id FROM mediathek_followers)",
+            (admin_id,),
+        ).rowcount
+    return {"jobs": jobs, "channels": channels, "podcasts": podcasts, "mediathek": mediathek}
 
 
 # ------------------------------------------------------------------------------------ bootstrap

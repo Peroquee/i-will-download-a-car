@@ -341,16 +341,28 @@ def parse_episode(
     return None
 
 
-def _episode_label(season: int, episodes: list[int]) -> str:
-    label = f"S{season:02d}E{episodes[0]:02d}"
+def _episode_label(season: int, episodes: list[int], width: int = 2) -> str:
+    label = f"S{season:02d}E{episodes[0]:0{width}d}"
     if len(episodes) > 1:
-        label += f"-E{episodes[-1]:02d}"
+        label += f"-E{episodes[-1]:0{width}d}"
     return label
 
 
 def plan_series(
-    meta: SeriesMetadata, root: Path, library: Path, *, ignore_sample: bool = False
+    meta: SeriesMetadata,
+    root: Path,
+    library: Path,
+    *,
+    ignore_sample: bool = False,
+    episode_title: str | None = None,
+    episode_width: int = 2,
 ) -> Plan:
+    """Series/<title>/Season NN/<title> - SNNEMM.ext for every episode found.
+
+    `episode_title` (one episode only, a Mediathek download #154) is put at the end of the file
+    name: `<title> - SNNEMM - <episode_title>.ext`. `episode_width` is how many digits the
+    episode number has at least (4 for a date-based number such as E0412).
+    """
     plan = Plan()
     show = library / meta.title
     files = _walk_files(root)
@@ -405,9 +417,11 @@ def plan_series(
                 "could not find episode numbers (like S03E07) in the file names of this season pack"
             )
     for video, (season, episodes) in labels.items():
-        label = _episode_label(season, episodes)
+        label = _episode_label(season, episodes, episode_width)
         folder = show / f"Season {season:02d}"
         stem = f"{meta.title} - {label}"
+        if episode_title and len(labels) == 1:
+            stem = f"{stem} - {episode_title}"
         plan.links.append(Link(video, folder / f"{stem}{video.suffix.lower()}"))
         for sub in subtitles.get(video.parent, []):
             if sub.stem.casefold().startswith(video.stem.casefold()):

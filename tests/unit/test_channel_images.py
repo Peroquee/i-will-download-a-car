@@ -661,6 +661,7 @@ def test_migration_0027_adds_the_table_and_touches_nothing(tmp_path):
     conn = dbmod.connect(tmp_path / "app.db")
     migrations = dbmod.load_migrations()
     dbmod.migrate(conn, [m for m in migrations if m.version < 27])
+    migrations = [m for m in migrations if m.version <= 27]  # later migrations have their own tests
     conn.execute("BEGIN IMMEDIATE")
     conn.execute(
         "INSERT INTO subscriptions (id, channel_id, channel_name) VALUES (3, ?, 'Blender')", (CID,)

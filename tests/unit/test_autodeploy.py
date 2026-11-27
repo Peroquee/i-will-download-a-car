@@ -1077,13 +1077,19 @@ def test_migrations_only_add_in_one_release():
     0023 (#123) rebuilds jobs once more to drop the type CHECK (job types are code now) and the
     redundant jobs_status_priority index; it keeps every column, row, id and sequence, and takes
     the status CHECK from 0022 (cancelled included), so both releases run on the new schema. Its
-    DELETE FROM is the 0013 trigger."""
+    DELETE FROM is the 0013 trigger.
+    0028 (#154) rebuilds backcatalog_runs so that a run can belong to a Mediathek subscription
+    instead of a channel: same columns, rows, ids and sequence, `subscription_id` only becomes
+    nullable and `mediathek_id` is new (nullable). The previous release writes channel runs with
+    `subscription_id` and reads rows by name, so it runs on the new schema; a Mediathek run it
+    meets has no channel and is simply skipped by its manager."""
     allowed = {
         "0005_podcasts.sql",
         "0018_indexes_and_constraints.sql",
         "0021_direct_jobs.sql",
         "0022_cancelled_jobs.sql",
         "0023_job_types_in_code.sql",
+        "0028_mediathek_subscriptions.sql",
     }
     allowed_words = {
         "0013_job_dismissals.sql": {"DELETE FROM"},

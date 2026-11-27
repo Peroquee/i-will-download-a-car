@@ -39,6 +39,10 @@ from .feeds import FeedClient
 from .jobs_api import TorrentProgress
 from .logging_setup import configure_logging
 from .logos import LogoService
+from .mediathek_core import MediathekClient, MediathekRuns, Queuer
+from .mediathek_poller import POLL_JOB_ID as MEDIATHEK_POLL_JOB_ID
+from .mediathek_poller import MediathekPoller
+from .mediathek_service import MediathekService
 from .monitor import MONITOR_JOB_ID, MONITOR_SECONDS, AlertMonitor
 from .netstatus import InternetChecker
 from .notifier import NOTIFY_JOB_ID, NOTIFY_SECONDS, JobNotifier
@@ -104,6 +108,9 @@ class AppState:
     search: SearchService | None = None
     podcast_worker: PodcastWorker | None = None
     podcast_poller: PodcastPoller | None = None
+    mediathek_client: MediathekClient | None = None
+    mediathek: MediathekService | None = None
+    mediathek_poller: MediathekPoller | None = None
     backlog_feeder: BacklogFeeder | None = None
     monitor: AlertMonitor | None = None
     notifier: JobNotifier | None = None
@@ -406,11 +413,19 @@ def _start_scheduler(state: AppState, settings: Settings) -> None:
         disk_path=settings.downloads_dir,
         rate_limit=settings.backcatalog_rate_limit,
     )
+    # Mediathek subscriptions (#154): programmes of the public broadcasters, new episodes filed as
+    # series. The listing goes through the search source's token bucket (one request per second).
+    assert state.search is not None
+    assert state.direct_worker is not None
+    state.mediathek_client = MediathekClient(state.search)
+    queuer = Queuer(state.db, state.defaults.zone)
+    state.mediathek = MediathekService(state.db, state.mediathek_client, queuer)
     state.backcatalog_manager = BackcatalogManager(
         state.db,
         subscriptions.get,
         state.youtube_worker,
         disk_path=settings.downloads_dir,
+        mediathek=MediathekRuns(state.db, queuer, state.direct_worker),
     )
     state.scheduler.add_interval_job(
         state.backcatalog_manager.tick,
@@ -451,6 +466,22 @@ def _start_scheduler(state: AppState, settings: Settings) -> None:
     )
     if settings.podcast_poll_minutes == 0:
         logger.info("podcast polling is paused by default (PODCAST_POLL_MINUTES=0)")
+    # Mediathek programmes, the same way (#154): every few hours, "check now" works regardless.
+    state.mediathek_poller = MediathekPoller(
+        state.db,
+        state.mediathek_client,
+        state.direct_worker,
+        queuer,
+        poll_minutes=settings.mediathek_poll_minutes or 360,
+        defaults=state.defaults,
+    )
+    state.scheduler.add_interval_job(
+        state.mediathek_poller.run_once,
+        job_id=MEDIATHEK_POLL_JOB_ID,
+        seconds=POLL_JOB_SECONDS,
+    )
+    if settings.mediathek_poll_minutes == 0:
+        logger.info("mediathek polling is paused by default (MEDIATHEK_POLL_MINUTES=0)")
     # Notices what a person should know about and writes the alert log (#38).
     state.monitor = AlertMonitor(state.db, state.watchdog_status, settings.data_root)
     state.scheduler.add_interval_job(
@@ -523,6 +554,8 @@ def _stop(state: AppState) -> None:
         state.poller.stop.set()  # a run in progress ends after its current channel
     if state.podcast_poller is not None:
         state.podcast_poller.stop.set()
+    if state.mediathek_poller is not None:
+        state.mediathek_poller.stop.set()
     if state.scheduler is not None:
         state.scheduler.shutdown()
     if state.notifier is not None and state.notifier.alerter is not None:
