@@ -388,6 +388,16 @@
               <label class="field" for="sd-resolution" data-i18n="sd.resolution"></label>
               <select id="sd-resolution"></select>
             </div>
+            <div class="row">
+              <label class="field" for="sd-sponsorblock" data-i18n="sb.label"></label>
+              <select id="sd-sponsorblock"></select>
+              <p class="note" data-i18n="sd.sb_hint"></p>
+            </div>
+            <details id="sd-sb-details" class="skipped">
+              <summary data-i18n="sd.sb_categories"></summary>
+              <div id="sd-sb-categories"></div>
+              <p class="note" data-i18n="sd.sb_categories_note"></p>
+            </details>
             <h3 class="sched-kind" data-i18n="sd.channels"></h3>
             <div id="sd-channel-schedule"></div>
             <h3 class="sched-kind" data-i18n="sd.podcasts"></h3>
@@ -546,6 +556,11 @@
             <!-- the choices come from GET /api/youtube/options (#75) -->
             <select id="yt-resolution" name="max_height"></select>
             <p id="yt-resolution-note" class="note" data-i18n="yt.resolution_locked" hidden></p>
+          </div>
+          <div class="row" id="yt-sponsorblock-row" data-dlg="sponsorblock">
+            <label class="field" for="yt-sponsorblock" data-i18n="sb.label"></label>
+            <!-- the choices and the server default come from GET /api/youtube/options (#152) -->
+            <select id="yt-sponsorblock" name="sponsorblock"></select>
           </div>
           <div id="yt-audio-row" data-dlg="audio">
             <label class="checkbox" for="yt-audio">
@@ -815,6 +830,10 @@
     <div id="sub-settings-resolution-row" class="row">
       <label class="field" for="sub-settings-resolution" data-i18n="subs.resolution"></label>
       <select id="sub-settings-resolution"></select>
+    </div>
+    <div id="sub-settings-sponsorblock-row" class="row">
+      <label class="field" for="sub-settings-sponsorblock" data-i18n="sb.label"></label>
+      <select id="sub-settings-sponsorblock"></select>
     </div>
     <div id="sub-settings-schedule"></div>
     <p id="sub-settings-learned" class="note"></p>
@@ -1652,6 +1671,23 @@
     "sd.title": "Server-Standards für Abos",
     "sd.help": "Diese Werte gelten für jedes Abo ohne eigene Einstellung. Der Prüfmodus steht unter Experimentell. Sie wirken sofort.",
     "sd.resolution": "Standardauflösung für neue Videos",
+    "sb.label": "SponsorBlock",
+    "sb.mode.off": "Aus",
+    "sb.mode.mark": "Markieren (Kapitel)",
+    "sb.mode.remove": "Entfernen (herausschneiden)",
+    "sb.default_is": "Server-Standard ({mode})",
+    "sb.meta": "SponsorBlock: {value}",
+    "sb.cat.sponsor": "Sponsor",
+    "sb.cat.selfpromo": "Eigenwerbung",
+    "sb.cat.interaction": "Aufforderung zu Likes und Abos",
+    "sb.cat.intro": "Intro (optional)",
+    "sb.cat.outro": "Outro und Abspann (optional)",
+    "sb.cat.preview": "Vorschau und Rückblick (optional)",
+    "sb.cat.filler": "Füllsegmente (optional)",
+    "sd.sb_factory": "Werkseinstellung (Markieren)",
+    "sd.sb_hint": "Markieren schreibt die Sponsor-Abschnitte als Kapitel in die Datei, Entfernen schneidet sie heraus, ohne Neukodierung: die Schnitte liegen auf Keyframes, ein paar Sekunden daneben sind möglich. Die Abfrage geht über das VPN und nennt nur einen Teil des Hashes der Video-ID.",
+    "sd.sb_categories": "Kategorien für SponsorBlock",
+    "sd.sb_categories_note": "Gilt für alle Videos, auch für Audio und Podcast.",
     "sd.channels": "YouTube-Kanäle prüfen",
     "sd.podcasts": "Podcasts prüfen",
     "sd.save": "Standards speichern",
@@ -2455,6 +2491,23 @@
     "sd.title": "Server defaults for subscriptions",
     "sd.help": "These values apply to every subscription that has no setting of its own. The check mode is under Experimental. They take effect at once.",
     "sd.resolution": "Default resolution for new videos",
+    "sb.label": "SponsorBlock",
+    "sb.mode.off": "Off",
+    "sb.mode.mark": "Mark (chapters)",
+    "sb.mode.remove": "Remove (cut out)",
+    "sb.default_is": "Server default ({mode})",
+    "sb.meta": "SponsorBlock: {value}",
+    "sb.cat.sponsor": "Sponsor",
+    "sb.cat.selfpromo": "Self-promotion",
+    "sb.cat.interaction": "Interaction reminders (like and subscribe)",
+    "sb.cat.intro": "Intro (optional)",
+    "sb.cat.outro": "Outro and credits (optional)",
+    "sb.cat.preview": "Preview and recap (optional)",
+    "sb.cat.filler": "Filler tangents (optional)",
+    "sd.sb_factory": "Factory setting (Mark)",
+    "sd.sb_hint": "Mark writes the sponsor segments into the file as chapters, Remove cuts them out without re-encoding: the cuts sit on keyframes, a few seconds off are possible. The lookup goes through the VPN and names only a part of the video id's hash.",
+    "sd.sb_categories": "SponsorBlock categories",
+    "sd.sb_categories_note": "Applies to every video, audio and podcast too.",
     "sd.channels": "Check YouTube channels",
     "sd.podcasts": "Check podcasts",
     "sd.save": "Save defaults",

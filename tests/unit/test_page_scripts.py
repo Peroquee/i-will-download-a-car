@@ -3199,6 +3199,7 @@ def test_saving_server_defaults_and_none_send_null_and_empty():
         "poll_at": None,
         "poll_mode": None,
         "max_height": None,
+        "sponsorblock": None,  # follows the server default (#152)
     }
     none = settings_page(
         [
@@ -3248,7 +3249,13 @@ def test_a_custom_interval_is_checked_before_it_is_sent():
     assert out["reads"]["#sub-settings-minutes"]["hidden"] is False
     assert out["reads"]["#sub-settings-error"]["text"] == "Enter whole minutes from 15 to 1440."
     assert [b for b in sent_bodies(out, "PATCH", "/api/subscriptions/5")] == [
-        {"poll_minutes": 20, "poll_at": None, "poll_mode": None, "max_height": 720}
+        {
+            "poll_minutes": 20,
+            "poll_at": None,
+            "poll_mode": None,
+            "max_height": 720,
+            "sponsorblock": None,
+        }
     ], "only the valid one was sent"
 
 
@@ -3373,6 +3380,7 @@ def test_the_admin_defaults_panel_shows_the_values_and_saves_them():
     assert reads["#sd-smart_base_minutes"]["value"] == "360"
     assert sent_body(out, "PATCH", "/api/settings/defaults") == {
         "max_height": 480,
+        "sponsorblock": None,  # the factory setting (#152)
         "subscription_poll_minutes": 60,
         "subscription_poll_at": None,
         "podcast_poll_minutes": None,

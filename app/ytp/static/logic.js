@@ -101,7 +101,7 @@
   /* target: "video" (the default), "podcast" or "music"; audioOnly means nothing for a video.
      maxHeight is the chosen cap (0 = best); audio-only and podcast downloads ignore it.
      highPriority starts the job before normal queued downloads (#51). */
-  function youtubePayload(link, channel, title, target, audioOnly, album, maxHeight, highPriority) {
+  function youtubePayload(link, channel, title, target, audioOnly, album, maxHeight, highPriority, sponsorblock) {
     var body = { url: String(link).trim(), channel: String(channel).trim(), title: String(title).trim() };
     if (target === "podcast" || target === "music") {
       body.target = target;
@@ -112,6 +112,7 @@
     if (target !== "podcast" && !audioOnly && maxHeight != null && String(maxHeight).trim() !== "") {
       body.max_height = toNumber(maxHeight);
     }
+    if (sponsorblock) body.sponsorblock = sponsorblock;   // empty = the server default (#152)
     if (highPriority) body.high_priority = true;
     return body;
   }
@@ -1156,6 +1157,7 @@
       var audio = v.target !== "video" && !!v.audioOnly;
       names = ["target", "channel", "allvideos", "title", "duration"];
       if (v.target !== "podcast" && !audio) names.push("resolution");
+      names.push("sponsorblock");   // every target: video, podcast and music (#152)
       if (v.target !== "video") names.push("audio");
       if (v.target === "music") names.push("album");
       if (v.target !== "music") {
@@ -1231,7 +1233,7 @@
     if (kind === "video") {
       var requests = [{
         role: "download", path: "/api/youtube/download",
-        body: youtubePayload(v.link, v.channel, v.title, v.target, v.audioOnly, v.album, v.maxHeight, v.highPriority),
+        body: youtubePayload(v.link, v.channel, v.title, v.target, v.audioOnly, v.album, v.maxHeight, v.highPriority, v.sponsorblock),
       }];
       if (v.followed && v.target !== "music") {
         if (v.whole && !backcatalogActive(v.followed.run)) {
@@ -1284,6 +1286,21 @@
       if (o.maxHeight != null) body.max_height = o.maxHeight;
     }
     return body;
+  }
+
+  /* SponsorBlock (#152). The modes the server offers, in its order; unknown ones are dropped. */
+  var SPONSORBLOCK_MODES = ["off", "mark", "remove"];
+  function sponsorblockModes(choices) {
+    var list = Array.isArray(choices) ? choices.filter(function (m) { return SPONSORBLOCK_MODES.indexOf(m) >= 0; }) : [];
+    return list.length ? list : SPONSORBLOCK_MODES.slice();
+  }
+
+  /* The categories to send for the checked boxes: null (back to the server's own list) when they are
+     exactly the default ones, else the list in the fixed order. `all` is the fixed order of every box. */
+  function sponsorblockCategoriesBody(checked, defaults, all) {
+    var chosen = all.filter(function (name) { return checked.indexOf(name) >= 0; });
+    var same = chosen.length === defaults.length && chosen.every(function (name) { return defaults.indexOf(name) >= 0; });
+    return same ? null : chosen;
   }
 
   /* What is wrong with a channel subscription's "older videos" (the field, as text): {backfill: key}. */
@@ -1375,6 +1392,9 @@
     youtubePayload: youtubePayload,
     subscribePayload: subscribePayload,
     searchSubscribePayload: searchSubscribePayload,
+    sponsorblockModes: sponsorblockModes,
+    sponsorblockCategoriesBody: sponsorblockCategoriesBody,
+    SPONSORBLOCK_MODES: SPONSORBLOCK_MODES,
     subscribeErrors: subscribeErrors,
     clientErrors: clientErrors,
     serverErrors: serverErrors,

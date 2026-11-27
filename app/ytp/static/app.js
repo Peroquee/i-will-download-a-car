@@ -28,6 +28,8 @@
   var ytDefaultMaxHeight = null;   // the account's effective default resolution (#47, #65)
   var ytCanChoose = true;          // the admin's resolution right for this account (#65)
   var ytChoices = [];              // the resolution choices the server offers (#75)
+  var sbMode = "mark";             // what a download without a choice does (the server default, #152)
+  var sbChoices = L.SPONSORBLOCK_MODES.slice();
 
   /* A form of this page is NEVER submitted natively (it would send the pasted link in the address
      and create no job): whatever else fails, this guard is the first thing that runs. */
@@ -393,9 +395,30 @@
     }
   }
 
+  /* SponsorBlock (#152): a select with the modes the server offers; `firstLabel` adds the empty
+     "server default (mark)" choice in front. The current value is kept while it is still there. */
+  function fillSponsorSelect(select, firstLabel) {
+    if (!select) return;
+    var keep = select.value;
+    select.textContent = "";
+    if (firstLabel != null) select.appendChild(optionEl("", firstLabel));
+    sbChoices.forEach(function (mode) { select.appendChild(optionEl(mode, t("sb.mode." + mode))); });
+    select.value = keep;
+  }
+
+  function sbDefaultLabel() { return t("sb.default_is", { mode: t("sb.mode." + sbMode) }); }
+
+  /* The mode the dialog sends: nothing while it says "server default". */
+  function ytSponsorblock() {
+    var value = String($("yt-sponsorblock").value);
+    return value === "" ? null : value;
+  }
+
   /* The selects that are not rebuilt by their own render function: the input form and the
      subscription row. auth.js refills the two account-menu ones. */
   function refreshResolutionSelects() {
+    fillSponsorSelect($("yt-sponsorblock"), sbDefaultLabel());
+    fillSponsorSelect($("sub-settings-sponsorblock"), sbDefaultLabel());
     fillResolutionSelect($("yt-resolution"), null);
     ensureResolutionOption($("yt-resolution"), ytDefaultMaxHeight);
     fillResolutionSelect($("yt-sub-resolution"), t("subs.resolution_default"));
@@ -411,7 +434,12 @@
       ytDefaultMaxHeight = data.max_height;
       ytCanChoose = data.can_choose !== false;
       ytChoices = L.resolutionChoices(data.choices);
+      if (data.sponsorblock && typeof data.sponsorblock.mode === "string") {
+        sbMode = L.SPONSORBLOCK_MODES.indexOf(data.sponsorblock.mode) >= 0 ? data.sponsorblock.mode : "mark";
+        sbChoices = L.sponsorblockModes(data.sponsorblock.choices);
+      }
       refreshResolutionSelects();
+      $("yt-sponsorblock").disabled = !ytCanChoose;
       var select = $("yt-resolution");
       select.value = String(data.max_height);
       select.disabled = !ytCanChoose;
@@ -745,7 +773,7 @@
       return {
         link: dlLink, target: ytTarget(), audioOnly: ytAudioOnly(),
         channel: $("f-channel").value, title: $("f-yt-title").value, album: $("f-yt-album").value,
-        maxHeight: ytMaxHeight(), highPriority: highPriority,
+        maxHeight: ytMaxHeight(), highPriority: highPriority, sponsorblock: ytSponsorblock(),
         subscribe: wantsSubscription(), backfill: $("yt-backfill").value, subMaxHeight: ytSubscriptionMaxHeight(),
         whole: $("yt-whole").checked, followed: dlFollowed,
       };
@@ -1548,6 +1576,7 @@
     }
     if (sub.kind !== "podcast") {
       metaText += " \u00b7 " + t("subs.resolution_meta", { value: resolutionLabel(sub.max_height) });
+      if (sub.sponsorblock) metaText += " \u00b7 " + t("sb.meta", { value: t("sb.mode." + sub.sponsorblock) });
     }
     metaText += " \u00b7 " + t("subs.schedule_meta", { value: scheduleSummary(sub) });
     meta.textContent = metaText;
@@ -2005,6 +2034,7 @@
     var may = mayChangeSettings();
     $("sub-settings-title").textContent = t("sched.title", { name: subName(settingsFor) });
     $("sub-settings-resolution-row").hidden = !channel;
+    $("sub-settings-sponsorblock-row").hidden = !channel;
     if (channel) fillSettingsResolution();
     settingsControls.relabel();
     $("sub-settings-learned").textContent = learnedText(settingsFor);
@@ -2014,6 +2044,7 @@
     $("sub-settings-readonly").hidden = may;
     $("sub-settings-save").hidden = !may;
     $("sub-settings-resolution").disabled = !may;
+    $("sub-settings-sponsorblock").disabled = !may;
     settingsControls.disable(!may);
     $("sub-settings-save").disabled = settingsBusy;
   }
@@ -2031,6 +2062,8 @@
       if (settingsKind() === "channel") {
         fillSettingsResolution();
         $("sub-settings-resolution").value = sub.max_height == null ? "" : String(sub.max_height);
+        fillSponsorSelect($("sub-settings-sponsorblock"), sbDefaultLabel());
+        $("sub-settings-sponsorblock").value = sub.sponsorblock == null ? "" : sub.sponsorblock;
       }
       settingsControls.fill(
         sub.poll_minutes == null ? null : sub.poll_minutes,
@@ -2074,6 +2107,8 @@
     if (settingsKind() === "channel") {
       var height = $("sub-settings-resolution").value;
       body.max_height = height === "" ? null : Number(height);
+      var mode = $("sub-settings-sponsorblock").value;
+      body.sponsorblock = mode === "" ? null : mode;
     }
     settingsBusy = true;
     settingsError("");
@@ -2112,10 +2147,50 @@
   var subsDirty = false;         // the admin is editing the subscription panel
   var smartDirty = false;        // the admin is editing the experimental panel
 
+  /* The SponsorBlock part of the panel (#152): the mode and one checkbox per category (the three that
+     are on by default first, then the optional ones). The boxes are rebuilt for the language and keep
+     what the admin has ticked while they are editing. */
+  function sbCategoryNames() {
+    var limits = defaultsData && defaultsData.limits && defaultsData.limits.sponsorblock_categories;
+    return limits ? limits.default.concat(limits.optional) : [];
+  }
+
+  function checkedSbCategories() {
+    var box = $("sd-sb-categories");
+    return Array.prototype.filter.call(box.querySelectorAll("input"), function (input) { return input.checked; })
+      .map(function (input) { return input.value; });
+  }
+
+  function renderSbCategories() {
+    var box = $("sd-sb-categories");
+    if (!box || !defaultsData) return;
+    var names = sbCategoryNames();
+    var keep = subsDirty && box.children.length ? checkedSbCategories() : null;
+    var chosen = keep || defaultsData.sponsorblock_categories || [];
+    box.textContent = "";
+    names.forEach(function (name) {
+      var label = document.createElement("label");
+      label.className = "checkbox";
+      label.setAttribute("for", "sd-sb-" + name);
+      var input = document.createElement("input");
+      input.type = "checkbox";
+      input.id = "sd-sb-" + name;
+      input.value = name;
+      input.checked = chosen.indexOf(name) >= 0;
+      var text = document.createElement("span");
+      text.textContent = t("sb.cat." + name);
+      label.appendChild(input);
+      label.appendChild(text);
+      box.appendChild(label);
+    });
+  }
+
   function fillServerDefaults() {
     if (!defaultsData || !serverForms) return;
     var custom = defaultsData.custom || {};
     $("sd-resolution").value = custom.max_height ? String(defaultsData.max_height) : "";
+    $("sd-sponsorblock").value = custom.sponsorblock ? defaultsData.sponsorblock : "";
+    renderSbCategories();
     serverForms.channel.fill(
       custom.subscription_poll_minutes ? defaultsData.subscription_poll_minutes : null,
       custom.subscription_poll_at ? defaultsData.subscription_poll_at : null,
@@ -2140,6 +2215,7 @@
       serverForms.podcast.relabel();
     }
     fillResolutionSelect($("sd-resolution"), t("sched.initial"));
+    fillSponsorSelect($("sd-sponsorblock"), t("sd.sb_factory"));
     $("sd-rule").textContent = t("sched.rule");
     if (first || !subsDirty) fillServerDefaults();
   }
@@ -2193,8 +2269,13 @@
     var result = $("sd-result");
     if (bad) { result.className = "result bad"; result.textContent = t(bad.error, bad.vars); return; }
     var height = $("sd-resolution").value;
+    var chosenMode = $("sd-sponsorblock").value;
+    var limits = defaultsData && defaultsData.limits && defaultsData.limits.sponsorblock_categories;
     var body = {
       max_height: height === "" ? null : Number(height),
+      sponsorblock: chosenMode === "" ? null : chosenMode,
+      sponsorblock_categories: limits
+        ? L.sponsorblockCategoriesBody(checkedSbCategories(), limits.default, sbCategoryNames()) : undefined,
       subscription_poll_minutes: channel.poll_minutes,
       subscription_poll_at: channel.poll_at,
       podcast_poll_minutes: podcast.poll_minutes,
@@ -2205,6 +2286,8 @@
       if (reply.status === 200) {
         defaultsData = reply.data;
         subsDirty = false;
+        if (defaultsData.sponsorblock) sbMode = defaultsData.sponsorblock;   // the dialogs name the new default
+        refreshResolutionSelects();
         renderServerDefaults();
         result.className = "result ok";
         result.textContent = t("sd.saved");
