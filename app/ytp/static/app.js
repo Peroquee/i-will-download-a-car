@@ -1590,6 +1590,10 @@
     if (!answer) return;
     if (!answer.episodes.length) { list.appendChild(el("li", "job-meta", t("subs.mt_episodes_none"))); return; }
     answer.episodes.forEach(function (item) { list.appendChild(el("li", null, mediathekEpisodeLine(item))); });
+    var all = L.mediathekTaken(answer.counts);   // what the toggle's number says; the list shows the newest of them
+    if (all > answer.episodes.length) {
+      list.appendChild(el("li", "job-meta", t("subs.mt_episodes_newest", { shown: answer.episodes.length, n: all })));
+    }
   }
 
   function mediathekExtras(li, sub) {
@@ -1598,9 +1602,9 @@
     var skipped = L.mediathekSkipped(sub.skipped_by);
     if (skipped.length) {
       var what = skipped.map(function (pair) { return t("mt.reason." + pair[0]) + " " + pair[1]; }).join(", ");
-      li.appendChild(el("p", "job-meta", t("subs.mt_skipped", { what: what })));
+      li.appendChild(el("div", "job-meta", t("subs.mt_skipped", { what: what })));
     }
-    var taken = sub.episodes ? sub.episodes.queued + sub.episodes.todo + sub.episodes.gone : 0;
+    var taken = L.mediathekTaken(sub.episodes);
     if (!taken) return;
     var details = el("details", "skipped mt-episodes");
     details.id = "mt-episodes-" + sub.id;

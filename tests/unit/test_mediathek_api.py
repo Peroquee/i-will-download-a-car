@@ -445,6 +445,22 @@ def test_the_episodes_list_shows_what_was_taken_newest_first_and_only_counts_the
     assert "http" not in str(body)  # no address is ever part of it
 
 
+def test_the_number_of_taken_episodes_is_what_the_list_can_show(app):
+    """The toggle says queued + waiting + gone; the list has exactly that many entries."""
+    alice = who(app)
+    sub = subscribe(alice, mode="all").json()
+    app.fake.items = [
+        make_item("gone000002", "Fort", published=BASE + 700 * 86400),
+        *app.fake.items,
+    ]
+    alice.post(f"/api/mediathek/{sub['id']}/poll")
+    (entry,) = alice.get("/api/mediathek").json()["mediathek"]
+    taken = entry["episodes"]["queued"] + entry["episodes"]["todo"] + entry["episodes"]["gone"]
+    listed = alice.get(f"/api/mediathek/{sub['id']}/episodes?limit=30").json()["episodes"]
+    assert taken > 0
+    assert len(listed) == taken
+
+
 def test_the_episodes_list_is_for_followers_and_admins_only(app):
     alice, bob = who(app, "alice"), who(app, "bob")
     sub = subscribe(alice).json()

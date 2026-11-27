@@ -614,3 +614,47 @@ def test_every_text_of_the_programme_panel_exists_in_both_languages():
     for lang in ("de", "en"):
         for name in names:
             assert f"subs.bc_{name}_programme" in texts[lang], (lang, name)
+
+
+# --- the number of the toggle is what the list shows --------------------------------------------------
+
+
+def episode_rows(n, state="queued"):
+    return [
+        {"title": f"Folge {i}", "season": None, "episode": None, "state": state, "job_id": None}
+        for i in range(n)
+    ]
+
+
+@needs_node
+def test_the_number_of_the_toggle_is_queued_plus_waiting_plus_gone_and_the_list_shows_them():
+    counts = {"queued": 3, "todo": 1, "gone": 2, "skipped": 9}  # the skipped ones are only counted
+    out = subs_page(
+        [
+            {"toggle": "#mt-episodes-7"},
+            {"read": "#mt-episodes-7 summary"},
+            {"count": "#mt-episodes-7 li"},
+            {"read": "#mt-episodes-7"},
+        ],
+        answers={"/api/mediathek/7/episodes": {"episodes": episode_rows(6), "counts": counts}},
+    )
+    assert out["reads"]["#mt-episodes-7 summary"]["text"] == "Episodes (6)"
+    assert out["counts"]["#mt-episodes-7 li"] == 6
+    assert "Showing the newest" not in out["reads"]["#mt-episodes-7"]["text"]
+
+
+@needs_node
+def test_a_list_that_is_cut_says_how_many_of_how_many_it_shows():
+    counts = {"queued": 3, "todo": 1, "gone": 2, "skipped": 0}
+    out = subs_page(
+        [{"toggle": "#mt-episodes-7"}, {"read": "#mt-episodes-7"}],
+        answers={"/api/mediathek/7/episodes": {"episodes": episode_rows(3), "counts": counts}},
+    )
+    assert "Showing the newest 3 of 6." in out["reads"]["#mt-episodes-7"]["text"]
+
+
+@needs_node
+def test_the_taken_count_of_logic_ignores_what_is_only_counted():
+    assert logic("L.mediathekTaken({queued: 3, todo: 1, gone: 2, skipped: 9})") == 6
+    assert logic("L.mediathekTaken(null)") == 0
+    assert logic("L.mediathekTaken({})") == 0

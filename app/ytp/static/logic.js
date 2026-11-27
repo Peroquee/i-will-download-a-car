@@ -1351,6 +1351,13 @@
     return body;
   }
 
+  /* The episodes a subscription has taken, which is what its list can show: queued + waiting + gone
+     (filtered and older ones are only counted elsewhere). `counts` is the server's {todo, queued, skipped, gone}. */
+  function mediathekTaken(counts) {
+    var c = counts || {};
+    return (c.queued || 0) + (c.todo || 0) + (c.gone || 0);
+  }
+
   /* The question of the dialog from the preview's answer: {key, vars}. `count` is what the filters
      would take, `truncated` says the programme has more hits than were read (1000 at most). */
   function mediathekQuestion(preview) {
@@ -1466,6 +1473,7 @@
     mediathekChoices: mediathekChoices,
     mediathekSubscribeBody: mediathekSubscribeBody,
     mediathekQuestion: mediathekQuestion,
+    mediathekTaken: mediathekTaken,
     mediathekSkipped: mediathekSkipped,
     mediathekIntervalValue: mediathekIntervalValue,
     subscribeErrors: subscribeErrors,

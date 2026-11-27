@@ -1055,4 +1055,4 @@ dialog.mt-dialog { width: min(560px, calc(100% - 32px)); }
 .mt-choices { margin: 0 0 8px; }
 .mt-filters { margin-top: 12px; }
 .mt-filters summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; }
-.mt-gone { margin: 4px 0; }
+.mt-gone { margin: 0; }   /* the row's own gap spaces the lines */
