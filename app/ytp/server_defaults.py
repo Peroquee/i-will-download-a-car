@@ -19,18 +19,21 @@ Subscriptions have their own values too (`subscriptions.max_height`, `.poll_minu
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import tzinfo
 
-from . import poll_schedule, resolution
+from . import poll_schedule, resolution, sponsorblock
 from .config import Settings
 from .db import Database
 
 logger = logging.getLogger(__name__)
 
 KEY_MAX_HEIGHT = "default.max_height"
+KEY_SPONSORBLOCK = "default.sponsorblock"  # off | mark | remove (#152)
+KEY_SPONSORBLOCK_CATEGORIES = "default.sponsorblock_categories"  # JSON list
 KEY_MINUTES = {"channel": "default.channel_poll_minutes", "podcast": "default.podcast_poll_minutes"}
 KEY_AT = {"channel": "default.channel_poll_at", "podcast": "default.podcast_poll_at"}
 KEY_MODE = "default.poll_mode"
@@ -52,6 +55,8 @@ SMART_LIMITS = {
 # The names of the API (PATCH /api/settings/defaults) and what each one means.
 FIELDS = (
     "max_height",
+    "sponsorblock",
+    "sponsorblock_categories",
     "subscription_poll_minutes",
     "subscription_poll_at",
     "podcast_poll_minutes",
@@ -122,6 +127,32 @@ class ServerDefaults:
     def max_height(self) -> int:
         return self._max_height(self._stored())
 
+    @staticmethod
+    def _sponsorblock(stored: dict[str, str]) -> str:
+        raw = stored.get(KEY_SPONSORBLOCK)
+        return raw if sponsorblock.valid_mode(raw) else sponsorblock.DEFAULT_MODE  # type: ignore[return-value]
+
+    @staticmethod
+    def _sponsorblock_categories(stored: dict[str, str]) -> tuple[str, ...]:
+        raw = stored.get(KEY_SPONSORBLOCK_CATEGORIES)
+        if raw is not None:
+            try:
+                found = sponsorblock.normalise_categories(json.loads(raw))
+            except ValueError:
+                found = None
+            if found is not None:
+                return found
+        return sponsorblock.DEFAULT_CATEGORIES
+
+    def sponsorblock_mode(self) -> str:
+        """The server-wide SponsorBlock mode (#152): off, mark (the factory default) or remove."""
+        return self._sponsorblock(self._stored())
+
+    def sponsorblock_default(self) -> tuple[str, tuple[str, ...]]:
+        """(mode, categories) the downloads follow unless a job or a subscription says otherwise."""
+        stored = self._stored()
+        return self._sponsorblock(stored), self._sponsorblock_categories(stored)
+
     def _mode(self, stored: dict[str, str]) -> str:
         raw = stored.get(KEY_MODE)
         return raw if raw in poll_schedule.MODES else DEFAULT_MODE
@@ -150,6 +181,8 @@ class ServerDefaults:
         stored = self._stored()
         return {
             "max_height": self._max_height(stored),
+            "sponsorblock": self._sponsorblock(stored),
+            "sponsorblock_categories": list(self._sponsorblock_categories(stored)),
             "subscription_poll_minutes": self._minutes("channel", stored),
             "subscription_poll_at": self._at("channel", stored),
             "podcast_poll_minutes": self._minutes("podcast", stored),
@@ -158,6 +191,8 @@ class ServerDefaults:
             **{name: self._smart(name, stored) for name in SMART_LIMITS},
             "custom": {
                 "max_height": KEY_MAX_HEIGHT in stored,
+                "sponsorblock": KEY_SPONSORBLOCK in stored,
+                "sponsorblock_categories": KEY_SPONSORBLOCK_CATEGORIES in stored,
                 "subscription_poll_minutes": KEY_MINUTES["channel"] in stored,
                 "subscription_poll_at": KEY_AT["channel"] in stored,
                 "podcast_poll_minutes": KEY_MINUTES["podcast"] in stored,
@@ -168,6 +203,11 @@ class ServerDefaults:
             "timezone": poll_schedule.zone_name(self.zone),
             "limits": {
                 "choices": list(resolution.MAX_HEIGHTS),
+                "sponsorblock_modes": list(sponsorblock.MODES),
+                "sponsorblock_categories": {
+                    "default": list(sponsorblock.DEFAULT_CATEGORIES),
+                    "optional": list(sponsorblock.OPTIONAL_CATEGORIES),
+                },
                 "min_minutes": dict(poll_schedule.MIN_MINUTES),
                 "max_minutes": poll_schedule.MAX_MINUTES,
                 "modes": list(poll_schedule.MODES),
@@ -202,6 +242,20 @@ class ServerDefaults:
                 if value is not None and not valid:
                     raise Invalid(f"{field} must be a whole number from {low} to {high}")
                 plan[field] = (KEY_SMART[field], None if value is None else str(value))
+                continue
+            if field == "sponsorblock":
+                if value is not None and not sponsorblock.valid_mode(value):
+                    raise Invalid(sponsorblock.DETAIL_MODE)
+                plan[field] = (KEY_SPONSORBLOCK, value)
+                continue
+            if field == "sponsorblock_categories":
+                found = None if value is None else sponsorblock.normalise_categories(value)
+                if value is not None and found is None:
+                    raise Invalid(sponsorblock.DETAIL_CATEGORIES)
+                plan[field] = (
+                    KEY_SPONSORBLOCK_CATEGORIES,
+                    None if found is None else json.dumps(list(found)),
+                )
                 continue
             if field == "max_height":
                 if value is not None and not resolution.valid(value):

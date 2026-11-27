@@ -61,6 +61,29 @@ def normalise_categories(value: object) -> tuple[str, ...] | None:
     return tuple(name for name in CATEGORIES if name in value)
 
 
+# The right to choose is the one of the resolution (#47, #65).
+NOT_ALLOWED = "you may not choose the SponsorBlock mode; your account uses the server default"
+
+
+class NotAllowed(Exception):
+    """The account may not choose a SponsorBlock mode and asked for a different one."""
+
+
+def for_download(*, allowed: bool, chosen: str | None, server_default: str) -> str | None:
+    """The mode to store in a job; None means "the server default at the time it runs".
+
+    A choice is used only when the account may choose (or when it is the server default anyway:
+    sending the same value changes nothing); otherwise `NotAllowed` says why the request is refused
+    instead of silently ignoring the value. Same shape as `resolution.for_download`."""
+    if chosen is None:
+        return None
+    if allowed:
+        return chosen
+    if chosen != server_default:
+        raise NotAllowed(NOT_ALLOWED)
+    return None
+
+
 @dataclass(frozen=True)
 class Plan:
     """What one download does about SponsorBlock: `mode` is "mark" or "remove" (Off has no plan)."""

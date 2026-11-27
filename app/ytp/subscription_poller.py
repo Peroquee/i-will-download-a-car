@@ -327,6 +327,7 @@ class SubscriptionPoller:
                 audio_only=sub.audio_only,
                 # The channel's own cap (#65); None = the server default.
                 max_height=sub.max_height,
+                sponsorblock=sub.sponsorblock,  # None = the server default (#152)
                 published=published_day.date().isoformat() if published_day else None,
                 from_subscription=True,
             )

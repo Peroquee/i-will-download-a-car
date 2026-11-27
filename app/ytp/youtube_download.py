@@ -345,6 +345,7 @@ class YoutubeDownloader:
         proxy: str = "",
         max_height: int = 1080,
         max_height_source: Callable[[], int] | None = None,
+        sponsorblock_source: Callable[[], tuple[str, tuple[str, ...]]] | None = None,
         socket_timeout: float = 20.0,
         download: Callable[[str, dict[str, Any]], dict[str, Any]] = _download_with_ytdlp,
         min_free_bytes: int = MIN_FREE_BYTES,
@@ -355,6 +356,7 @@ class YoutubeDownloader:
     ):
         self.proxy = proxy
         self.max_height = max_height
+        self._sponsorblock_source = sponsorblock_source  # (mode, categories) of the server (#152)
         # The server-wide default can change while the app runs (#79): ask for it at each download.
         self._max_height_source = max_height_source
         self._socket_timeout = socket_timeout
@@ -364,6 +366,14 @@ class YoutubeDownloader:
         self._stall = stall_seconds
         self._deadline = deadline_seconds
         self._clock = clock
+
+    def _sponsorblock_plan(self, mode: str | None) -> sponsorblock.Plan | None:
+        """What this download does about SponsorBlock (#152): the job's own mode, else the server's
+        default; the categories are the server's. A downloader without a source (a test) is Off."""
+        if self._sponsorblock_source is None:
+            return None
+        default_mode, categories = self._sponsorblock_source()
+        return sponsorblock.plan_for(mode if mode is not None else default_mode, categories)
 
     def _default_height(self) -> int:
         return self.max_height if self._max_height_source is None else self._max_height_source()
@@ -378,7 +388,7 @@ class YoutubeDownloader:
         max_height: int | None = None,
         cancel: CancelToken | None = None,
         rate_limit: int | None = None,
-        sponsorblock_plan: sponsorblock.Plan | None = None,
+        sponsorblock: str | None = None,
     ) -> Downloaded:
         """Download into `workdir` (created fresh). Raises ProbeError or DownloadFailed.
 
@@ -417,7 +427,7 @@ class YoutubeDownloader:
                 audio_only=audio_only,
                 cookie_file=cookie_copy,
                 rate_limit=rate_limit,
-                sponsorblock_plan=sponsorblock_plan,
+                sponsorblock_plan=self._sponsorblock_plan(sponsorblock),
             )
             marker = _CANCEL.set(cancel)
             try:

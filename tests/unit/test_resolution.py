@@ -210,6 +210,7 @@ def test_the_options_show_the_effective_default_and_the_right(app_client):
         "max_height": 720,
         "choices": [0, 2160, 1440, 1080, 720, 480, 360],
         "can_choose": True,
+        "sponsorblock": {"mode": "mark", "choices": ["off", "mark", "remove"]},  # #152
     }
     accounts.set_resolution_settings(app_client.app.state.db, alice.id, can_set_resolution=False)
     assert browser.get("/api/youtube/options").json()["can_choose"] is False

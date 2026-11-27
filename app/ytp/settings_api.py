@@ -21,6 +21,11 @@ keeps working unchanged. A saved value takes effect at once, without a restart.
 Fields (PATCH; `null` = back to the environment's value):
 
 * `max_height`: 0 (best) or one of 2160, 1440, 1080, 720, 480, 360.
+* `sponsorblock` (#152): "off", "mark" (the default: the sponsor segments of a YouTube video become
+  chapters) or "remove" (they are cut out, as a stream copy: no re-encoding, so the cuts sit on
+  keyframes). `sponsorblock_categories`: a list of "sponsor", "selfpromo", "interaction" (the
+  default) and the optional "intro", "outro", "preview", "filler"; an empty list looks for nothing.
+  The lookup goes through the VPN proxy with a hash prefix of the video id (docs/youtube.md).
 * `subscription_poll_minutes` / `podcast_poll_minutes`: 0 = paused, or 15..1440 (channels) and
   30..1440 (podcasts) minutes: how often a feed is looked at.
 * `poll_mode` (#80): `smart` (the default: check around the learned publishing times) or `fixed`.

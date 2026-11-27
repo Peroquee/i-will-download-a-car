@@ -185,6 +185,7 @@ def test_a_new_database_gets_the_initial_schema(database):
         "poll_errors",
         "history_checked_at",
         "logo_fetched_at",  # #133
+        "sponsorblock",  # #152
     ]
 
 

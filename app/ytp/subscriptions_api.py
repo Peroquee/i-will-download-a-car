@@ -25,12 +25,16 @@ POST /api/subscriptions
 
 PATCH /api/subscriptions/{id}
     One or more of {"max_height": 720|null, "poll_minutes": 120|0|null, "poll_at": "06:00"|""|null,
-    "poll_mode": "smart"|"fixed"|null} (#65, #79, #80); null = follow the server default
+    "poll_mode": "smart"|"fixed"|null, "sponsorblock": "off"|"mark"|"remove"|null}
+    (#65, #79, #80, #152); null = follow the server default
     (`GET /api/settings/defaults`).
     * `poll_mode` (#80): `smart` checks around the times the channel usually publishes (learned
       from its history) and falls back to `poll_minutes`/`poll_at` while the pattern is unknown;
       `fixed` uses only the interval and start time. Smart is the server default.
     * `max_height`: the cap for new videos (see above).
+    * `sponsorblock` (#152): "off", "mark" (the sponsor segments become chapters) or "remove"
+      (they are cut out) for this channel's new videos; null = the server default. The same right
+      as the resolution (403 without it).
     * `poll_minutes`: how often the channel's feed is looked at; 0 = paused (only "check now"
       looks at it), otherwise 15..1440 minutes.
     * `poll_at`: an optional start time of day, "HH:MM" in the server's time zone, that anchors
@@ -96,6 +100,7 @@ from . import (
     resolution,
     seen_videos,
     skipped_videos,
+    sponsorblock,
     subscriptions,
 )
 from .apiutil import PROBE_STATUS, followed_view, logo_response, may_use, problem, smart_views
@@ -231,12 +236,16 @@ async def update_subscription(subscription_id: int, request: Request) -> JSONRes
         or not data
         or not set(data) <= set(subscriptions.SETTINGS_COLUMNS)
     ):
-        return problem(422, "send max_height, poll_minutes and/or poll_at")
+        return problem(422, "send max_height, poll_minutes, poll_at and/or sponsorblock")
     changes: dict[str, object] = {}
     if "max_height" in data:
         if data["max_height"] is not None and not resolution.valid(data["max_height"]):
             return problem(400, resolution.DETAIL)
         changes["max_height"] = data["max_height"]
+    if "sponsorblock" in data:  # #152: off | mark | remove, null = the server default
+        if data["sponsorblock"] is not None and not sponsorblock.valid_mode(data["sponsorblock"]):
+            return problem(400, sponsorblock.DETAIL_MODE)
+        changes["sponsorblock"] = data["sponsorblock"]
     try:
         changes.update(poll_schedule.check_poll_fields("channel", data))
     except ValueError as error:
@@ -244,7 +253,9 @@ async def update_subscription(subscription_id: int, request: Request) -> JSONRes
     if not resolution.may_choose(account.is_admin, account.can_set_resolution):
         return problem(
             403,
-            resolution.NOT_ALLOWED if "max_height" in changes else resolution.SETTINGS_NOT_ALLOWED,
+            resolution.NOT_ALLOWED
+            if "max_height" in changes or "sponsorblock" in changes
+            else resolution.SETTINGS_NOT_ALLOWED,
         )
     fresh = await asyncio.to_thread(subscriptions.update_settings, db, subscription_id, changes)
     if fresh is None:
