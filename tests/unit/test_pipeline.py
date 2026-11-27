@@ -87,39 +87,43 @@ def test_the_ui_and_integration_jobs_do_not_wait_for_the_unit_job(level):
     assert resolved(JOBS[f"test:{level}"]).get("needs") == []
 
 
-def test_the_unit_job_runs_on_two_processes_by_file():
-    script = script_text(resolved(JOBS["test:unit"]))
-    assert "-n 2" in script
-    assert "--dist loadfile" in script, "a file stays on one process (its tests share module state)"
+def test_the_unit_job_runs_on_two_nodes_each_in_one_process():
+    """The job container's memory limit (1.2 GB) is below what one process over every unit test
+    needs (about 1.5 GB), and two xdist workers in one container need twice that: so the job is
+    split over two GitLab nodes, each with half of the test FILES (tests/helpers/ci_split.py) in
+    ONE process."""
+    job = resolved(JOBS["test:unit"])
+    assert job["parallel"] == 2
+    script = script_text(job)
+    assert "-n " not in script.replace("-ra", ""), "no xdist: one process per node"
+    assert "--dist" not in script
+    assert "pytest tests/unit $PYTEST_COMMON" in script
 
 
 def test_a_hung_unit_job_cannot_hold_the_serial_runner():
-    """A killed xdist worker once left the job at 99 % for 15+ minutes: a timeout ends it, a
-    timeout is not retried (the default retry would hold the runner twice as long), and a worker
-    that dies a second time fails the run at once."""
+    """A hung node ends by its timeout, a timeout is not retried (the default retry would hold the
+    runner twice as long); the guard applies to every node of the split."""
     job = resolved(JOBS["test:unit"])
     assert job["timeout"] == "30m"
     assert "stuck_or_timeout_failure" not in job["retry"]["when"]
     assert job["retry"]["max"] == 1
-    assert "--max-worker-restart=1" in script_text(job)
-    assert "-n 2" in script_text(job)  # processes and test selection are unchanged
-    assert "--dist loadfile" in script_text(job)
 
 
-def test_the_unit_job_logs_its_memory_before_and_after_the_tests_and_keeps_the_result():
+def test_every_node_logs_its_memory_before_and_after_the_tests_and_keeps_the_result():
     job = resolved(JOBS["test:unit"])
     lines = script_text(job).splitlines()
     before = "cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.peak 2>/dev/null; free -m || true"
-    after = "cat /sys/fs/cgroup/memory.peak 2>/dev/null; exit ${status:-0}"
     run = next(i for i, line in enumerate(lines) if line.startswith("pytest"))
-    assert lines.index(before) < run < lines.index(after)
+    assert lines.index(before) < run
     assert lines[run].endswith("|| status=$?"), "the peak is read even when pytest fails"
+    peak = [i for i, line in enumerate(lines) if "memory.peak" in line and i > run]
+    assert peak, "the peak of the node is printed after the tests"
+    assert "CI_NODE_INDEX" in lines[peak[0] - 1], "...and says whose it is"
+    tail = "\n".join(lines[run:])
+    assert "memory.stat" in tail
+    assert "memory.events" in tail
+    assert lines[-1].endswith("exit ${status:-0}")
     assert "after_script" not in job, "an after_script runs in a fresh control group: no peak there"
-
-
-def test_the_pinned_xdist_has_the_worker_restart_option():
-    pins = (REPO_ROOT / "requirements-test.txt").read_text(encoding="utf-8")
-    assert re.search(r"^pytest-xdist==3\.", pins, re.MULTILINE)  # --max-worker-restart exists there
 
 
 @pytest.mark.parametrize("name", sorted(JOBS))

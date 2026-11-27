@@ -41,10 +41,19 @@ A merge request's pipeline takes the slowest of its jobs, not their sum, and aim
 minutes:
 
 - **`test:ui` and `test:integration` start with `test:unit`** (`needs: []`), they do not wait for it.
-- **`test:unit` runs on two processes** (`pytest -n 2 --dist loadfile`, pytest-xdist): a file stays on one
-  process, so the tests of a file share their module state and fixtures as before. The tests are
-  independent (own temporary folders and ports, no shared files); the one thing xdist needs is the same
-  test ids in every process, so a parametrized test must not put an object's address in its id.
+- **`test:unit` runs on two nodes, each in ONE process** (`parallel: 2`, no xdist): the job container may use only
+  1.2 GB (`memory.max` of the runner) and one process over every unit test peaks at about 1.5 GB (every test
+  that builds the whole app leaves a few ten MB behind; two xdist workers in one container need twice that, and
+  were killed by the out-of-memory killer). GitLab starts one job per node and sets `CI_NODE_INDEX` and
+  `CI_NODE_TOTAL`; `tests/conftest.py` then keeps only the node's share of the test FILES
+  (`tests/helpers/ci_split.py`): a file stays whole on one node, so the tests of a file share their module
+  state and fixtures as always, and the order inside a file is unchanged. The files are placed heaviest first on
+  the lightest node, by their measured memory growth (`tests/helpers/ci_split_weights.json`; a new file counts
+  as 8 MB, so a stale table makes the split a little uneven and never loses a test). Without the variables
+  (a local run) everything runs. `tests/unit/test_ci_split.py` proves over the real collection that every test
+  runs on exactly one node for 2 to 6 nodes, that a broken pair of variables is an error and not "everything".
+  The tests are independent (own temporary folders and ports, no shared files). When the table gets old, measure
+  again: one process, per file the growth of the RSS (a ten-line pytest plugin), and put the numbers in the file.
 - **The app stops in milliseconds.** Between the graceful shutdown of #117 and #143 every test that
   replaced `app.state.<worker>` with a double (or the worker's `wake`) waited five seconds for the REAL
   worker thread's idle timeout: 128 tests, about 11 minutes of the unit job. Shutdown now stops the
@@ -55,11 +64,14 @@ minutes:
   the stop first (`pytest --durations=30`).
 - **A hung unit job cannot hold the runner.** `test:unit` has `timeout: 30m` (the run takes 4-6 minutes) and is not
   retried after a timeout (the default retry covers it, and a second 30 minutes would hold the serial runner
-  too); `--max-worker-restart=1` replaces a killed xdist worker once and fails the run if it dies again, instead
-  of waiting at 99 %. The job log prints the **job container's** memory limit (`/sys/fs/cgroup/memory.max`, 1200 MiB on the
-  runner today, not the host's 4 GB) and peak (`memory.peak`) before the tests and the peak after them (read in
-  the script, not in an `after_script`, which runs in a fresh control group). If a worker is killed again, the
-  peak says whether the limit was the cause.
+  too); both apply to every node. The log of each node prints the **job container's** memory limit
+  (`/sys/fs/cgroup/memory.max`, 1200 MiB on the runner today, not the host's 4 GB) and peak (`memory.peak`)
+  before the tests and, after them, "node i of n, peak memory in bytes" with the peak, the `anon` and `file` memory
+  of the end of the run and the `oom_kill` count (read in the script, not in an `after_script`, which runs in a
+  fresh control group). `memory.peak` counts the page cache too, which fills up to the limit and is given back
+  when needed, so it can read "the limit" on a healthy node: the `anon` line (what the processes hold; measured
+  locally at the time of the split: node 1 about 0.77 GB, node 2 about 0.91 GB) and `oom_kill 0` are the ones to
+  watch. If a node comes near the limit, move weight in the table or add a node.
 - Peak memory and the timings of the jobs are in the merge request of #143; the runner (4 GB, 3 jobs)
   holds the unit job (about 1 GB), the UI job (Chrome and the app, about 1.5 GB) and the small jobs.
 
