@@ -129,6 +129,7 @@ Load All Lists The Episodes And The Settings Are Saved
     Click Element    ${row}//details[contains(@class,'mt-episodes')]/summary
     Wait Until Keyword Succeeds    10s    0.5s    Element Count Should Be    ${row}//details[contains(@class,'mt-episodes')]//li    4
     Element Should Contain    ${row}//details[contains(@class,'mt-episodes')]    Fünfte Folge
+    Execute Javascript    document.querySelector('#subs-mediathek-list .mt-episodes').scrollIntoView({block: 'center'})
     Capture Page Screenshot    screenshots/desktop-subscriptions-mediathek.png
     Click Button    ${row}//button[starts-with(@id,'subs-settings-mediathek-')]
     Wait Until Element Is Visible    id:mt-dialog

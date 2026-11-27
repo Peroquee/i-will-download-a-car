@@ -314,12 +314,16 @@ def test_a_programme_is_listed_in_its_own_group_with_status_gone_and_skipped_lin
         [
             {"read": "#subs-mediathek-group"},
             {"read": "#subs-mediathek-list"},
+            {"read": "#subs-mediathek-list li"},
             {"read": "#subs-mediathek-list .mt-gone"},
             {"read": "#subs-mediathek-list .mt-episodes summary"},
         ]
     )
     reads = out["reads"]
     assert reads["#subs-mediathek-group"]["hidden"] is False
+    assert (
+        "sub-row-top" in reads["#subs-mediathek-list li"]["cls"]
+    )  # the logo at the top of a tall row
     text = reads["#subs-mediathek-list"]["text"]
     assert "Tatort · ARD" in text
     assert "Left out: audio description 5, too short 1" in text

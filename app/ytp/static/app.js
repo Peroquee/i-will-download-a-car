@@ -1484,7 +1484,7 @@
           function () { catalogueCancel(sub); }, busy)
       ];
     }
-    return [catalogueButton("load", t("subs.bc_load"), false, function () { cataloguePreview(sub); }, busy)];
+    return [catalogueButton("load", t(sub.kind === "mediathek" ? "subs.bc_load_programme" : "subs.bc_load"), false, function () { cataloguePreview(sub); }, busy)];
   }
 
   function cataloguePreview(sub) {
@@ -1619,7 +1619,8 @@
 
   function subRow(sub) {
     var li = document.createElement("li");
-    li.className = "job sub-row" + (sub.last_error ? " job-failed" : "");
+    // A Mediathek row grows tall with its episode list: its logo sits at the top, not in the middle.
+    li.className = "job sub-row" + (sub.kind === "mediathek" ? " sub-row-top" : "") + (sub.last_error ? " job-failed" : "");
 
     var name = document.createElement("span");
     name.className = "job-name";

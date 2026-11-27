@@ -278,6 +278,7 @@ button.queue-handle { cursor: grab; touch-action: none; }
    Without a stored picture the same circle and position show the first letter, so rows with and
    without a logo line up. */
 .job.sub-row { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; }
+.job.sub-row.sub-row-top { align-items: start; }
 .sub-body { display: grid; gap: 6px; min-width: 0; }
 .sub-logo { width: 112px; height: 112px; border-radius: 50%; object-fit: cover; }
 @media (max-width: 520px) {

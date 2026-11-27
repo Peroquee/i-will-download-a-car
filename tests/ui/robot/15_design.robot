@@ -191,6 +191,8 @@ Every Mediathek Screen Follows The Design
     Settle The Page
     Audit The Screen    ${kind}    subscriptions-mediathek
     Click Element    css:#subs-mediathek-list .mt-episodes summary
+    Wait Until Element Is Visible    css:#subs-mediathek-list .mt-episodes li
+    Execute Javascript    document.querySelector('#subs-mediathek-list .mt-episodes').scrollIntoView({block: 'center'})
     Settle The Page
     Audit The Screen    ${kind}    subscriptions-mediathek-episodes
     Click Button    id:subs-settings-mediathek-9300
