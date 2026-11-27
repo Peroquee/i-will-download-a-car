@@ -258,12 +258,16 @@ def test_the_registered_postprocessors_have_the_exact_configuration(tmp_path):
 def test_the_lookup_goes_through_the_proxy_and_sends_only_a_hash_prefix(proxy, api_address):
     info, outcome = lookup(proxy.url)
     (line,) = proxy.seen
-    # an absolute address on the request line is what a proxy gets: the address is not resolved here
-    assert line.startswith("GET http://sponsor.invalid/api/skipSegments/")
-    assert re.match(r"GET http://sponsor\.invalid/api/skipSegments/" + PREFIX + r"\?", line)
+    # The method and the target only (the protocol version at the end of the line depends on the
+    # request handler yt-dlp and Python use). An absolute address as the target is what a proxy
+    # gets: the address of the service is not resolved here.
+    method, target = line.split()[:2]
+    assert method == "GET"
+    assert target.startswith("http://sponsor.invalid/api/skipSegments/")
+    assert re.match(r"http://sponsor\.invalid/api/skipSegments/" + PREFIX + r"\?", target)
     assert len(PREFIX) == 4
     assert VIDEO_ID not in line  # the service never sees the video id
-    assert "service=YouTube" in line
+    assert "service=YouTube" in target
     assert outcome.segments == 1
     assert info["sponsorblock_chapters"][0]["category"] == "sponsor"
 
@@ -272,7 +276,11 @@ def test_the_https_address_is_reached_through_the_proxy_with_connect(proxy):
     """The real, unchanged address: a proxy is asked to CONNECT to it (and here refuses)."""
     info, outcome = lookup(proxy.url)
     assert proxy.seen
-    assert set(proxy.seen) == {"CONNECT sponsor.ajay.app:443 HTTP/1.0"}  # yt-dlp's one retry too
+    # the method and the host:port only: the protocol version on the line depends on the request
+    # handler yt-dlp and Python use (HTTP/1.0 or 1.1), which is not what is proven here
+    assert {tuple(line.split()[:2]) for line in proxy.seen} == {
+        ("CONNECT", "sponsor.ajay.app:443")
+    }  # + yt-dlp's retry
     assert outcome.lookup_failed is True  # harmless: see below
     assert info["sponsorblock_chapters"] == []
 
