@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers import ci_split
 from tests.helpers import docker as docker_helpers
 from tests.helpers.compose_cli import compose_cli_available
 
@@ -54,6 +55,9 @@ if _ytp_main is not None:
     _ytp_main.create_app = _create_app_with_test_account
 
 
+FULL_COLLECTION = pytest.StashKey[tuple]()  # every collected item, before a CI node took its share
+
+
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     for item in items:
         parts = Path(str(item.fspath)).relative_to(REPO_ROOT / "tests").parts
@@ -63,6 +67,24 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
                 f"{item.nodeid}: tests must live in one of tests/{{{','.join(LEVELS)}}}/"
             )
         item.add_marker(getattr(pytest.mark, level))
+    # The unit job runs on the nodes of a GitLab `parallel:` job, each with a share of the FILES
+    # (tests/helpers/ci_split.py); without CI_NODE_TOTAL nothing is split and everything runs.
+    config.stash[FULL_COLLECTION] = tuple(items)
+    try:
+        index, total = ci_split.node_from_env(os.environ)
+    except ValueError as error:
+        raise pytest.UsageError(str(error)) from error
+    if total > 1:
+        selected, deselected = ci_split.select(items, index, total)
+        config.hook.pytest_deselected(items=deselected)
+        items[:] = selected
+        files = len({ci_split.file_of(item) for item in selected})
+        reporter = config.pluginmanager.get_plugin("terminalreporter")
+        if reporter is not None:
+            reporter.write_line(
+                f"unit split: node {index + 1} of {total}: {files} test files, "
+                f"{len(selected)} of {len(selected) + len(deselected)} tests"
+            )
 
 
 def _require_or_skip(available: bool, reason: str) -> None:
