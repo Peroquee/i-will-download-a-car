@@ -278,6 +278,7 @@ button.queue-handle { cursor: grab; touch-action: none; }
    Without a stored picture the same circle and position show the first letter, so rows with and
    without a logo line up. */
 .job.sub-row { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; }
+.job.sub-row.sub-row-top { align-items: start; }
 .sub-body { display: grid; gap: 6px; min-width: 0; }
 .sub-logo { width: 112px; height: 112px; border-radius: 50%; object-fit: cover; }
 @media (max-width: 520px) {
@@ -1046,3 +1047,12 @@ dialog.channel-popup { width: min(1000px, 90vw); }
   .nav-item { padding: 0 10px; font-size: 14px; }
   .vpn-indicator { width: 44px; height: 44px; }
 }
+
+/* The Mediathek subscription dialog (#154): the programme, the broadcaster and the mode as plain
+   lines (no frames), the filters in a disclosure like the skipped list. */
+dialog.mt-dialog { width: min(560px, calc(100% - 32px)); }
+.mt-programme { margin: 0 0 12px; font-weight: 600; overflow-wrap: anywhere; }
+.mt-choices { margin: 0 0 8px; }
+.mt-filters { margin-top: 12px; }
+.mt-filters summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; }
+.mt-gone { margin: 0; }   /* the row's own gap spaces the lines */

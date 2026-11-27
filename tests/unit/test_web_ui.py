@@ -31,6 +31,7 @@ LOGIC_JS = (STATIC_DIR / "logic.js").read_text(encoding="utf-8")
 COLLAPSE_JS = (STATIC_DIR / "collapse.js").read_text(encoding="utf-8")
 SEARCH_JS = (STATIC_DIR / "search.js").read_text(encoding="utf-8")
 SEARCH_DIALOG_JS = (STATIC_DIR / "search_dialog.js").read_text(encoding="utf-8")
+MEDIATHEK_JS = (STATIC_DIR / "mediathek.js").read_text(encoding="utf-8")
 MAGNET = "magnet:?xt=urn:btih:" + "a" * 40
 
 
@@ -505,6 +506,7 @@ def test_every_key_used_in_the_page_and_the_script_exists():
     used |= {k for k in re.findall(r'\bt\("([\w.]+)"', APP_JS) if not k.endswith(".")}
     used |= {k for k in re.findall(r'\bt\("([\w.]+)"', SEARCH_JS) if not k.endswith(".")}
     used |= {k for k in re.findall(r'\bt\("([\w.]+)"', SEARCH_DIALOG_JS) if not k.endswith(".")}
+    used |= {k for k in re.findall(r'\bt\("([\w.]+)"', MEDIATHEK_JS) if not k.endswith(".")}
     # The metadata editor's labels come from Logic.searchFields (the same keys the form uses).
     used |= {
         "field.title", "field.year", "field.show", "field.season", "field.episode",

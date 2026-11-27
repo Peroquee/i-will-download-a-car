@@ -49,7 +49,7 @@ from tests.helpers.fake_search import (
 )
 from tests.helpers.images import png
 from tests.helpers.net import free_port
-from ytp import accounts, alertlog, logos, subscriptions
+from ytp import accounts, alertlog, logos, mediathek_core, subscriptions
 from ytp import jobs as job_store
 from ytp.channel_tiles import ChannelTiles
 from ytp.channel_videos import CatalogueEntry, TileEntry, TileListing
@@ -465,6 +465,10 @@ def base_url(tmp_path_factory: pytest.TempPathFactory):
     app.state.backcatalog.lister = StandInCatalogue()
     app.state.channel_tiles = ChannelTiles(StandInTiles())
     app.state.search = search_service(app)
+    # The Mediathek client asks the search service it was made with, for the source "mediathekview"
+    # (#154): the stand-in one, whose Mediathek source is called "mediathek".
+    app.state.mediathek_client._service = app.state.search
+    reconciler_patch.setattr(mediathek_core, "SOURCE", "mediathek")
     app.state.thumbs = ThumbService(
         app.state.search,
         ThumbCache(app.state.settings.thumb_dir),
