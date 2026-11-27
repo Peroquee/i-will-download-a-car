@@ -144,7 +144,9 @@ The Settings Page And The Dialog Fit A Phone
     Open A Phone    360    740
     Go To    ${BASE_URL}/settings#subscriptions
     Wait Until Element Is Visible    id:sd-sponsorblock    timeout=15s
-    Click Element    css:#sd-sb-details summary
+    # Opened by the script: a touch on the summary leaves the browser's solid highlight band behind it in the
+    # picture (the click on the disclosure is exercised in the case on a computer).
+    Execute Javascript    document.getElementById('sd-sb-details').open = true
     Wait Until Element Is Visible    id:sd-sb-sponsor
     Page Should Not Scroll Sideways    sponsorblock settings    360    strict=${TRUE}
     ${box}=    Bounding Box    id:sd-sponsorblock

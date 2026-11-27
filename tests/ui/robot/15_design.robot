@@ -205,7 +205,9 @@ Open Every Question And Window
     Go To    ${BASE_URL}/settings#subscriptions
     Reload Page
     Wait Until Element Is Visible    id:server-defaults    timeout=15s
-    Click Element    css:#sd-sb-details summary
+    # Opened by the script, not by a click: a touch on a summary leaves the browser's solid highlight band
+    # behind it in the picture (the click itself is exercised in 23_sponsorblock).
+    Execute Javascript    document.getElementById('sd-sb-details').open = true
     Wait Until Element Is Visible    id:sd-sb-sponsor
     Scroll Element Into The Middle    id:sd-sb-details
     Settle The Page
