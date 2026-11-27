@@ -234,6 +234,35 @@ def find(db: Database, topic: str, broadcaster: str = "") -> MediathekSubscripti
     return MediathekSubscription.from_row(rows[0]) if rows else None
 
 
+def followed_programmes(db: Database, account_id: int) -> dict[tuple[str, str], int]:
+    """The programmes the account follows, as (topic key, broadcaster key) -> subscription id
+    (broadcaster key '' = any broadcaster). One query for a whole page of search hits."""
+    followed: dict[tuple[str, str], int] = {}
+    for row in db.query(
+        "SELECT s.id AS id, s.topic_key AS topic, s.broadcaster_key AS broadcaster "
+        "FROM mediathek_subscriptions s JOIN mediathek_followers f ON f.subscription_id = s.id "
+        "WHERE f.account_id = ? ORDER BY s.id",
+        (account_id,),
+    ):
+        followed.setdefault((row["topic"], row["broadcaster"]), row["id"])
+    return followed
+
+
+def lookup_programme(
+    followed: dict[tuple[str, str], int], topic: str, broadcaster: str
+) -> int | None:
+    """The subscription of `followed_programmes` for this programme on this broadcaster (or on
+    any broadcaster), else None. The search page marks a hit "subscribed" with it."""
+    key = mediathek_match.fold(topic)
+    found = followed.get((key, mediathek_match.fold(broadcaster)))
+    return found if found is not None else followed.get((key, ""))
+
+
+def followed_programme(db: Database, account_id: int, topic: str, broadcaster: str) -> int | None:
+    """`lookup_programme` for one programme (one query)."""
+    return lookup_programme(followed_programmes(db, account_id), topic, broadcaster)
+
+
 SETTINGS_COLUMNS = (
     "enabled",
     "min_minutes",
@@ -504,12 +533,15 @@ def skipped_by_reason(db: Database, subscription_id: int) -> dict[str, int]:
     }
 
 
-def episodes_of(db: Database, subscription_id: int, states: tuple[str, ...]) -> list[EpisodeRow]:
+def episodes_of(
+    db: Database, subscription_id: int, states: tuple[str, ...], limit: int = 1000
+) -> list[EpisodeRow]:
+    """The newest items of a subscription in the given states (broadcast time, newest first)."""
     marks = ", ".join("?" for _ in states)
     rows = db.query(
         f"SELECT * FROM mediathek_episodes WHERE subscription_id = ? AND state IN ({marks}) "
-        "ORDER BY published DESC, api_id",
-        (subscription_id, *states),
+        "ORDER BY published DESC, api_id LIMIT ?",
+        (subscription_id, *states, limit),
     )
     return [EpisodeRow.from_row(row) for row in rows]
 

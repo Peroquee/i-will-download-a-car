@@ -332,6 +332,16 @@
         });
         // A single YouTube video, alone in the dialog: its channel can be followed in the same dialog, the whole
         // channel too (#144). Not a video among other hits of a selection.
+        if (typeof ctx.openProgramme === "function" && state.count === 1 && hit.subscribe === "mediathek" && hit.subscribed !== true) {
+          var programme = el("div", "search-dialog-subscribe");
+          var open = el("button", "ghost small", t("search.subscribe_programme"));
+          open.type = "button";
+          open.id = id + "-programme";
+          open.setAttribute("aria-haspopup", "dialog");
+          open.addEventListener("click", function () { ctx.openProgramme(hit, open); });
+          programme.appendChild(open);
+          box.appendChild(programme);
+        }
         if (ctx.subscribeBlock && state.count === 1 && section.kind === "youtube" && section.target === "video" && hit.subscribe === "channel") {
           section.subscribeHost = el("div", "search-dialog-subscribe");
           box.appendChild(section.subscribeHost);

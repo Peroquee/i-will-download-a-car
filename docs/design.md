@@ -436,7 +436,8 @@ the left, 112 × 112 px on a computer and 72 × 72 px on a phone, `border-radius
 `object-fit: cover`, vertically centred and about the row height minus its padding. The name, the
 meta line, "Followed by" and the actions stack in the right column, as before. Without a stored
 picture the same circle in the same position shows the first letter of the name on `--button`, so
-rows with and without a logo line up. The logo is no control: no action, no focus ring, no button
+rows with and without a logo line up. A Mediathek programme row grows tall (the open list of episodes),
+so its logo sits at the top of the row (`sub-row-top`) instead of the middle. The logo is no control: no action, no focus ring, no button
 size of its own. It is one of the elements that may have rounded corners and a background (see
 below), not a frame around a section.
 

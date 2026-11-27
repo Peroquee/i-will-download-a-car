@@ -21,6 +21,8 @@ ${DASHBOARD_PRIO_ON}    {"active": [{"id": 9003, "label": "A download with high 
 
 ${JOBS_DONE}    {"jobs": [{"id": 9100, "label": "A finished download", "status": "done", "kind": "youtube", "updated_at": "2026-11-02T08:05:00Z", "dismissed": false, "note": null, "can_retry": false, "can_redownload": true, "high_priority": false}], "counts": {"queued": 0, "downloading": 0, "organizing": 0, "done": 1, "failed": 0, "dismissed": 0}}
 ${FOLLOWING_RUN}    {"subscriptions": [{"id": 9200, "channel_id": "UCSMOQeBJ2RAnuFungnQOxLg", "channel_name": "Blender Foundation", "following": true, "backcatalog": {"status": "running", "done": 120, "total": 840, "failed": 0}}]}
+${PROGRAMME_SUB}    {"mediathek": [{"id": 9300, "kind": "mediathek", "topic": "Die Sendung", "broadcaster": "ARD", "title": "Die Sendung", "enabled": true, "created_at": "2026-11-02T08:00:00Z", "last_checked": "2026-11-02T08:00:00Z", "last_error": null, "min_minutes": 10, "skip_audio_description": true, "skip_sign_language": true, "skip_extras": true, "skip_words": ["Interview"], "quality": "hd", "poll_minutes": null, "poll_at": null, "following": true, "follower_count": 1, "next_check": "2030-01-01T12:00:00Z", "episodes": {"todo": 1, "queued": 1, "skipped": 4, "gone": 1}, "skipped_by": {"audio_description": 3, "short": 1}, "backcatalog": null}]}
+${PROGRAMME_EPISODES}    {"episodes": [{"title": "Fünfte Folge", "published": 1795500000, "duration_s": 5000, "state": "queued", "season": 2026, "episode": 1105, "job_id": 9301}, {"title": "Vierte Folge", "published": 1795400000, "duration_s": 5000, "state": "todo", "season": 2026, "episode": 1104, "job_id": null}, {"title": "Eine alte Folge", "published": 1795000000, "duration_s": 5000, "state": "gone", "season": null, "episode": null, "job_id": null}], "counts": {"queued": 1, "todo": 1, "skipped": 0, "gone": 1}, "skipped_by": {}}
 ${ASKED}    {"id": 9100, "type": "youtube", "kind": "youtube", "target": "youtube", "status": "done", "duplicate": true, "can_redownload": true}
 
 *** Test Cases ***
@@ -65,6 +67,15 @@ The Sign-in Page Follows The Design
     [Teardown]    Sign In Again
     Log Out
     Audit The Screen    desktop    sign-in
+
+The Mediathek Programmes Follow The Design On A Computer
+    [Documentation]    The programme dialog, the programme on the subscriptions page and its settings (#154).
+    Every Mediathek Screen Follows The Design    desktop
+
+The Mediathek Programmes Follow The Design On A Phone
+    [Setup]       Open A Phone    360    740
+    [Teardown]    Close The Phone
+    Every Mediathek Screen Follows The Design    phone
 
 The Open Questions And Windows Follow The Design On A Computer
     Open Every Question And Window    desktop
@@ -151,6 +162,45 @@ Every Download Dialog Follows The Design
     Element Should Contain    id:dl-notice    Download again?
     Audit The Screen    ${kind}    dialog-download-again
     Close The Dialog
+    Forget Staged Answers
+
+Every Mediathek Screen Follows The Design
+    [Arguments]    ${kind}
+    Go To    ${BASE_URL}/search
+    Reload Page
+    Wait Until Element Is Visible    id:search-query    timeout=15s
+    Input Text    id:search-query    sendungsuche
+    Press Key    id:search-query    \\13
+    Wait Until Keyword Succeeds    20s    0.5s    Element Should Be Visible    css:#search-group-mediathek-hits .search-subscribe-button
+    Click Button    css:#search-group-mediathek-hits .search-subscribe-button
+    Wait Until Element Is Visible    id:mt-dialog
+    Wait Until Keyword Succeeds    20s    0.5s    Element Should Contain    id:mt-question    episodes are available
+    Settle The Page
+    Audit The Screen    ${kind}    mediathek-subscribe-dialog
+    Click Element    css:#mt-filters summary
+    Settle The Page
+    Audit The Screen    ${kind}    mediathek-subscribe-dialog-filters
+    Click Button    id:mt-cancel
+    Wait Until Element Is Not Visible    id:mt-dialog
+    # (The first matching rule answers: the longer address first, the list second.)
+    Stage Answer    /api/mediathek/9300/episodes    200    ${PROGRAMME_EPISODES}    method=GET
+    Stage Answer    /api/mediathek    200    ${PROGRAMME_SUB}    method=GET
+    Go To    ${BASE_URL}/#subscriptions
+    Reload Page
+    Wait Until Element Is Visible    id:subs-mediathek-group    timeout=15s
+    Settle The Page
+    Audit The Screen    ${kind}    subscriptions-mediathek
+    Click Element    css:#subs-mediathek-list .mt-episodes summary
+    Wait Until Element Is Visible    css:#subs-mediathek-list .mt-episodes li
+    Execute Javascript    document.querySelector('#subs-mediathek-list .mt-episodes').scrollIntoView({block: 'center'})
+    Settle The Page
+    Audit The Screen    ${kind}    subscriptions-mediathek-episodes
+    Click Button    id:subs-settings-mediathek-9300
+    Wait Until Element Is Visible    id:mt-dialog
+    Settle The Page
+    Audit The Screen    ${kind}    mediathek-settings-dialog
+    Click Button    id:mt-cancel
+    Wait Until Element Is Not Visible    id:mt-dialog
     Forget Staged Answers
 
 Open Every Question And Window

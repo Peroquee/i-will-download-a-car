@@ -246,6 +246,14 @@
       t: t, $: $, dialog: ctx.dialog, post: ctx.post, refreshJobs: ctx.refreshJobs,
       errorText: errorText, onHitResult: onHitResult,
       subscribeBlock: ctx.subscribeBlock, subscribeAfter: ctx.subscribeAfter, onFollowed: onFollowed,
+      /* A Mediathek episode alone in the download dialog: "Subscribe to programme" opens the
+         programme's own dialog on top (#154); the row says "Subscribed" afterwards. */
+      openProgramme: typeof ctx.openSubscribe === "function" ? function (hit, opener) {
+        ctx.openSubscribe(hit, "mediathek", opener, function (text, ok, id) {
+          if (ok) onFollowed(hit, id);
+          onHitResult(hit, text, ok ? "ok" : "bad");
+        });
+      } : null,
       onBatchStart: function () {
         bulkRunning = true;
         if (popup) popup.setBusy(true);
@@ -428,7 +436,8 @@
           button = null;
           return;
         }
-        var key = kind === "channel" ? "search.subscribe_channel" : "search.subscribe";
+        var key = kind === "channel" ? "search.subscribe_channel"
+          : kind === "mediathek" ? "search.subscribe_programme" : "search.subscribe";
         button = el("button", "ghost small search-subscribe-button", t(key));
         button.type = "button";
         button.id = "search-subscribe-" + hitId;
@@ -761,9 +770,10 @@
         row.appendChild(hitArea);
       }
       item.appendChild(row);
-      /* A video of a YouTube hit can also be followed as a channel (#136). */
+      /* A video of a YouTube hit can also be followed as a channel (#136), an episode of a Mediathek
+         programme as the programme (#154). */
       var channelHost = null;
-      if (hit.subscribe === "channel") {
+      if (hit.subscribe === "channel" || hit.subscribe === "mediathek") {
         if (withThumb) {
           channelHost = el("div", "search-hit-actions");
           main.appendChild(channelHost);

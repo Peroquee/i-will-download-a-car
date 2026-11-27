@@ -111,6 +111,7 @@ def test_the_app_exposes_only_the_known_routes(tmp_path):
         "/api/mediathek",
         "/api/mediathek/{subscription_id}",
         "/api/mediathek/{subscription_id}/poll",
+        "/api/mediathek/{subscription_id}/episodes",
         "/api/mediathek/{subscription_id}/backcatalog",
         "/api/mediathek/{subscription_id}/backcatalog/preview",
         "/api/mediathek/{subscription_id}/backcatalog/pause",

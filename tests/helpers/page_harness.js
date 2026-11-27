@@ -227,7 +227,7 @@ function run(file) {
   try { new Function("window", "document", "navigator", "fetch", code)(window, document, navigator, fetchStub); }
   catch (e) { errors.push({ file, message: String(e && e.message), stack: String(e && e.stack).split("\n").slice(0, 6).join("\n") }); }
 }
-for (const f of ["dashboard.js", "auth.js", "search.js", "modal.js", "dialog.js", "search_dialog.js", "channel_popup.js", "app.js"]) run(f);   // the order the page loads them in (logic.js and collapse.js are window globals)
+for (const f of ["dashboard.js", "auth.js", "search.js", "modal.js", "dialog.js", "search_dialog.js", "channel_popup.js", "mediathek.js", "app.js"]) run(f);   // the order the page loads them in (logic.js and collapse.js are window globals)
 function select(sel, nth = 0) { const el = document.querySelectorAll(sel)[nth]; if (!el) throw new Error("no element for " + sel + (nth ? " #" + nth : "")); return el; }
 const pause = (ms = 15) => new Promise((resolve) => setTimeout(resolve, ms));
 (async () => {
@@ -240,6 +240,7 @@ const pause = (ms = 15) => new Promise((resolve) => setTimeout(resolve, ms));
       else if ("fire" in step) { fireEvent(select(step.fire, step.nth), step.type, step.key ? { key: step.key } : {}); }
       else if ("submit" in step) { prevented[step.submit] = fireEvent(select(step.submit), "submit").defaultPrevented; }
       else if ("click" in step) { fireEvent(select(step.click), "click"); }
+      else if ("toggle" in step) { const details = select(step.toggle); details.open = !details.open; fireEvent(details, "toggle"); }   // a <details> opened or closed
       else if ("cancel" in step) { const dialog = select(step.cancel); if (!fireEvent(dialog, "cancel").defaultPrevented) dialog.close(); }   // Esc: the page may take its own way out
       else if ("close" in step) { select(step.close).close(); }   // what Esc does: closes, then "close"
       else if ("tick" in step) { const due = timers.filter((t) => t.once).splice(0); timers.splice(0, timers.length, ...timers.filter((t) => !t.once)); due.forEach((t) => { try { t.f(); } catch (e) { errors.push({ file: "timer", message: String(e && e.message), stack: String(e && e.stack).split("\n").slice(0, 5).join("\n") }); } }); }

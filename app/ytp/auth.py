@@ -113,6 +113,7 @@ POLICY: dict[tuple[str, str], str] = {
     ("PATCH", "/api/mediathek/{subscription_id}"): USER,
     ("DELETE", "/api/mediathek/{subscription_id}"): USER,
     ("POST", "/api/mediathek/{subscription_id}/poll"): USER,
+    ("GET", "/api/mediathek/{subscription_id}/episodes"): USER,
     ("POST", "/api/mediathek/{subscription_id}/backcatalog/preview"): USER,
     ("POST", "/api/mediathek/{subscription_id}/backcatalog"): USER,
     ("POST", "/api/mediathek/{subscription_id}/backcatalog/pause"): USER,

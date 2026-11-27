@@ -29,6 +29,7 @@ PATCH /api/mediathek/{id}
     skip_words, quality, poll_minutes (0 = paused, null = the default), poll_at.
 DELETE /api/mediathek/{id}[?everyone=1]      stop following (an admin can end it for everybody)
 POST   /api/mediathek/{id}/poll              check now: 200 {..., "queued": n}
+GET    /api/mediathek/{id}/episodes?limit=30  what it has taken (queued, waiting, gone)
 POST   /api/mediathek/{id}/backcatalog/preview | "" | /pause | /continue | /cancel
     The throttled "load all" of #137 for this subscription, same answers as the YouTube routes.
 """
@@ -201,7 +202,7 @@ async def preview(request: Request) -> JSONResponse:
         found = await asyncio.to_thread(service.preview, *chosen, filters)
     except MediathekError as error:
         return _failure(error)
-    return JSONResponse(found.as_dict())
+    return JSONResponse({**found.as_dict(), "broadcaster": chosen[1]})
 
 
 async def subscribe(request: Request) -> JSONResponse:
@@ -431,6 +432,50 @@ async def poll_now(subscription_id: int, request: Request) -> JSONResponse:
     return JSONResponse({**(fresh or sub).as_dict(), "queued": queued})
 
 
+# ------------------------------------------------------------------------------ the episodes
+
+EPISODE_LIMIT = 100
+SHOWN_STATES = ("queued", "todo", "gone")
+
+
+async def list_episodes(subscription_id: int, request: Request, limit: int = 30) -> JSONResponse:
+    """GET /api/mediathek/{id}/episodes: what the subscription has taken (queued, waiting in
+    a run, gone), newest first: {"episodes": [{title, published, duration_s, state, season, episode,
+    job_id}], "counts": {queued, todo, skipped, gone}, "skipped_by": {reason: n}}. Filtered items
+    are only counted (`skipped_by`), never listed. No address is ever part of it."""
+    db, _, failed = _context(request)
+    if failed is not None:
+        return failed
+    if not await may_use(db, "mediathek", subscription_id, request.state.account):
+        return problem(404, "no such subscription")
+    wanted = max(1, min(limit, EPISODE_LIMIT))
+    rows = await asyncio.to_thread(
+        mediathek_subscriptions.episodes_of, db, subscription_id, SHOWN_STATES, wanted
+    )
+    counts = await asyncio.to_thread(mediathek_subscriptions.counts, db, subscription_id)
+    skipped = await asyncio.to_thread(
+        mediathek_subscriptions.skipped_by_reason, db, subscription_id
+    )
+    return JSONResponse(
+        {
+            "episodes": [
+                {
+                    "title": row.title,
+                    "published": row.published,
+                    "duration_s": row.duration_s,
+                    "state": row.state,
+                    "season": row.season,
+                    "episode": row.episode,
+                    "job_id": row.job_id,
+                }
+                for row in rows
+            ],
+            "counts": counts,
+            "skipped_by": skipped,
+        }
+    )
+
+
 # ------------------------------------------------------------------------------ "load all"
 
 
@@ -516,6 +561,7 @@ def register(app: FastAPI) -> None:
     app.add_api_route("/api/mediathek/{subscription_id}", update_subscription, methods=["PATCH"])
     app.add_api_route("/api/mediathek/{subscription_id}", unsubscribe, methods=["DELETE"])
     app.add_api_route("/api/mediathek/{subscription_id}/poll", poll_now, methods=["POST"])
+    app.add_api_route("/api/mediathek/{subscription_id}/episodes", list_episodes, methods=["GET"])
     base = "/api/mediathek/{subscription_id}/backcatalog"
     app.add_api_route(base + "/preview", run_preview, methods=["POST"])
     app.add_api_route(base, run_start, methods=["POST"])
