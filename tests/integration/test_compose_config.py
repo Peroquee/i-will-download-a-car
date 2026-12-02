@@ -461,6 +461,13 @@ def test_gluetuns_control_server_does_not_log_every_request():
     )
 
 
+def test_gluetun_does_not_ask_ipinfo_for_its_public_address():
+    """ipinfo answers 429 to shared VPN exits; gluetun then has no public address and the watchdog
+    counts a working tunnel as down (2026-12-02)."""
+    apis = rendered_config()["services"]["gluetun"]["environment"]["PUBLICIP_API"].split(",")
+    assert apis == ["cloudflare", "ifconfigco"]
+
+
 @pytest.mark.security
 def test_a_missing_control_key_stops_compose(tmp_path: Path):
     env_file = write_env(tmp_path / ".env", GLUETUN_CONTROL_APIKEY=None)

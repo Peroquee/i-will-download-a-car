@@ -79,6 +79,7 @@
       "OPENVPN_CUSTOM_CONFIG": "/gluetun/custom/expressvpn.ovpn",
       "OPENVPN_PASSWORD": "changeme",
       "OPENVPN_USER": "changeme",
+      "PUBLICIP_API": "cloudflare,ifconfigco",
       "SERVER_CITIES": "",
       "SERVER_COUNTRIES": "",
       "TZ": "Europe/Berlin",
