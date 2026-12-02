@@ -1266,6 +1266,8 @@ class RealGitRunner(FakeRunner):
 def test_with_a_real_git_pull_the_restart_happens_only_when_the_commit_moved(
     installed, tmp_path, monkeypatch
 ):
+    # CI runs as root, where the update would call `runuser -u pat` (a user that does not exist here)
+    monkeypatch.setattr(os, "geteuid", lambda: 1000)
     for key, value in (("NAME", "t"), ("EMAIL", "t@example.net")):
         monkeypatch.setenv(f"GIT_AUTHOR_{key}", value)
         monkeypatch.setenv(f"GIT_COMMITTER_{key}", value)
