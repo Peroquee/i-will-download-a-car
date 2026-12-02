@@ -547,6 +547,18 @@ TEXTS: dict[str, dict[str, str]] = {
         "de": "Die neue Version konnte nicht geholt werden (git pull). Hast du Dateien selbst geändert? `git status` zeigt es.",
         "en": "The new version could not be fetched (git pull). Did you change files yourself? `git status` shows it.",
     },
+    "update.restart": {
+        "de": "Die neue Version ist da. Der Installer startet sich neu, damit die Aktualisierung mit dem neuen Code weiterläuft …",
+        "en": "The new version is in place. The installer restarts itself so the update goes on with the new code …",
+    },
+    "update.restart_failed": {
+        "de": "Der Neustart ging nicht ({error}); die Aktualisierung läuft mit dem alten Code weiter. Falls ein Schritt fehlschlägt, starte ./update.sh noch einmal.",
+        "en": "The restart did not work ({error}); the update goes on with the old code. If a step fails, run ./update.sh once more.",
+    },
+    "update.after_pull": {
+        "de": "Weiter mit dem neuen Code (Sicherung und Pull sind schon erledigt).",
+        "en": "Going on with the new code (the backup and the pull are already done).",
+    },
     "update.admin": {
         "de": (
             'Neu: die Webseite hat jetzt eigene Konten. Dein bisheriger Zugang "{user}" wird das erste\n'

@@ -25,6 +25,9 @@ make backup-list           # lists the archives
 scripts/ops/backup.py verify /data/.youtube-premium-backups/ytp-backup-<time>.tar.gz   # complete? database sound?
 ```
 
+- **The backup folder is private** (mode 700, owned by the account that made it, usually root
+  through `./update.sh`). `make backup` or `make backup-list` as a normal user then print "no
+  permission … Run ./update.sh, or use sudo: sudo make backup" instead of a traceback.
 - **The database is copied with SQLite's online backup**, so the copy is consistent while the app
   runs. A plain `cp` of a WAL database can be torn; the script never does that. The copy is
   checked (`PRAGMA integrity_check`) and its hash goes into the archive's `MANIFEST.json`.

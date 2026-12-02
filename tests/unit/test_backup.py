@@ -560,3 +560,44 @@ def test_run_as_root_the_archive_goes_to_the_folders_owner(repo, media, monkeypa
 def test_the_backups_folder_name_is_hidden_and_not_a_library_name():
     assert mod.BACKUP_DIR_NAME == BACKUPS
     assert BACKUPS.startswith(".")
+
+
+# --- a normal user meets the private backup folder (2026-12-02) ----------------------------------------
+
+
+@pytest.mark.parametrize("command", ["create", "list"])
+def test_a_permission_error_prints_a_hint_not_a_traceback(
+    repo, tmp_path, monkeypatch, capsys, command
+):
+    """`make backup` as a normal user: the backup folder is mode 700 and belongs to whoever made it
+    (usually root, through ./update.sh). The answer is a sentence with the way out, exit code 2."""
+    private = tmp_path / "private-backups"
+
+    def refuse(*_args, **_kwargs):
+        raise PermissionError(13, "Permission denied", str(private))
+
+    monkeypatch.setattr(mod, "create" if command == "create" else "list_archives", refuse)
+    code = run(repo, command, "--target", str(private))
+    out, err = capsys.readouterr()
+    assert code == 2
+    assert "Traceback" not in out + err
+    assert str(private) in err
+    assert "private" in err
+    assert "./update.sh" in err
+    assert "sudo" in err
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read every folder")
+def test_a_really_unreadable_backup_folder_gives_the_hint(repo, tmp_path, capsys):
+    private = tmp_path / "private-backups"
+    private.mkdir(mode=0o700)
+    private.chmod(0)
+    try:
+        code = run(repo, "list", "--target", str(private))
+    finally:
+        private.chmod(0o700)
+    out, err = capsys.readouterr()
+    assert code == 2
+    assert "Traceback" not in out + err
+    assert "./update.sh" in err
+    assert "sudo" in err

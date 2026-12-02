@@ -597,6 +597,17 @@ def main(argv: list[str] | None = None) -> int:
     except BackupError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    except PermissionError as exc:
+        # The folder is private (mode 700) and belongs to whoever made it, usually root through
+        # ./update.sh, so `make backup` as a normal user cannot even list it. Say how to go on.
+        where = exc.filename or getattr(args, "target", None) or "the backup folder"
+        print(
+            f"error: no permission for {where}. The backup folder is private (mode 700) and "
+            "belongs to the account that made it, usually root. Run ./update.sh (it makes the "
+            "backup for you), or use sudo: sudo make backup",
+            file=sys.stderr,
+        )
+        return 2
 
 
 if __name__ == "__main__":

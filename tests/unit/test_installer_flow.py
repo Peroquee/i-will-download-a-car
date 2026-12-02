@@ -1060,3 +1060,252 @@ def test_the_checks_name_the_missing_admin_when_the_hash_is_still_open(installed
     code, term, runner = play(installed, tmp_path, rules)
     assert code == 0, term.text
     assert len(admin_runs(runner)) == 1
+
+
+# --- the update goes on with the code it just pulled (2026-12-02: the owner's first run failed) -------
+
+
+class Restarted(Exception):
+    """Stands for the process that was replaced by the second run (the real exec never returns)."""
+
+
+def restart_hook(calls, then=None):
+    def hook(root, argv):
+        calls.append((root, list(argv)))
+        if then is not None:
+            then(root, argv)
+        raise Restarted
+
+    return hook
+
+
+def pulled_new_code_runner(root, *, dry_run=False):
+    """`git rev-parse HEAD` says the pull moved the folder to another commit (if the pull really ran)."""
+    runner = FakeRunner(root, dry_run=dry_run)
+    original = runner._execute
+
+    def execute(argv, input_text, stream, timeout, cwd):
+        if argv[-2:] == ["rev-parse", "HEAD"]:
+            runner.commands.append(list(argv))
+            pulled = any("git pull" in " ".join(c) for c in runner.commands)
+            return Result(0, ("b" if pulled else "a") * 40 + "\n")
+        return original(argv, input_text, stream, timeout, cwd)
+
+    runner._execute = execute
+    return runner
+
+
+def test_a_pull_that_brings_new_code_restarts_the_installer_before_anything_else(
+    installed, tmp_path
+):
+    (installed / ".git").mkdir()
+    calls = []
+    runner = pulled_new_code_runner(installed)
+    with pytest.raises(Restarted):
+        play(installed, tmp_path, [], argv=["--update"], runner=runner, reexec=restart_hook(calls))
+    assert calls == [(installed, ["--lang", "en", "--update", "--after-pull"])]
+    assert runner.ran("backup.py create")
+    assert runner.ran("git pull --ff-only")
+    assert not runner.ran("docker compose up"), (
+        "the steps of the old code must not run after the pull"
+    )
+    assert not runner.ran("render_ovpn.py")
+
+
+def test_a_pull_without_new_code_does_not_restart(installed, tmp_path):
+    (installed / ".git").mkdir()
+    calls = []
+    code, term, runner = play(
+        installed, tmp_path, [], argv=["--update"], reexec=restart_hook(calls)
+    )
+    assert code == 0, term.text
+    assert calls == []
+    assert runner.ran("docker compose up -d --build")
+
+
+def test_the_second_run_neither_backs_up_nor_pulls_nor_restarts_again(installed, tmp_path):
+    (installed / ".git").mkdir()
+    calls = []
+    runner = pulled_new_code_runner(installed)  # even if the head differed again, no loop
+    code, term, _ = play(
+        installed,
+        tmp_path,
+        [],
+        argv=["--update", "--after-pull"],
+        runner=runner,
+        reexec=restart_hook(calls),
+    )
+    assert code == 0, term.text
+    assert calls == []
+    assert not runner.ran("backup.py create")
+    assert not runner.ran("git pull")
+    assert not runner.ran("rev-parse HEAD")
+    assert runner.ran("docker compose up -d --build")
+    assert runner.ran("check-host.sh")
+    assert "Going on with the new code" in term.text
+    assert "Update finished." in term.text
+
+
+def test_the_marker_belongs_to_update_only(installed, tmp_path):
+    with pytest.raises(SystemExit):
+        play(installed, tmp_path, [], argv=["--repair", "--after-pull"])
+    with pytest.raises(SystemExit):
+        play(installed, tmp_path, [], argv=["--after-pull"])
+
+
+def test_the_restart_carries_the_options_of_the_update(installed, tmp_path):
+    (installed / ".git").mkdir()
+    calls = []
+    answers = tmp_path / "answers.env"
+    with pytest.raises(Restarted):
+        play(
+            installed, tmp_path, [], argv=["--update", "--answers", str(answers)],
+            runner=pulled_new_code_runner(installed), reexec=restart_hook(calls),
+        )  # fmt: skip
+    assert calls[0][1] == ["--lang", "en", "--update", "--after-pull", "--answers", str(answers)]
+
+
+def test_the_menu_update_restarts_as_an_update_too(installed, tmp_path):
+    (installed / ".git").mkdir()
+    calls = []
+    with pytest.raises(Restarted):
+        play(
+            installed, tmp_path, [("1 = Change settings", "2")],
+            runner=pulled_new_code_runner(installed), reexec=restart_hook(calls),
+        )  # fmt: skip
+    assert calls[0][1] == ["--lang", "en", "--update", "--after-pull"]
+
+
+def test_a_restart_that_cannot_start_finishes_with_the_old_code(installed, tmp_path):
+    (installed / ".git").mkdir()
+
+    def broken(root, argv):
+        raise OSError("no bash")
+
+    code, term, runner = play(
+        installed,
+        tmp_path,
+        [],
+        argv=["--update"],
+        runner=pulled_new_code_runner(installed),
+        reexec=broken,
+    )
+    assert code == 0, term.text
+    assert "The restart did not work (no bash)" in term.text
+    assert runner.ran("docker compose up -d --build")
+
+
+def test_a_dry_run_update_never_restarts(installed, tmp_path):
+    (installed / ".git").mkdir()
+    calls = []
+    code, term, _ = play(
+        installed, tmp_path, [], argv=["--update", "--dry-run"],
+        runner=pulled_new_code_runner(installed, dry_run=True), reexec=restart_hook(calls),
+    )  # fmt: skip
+    assert code == 0, term.text
+    assert calls == []
+
+
+def test_the_incident_of_2026_12_02_the_step_the_pull_brings_runs_in_the_same_update(
+    installed, tmp_path
+):
+    """An installation from before ntfy: the OLD code does not know config/ntfy, the NEW code (here:
+    this code, started by the "restart") does. One `./update.sh` must end with the folder made and
+    the stack up, not stop at "bind source path does not exist" (the owner had to run it twice)."""
+    (installed / ".git").mkdir()
+    assert not (installed / "config" / "ntfy").exists()
+    log = []
+
+    def second_run(root, argv):  # what the exec does: the same installer, new process, new code
+        runner = FakeRunner(root)
+        log.append(runner)
+        term = FakeTerminal([])
+        log.append(term)
+        code = cli.main(argv, root, deps(term, runner, tmp_path))
+        log.append(code)
+
+    first = pulled_new_code_runner(installed)
+    with pytest.raises(Restarted):
+        play(
+            installed,
+            tmp_path,
+            [],
+            argv=["--update"],
+            runner=first,
+            reexec=restart_hook([], second_run),
+        )
+    runner, term, code = log
+    assert code == 0, term.text
+    assert (installed / "config" / "ntfy").is_dir()
+    assert runner.ran("docker compose up -d --build")
+    assert not first.ran("docker compose up")
+    assert not runner.ran("backup.py create")
+    assert not runner.ran("git pull")
+
+
+def git(cwd, *args):
+    import subprocess
+
+    done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True)
+    return done.stdout.strip()
+
+
+class RealGitRunner(FakeRunner):
+    """Records like FakeRunner but really runs git (the pull is the point of the test)."""
+
+    def _execute(self, argv, input_text, stream, timeout, cwd):
+        if "git" in argv:
+            import subprocess
+
+            self.commands.append(list(argv))
+            done = subprocess.run(argv, cwd=cwd, capture_output=True, text=True)
+            return Result(done.returncode, done.stdout, done.stderr)
+        return super()._execute(argv, input_text, stream, timeout, cwd)
+
+
+def test_with_a_real_git_pull_the_restart_happens_only_when_the_commit_moved(
+    installed, tmp_path, monkeypatch
+):
+    for key, value in (("NAME", "t"), ("EMAIL", "t@example.net")):
+        monkeypatch.setenv(f"GIT_AUTHOR_{key}", value)
+        monkeypatch.setenv(f"GIT_COMMITTER_{key}", value)
+    origin = tmp_path / "origin.git"
+    git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
+    git(installed, "init", "-q", "-b", "main")
+    (installed / ".gitignore").write_text(".env\nconfig/\n.env.bak-*\n")
+    git(installed, "add", ".gitignore")
+    git(installed, "commit", "-q", "-m", "old")
+    git(installed, "remote", "add", "origin", str(origin))
+    git(installed, "push", "-q", "-u", "origin", "main")
+
+    # nothing new upstream: the pull changes nothing, no restart
+    calls = []
+    code, term, _ = play(
+        installed,
+        tmp_path,
+        [],
+        argv=["--update"],
+        runner=RealGitRunner(installed),
+        reexec=restart_hook(calls),
+    )
+    assert code == 0, term.text
+    assert calls == []
+
+    # a new commit upstream: the pull moves HEAD, so the installer restarts
+    other = tmp_path / "other"
+    git(tmp_path, "clone", "-q", str(origin), str(other))
+    (other / "NEW-STEP").write_text("new\n")
+    git(other, "add", "NEW-STEP")
+    git(other, "commit", "-q", "-m", "new step")
+    git(other, "push", "-q", "origin", "main")
+    with pytest.raises(Restarted):
+        play(
+            installed,
+            tmp_path,
+            [],
+            argv=["--update"],
+            runner=RealGitRunner(installed),
+            reexec=restart_hook(calls),
+        )
+    assert len(calls) == 1
+    assert (installed / "NEW-STEP").exists()
