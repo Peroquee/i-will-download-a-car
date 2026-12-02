@@ -59,6 +59,10 @@ services:
       # The watchdog polls the control server every second; gluetun logged each request at INFO and
       # buried the real errors in `docker compose logs gluetun` (#81).
       HTTP_CONTROL_SERVER_LOG: "off"
+      # Where gluetun looks up its public address. The default starts with ipinfo, which answers
+      # 429 to shared VPN exit addresses; gluetun v3.41 then reports "all fetchers failed", has no
+      # public address, and the watchdog counts the working tunnel as down (2026-12-02).
+      PUBLICIP_API: "cloudflare,ifconfigco"
     # Gluetun's own health check: healthy only while the tunnel works, so that
     # qbittorrent's depends_on (service_healthy) is meaningful. The long start
     # period gives OpenVPN time to connect before failures count.
