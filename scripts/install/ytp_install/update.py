@@ -2,6 +2,11 @@
 
 In this order, and it stops at the first failure with the old version still running:
 
+0. (only after step 2 changed the code) the installer **starts itself again** with the new code
+   (`install.sh --update --after-pull`): Python has the old modules in memory, so without this a
+   step that the new version added (or changed) would only run at the *next* update. The second
+   run skips steps 1 and 2 (`--after-pull`), so nothing is backed up or pulled twice and it cannot
+   loop;
 1. a **backup** of the database, config and .env (`scripts/ops/backup.py create`): without a
    backup nothing is changed;
 2. `git pull --ff-only` (as the person who owns the folder, not as root);
@@ -25,6 +30,7 @@ from __future__ import annotations
 
 import os
 import sys
+from collections.abc import Callable
 
 from . import answers as ans
 from .envfile import apply_settings, missing_settings, parse_env, write_env
@@ -91,25 +97,57 @@ def ensure_admin(ctx: Context, conv) -> None:
     ctx.hand_back(ctx.env_path)
 
 
-def run_update(ctx: Context, state, conv) -> int:
+def as_owner(ctx: Context, argv: list[str]) -> list[str]:
+    """Run git as the person who owns the folder, not as root (root would meet git's "dubious
+    ownership" check, and the pulled files must stay theirs)."""
+    if os.geteuid() == 0 and ctx.login.name != "root":
+        return ["runuser", "-u", ctx.login.name, "--", *argv]
+    return argv
+
+
+def head_of(ctx: Context) -> str | None:
+    """The commit the folder is at, or None when it cannot be told."""
+    result = ctx.runner.run(as_owner(ctx, ["git", "rev-parse", "HEAD"]), readonly=True)
+    return result.stdout.strip() or None if result.ok else None
+
+
+def run_update(
+    ctx: Context,
+    state,
+    conv,
+    *,
+    after_pull: bool = False,
+    restart: Callable[[], None] | None = None,
+) -> int:
+    """`restart` replaces this process by a second run of the installer (it does not return when it
+    works). `after_pull` marks that second run: the backup and the pull are already done."""
     say = ctx.say
     say("")
     say(ctx.tr("update.start"))
     runner = ctx.runner
 
-    say(ctx.tr("update.backup"))
-    if not runner.run([ctx.script("ops", "backup.py"), "create"], stream=True).ok:
-        say(ctx.tr("update.backup_failed"))
-        return 1
-
-    if (ctx.root / ".git").exists():
-        say(ctx.tr("update.pull"))
-        pull = ["git", "pull", "--ff-only"]
-        if os.geteuid() == 0 and ctx.login.name != "root":
-            pull = ["runuser", "-u", ctx.login.name, "--", *pull]
-        if not runner.run(pull, stream=True).ok:
-            say(ctx.tr("update.pull_failed"))
+    if after_pull:
+        say(ctx.tr("update.after_pull"))
+    else:
+        say(ctx.tr("update.backup"))
+        if not runner.run([ctx.script("ops", "backup.py"), "create"], stream=True).ok:
+            say(ctx.tr("update.backup_failed"))
             return 1
+
+        if (ctx.root / ".git").exists():
+            say(ctx.tr("update.pull"))
+            before = head_of(ctx)
+            if not runner.run(as_owner(ctx, ["git", "pull", "--ff-only"]), stream=True).ok:
+                say(ctx.tr("update.pull_failed"))
+                return 1
+            after = head_of(ctx)
+            if restart is not None and before and after and before != after:
+                # The code on disk is new, the code in memory is old: go on with the new one.
+                say(ctx.tr("update.restart"))
+                try:
+                    restart()
+                except OSError as error:  # could not start it: finish with the old code, as before
+                    say(ctx.tr("update.restart_failed", error=str(error)))
 
     try:
         sync_env_defaults(ctx)

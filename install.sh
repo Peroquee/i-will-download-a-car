@@ -9,6 +9,7 @@
 #   ./install.sh --dry-run        show what would be done, change nothing (no sudo needed)
 #   ./install.sh --lang de|en     skip the language question
 #   ./install.sh --answers FILE   no questions: read a private (chmod 600) answers file
+#   (--after-pull belongs to --update: the installer sets it itself when it restarts with new code)
 #
 # This script only checks the system, becomes root (sudo) and starts scripts/install/install.py,
 # where the conversation lives. Safe to run again; stop with Ctrl+C at any time.
@@ -24,7 +25,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 die() { printf 'FEHLER / ERROR: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 case "${1:-}" in -h|--help) usage; exit 0 ;; esac

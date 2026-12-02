@@ -79,7 +79,7 @@ cd youtube-premium && ./install.sh                   # öffnet den Ordner und st
 
 Weitere Befehle: `./install.sh --dry-run` (zeigt, was passieren würde, ändert nichts),
 `./install.sh --status`, `./install.sh --repair`, `./install.sh --update` oder `./update.sh` (aktualisieren, vorher Sicherung),
-`./install.sh --lang de` (Sprachfrage überspringen). Mit Strg+C abbrechen ist ungefährlich: ein
+`./install.sh --lang de` (Sprachfrage überspringen). `--after-pull` setzt der Installer selbst, wenn eine Aktualisierung mit dem neuen Code neu startet; nicht von Hand eintippen. Mit Strg+C abbrechen ist ungefährlich: ein
 neuer Start von `./install.sh` macht dort weiter, wo es aufgehört hat.
 
 ## Was der Installer fragt (eine Frage nach der anderen; Enter nimmt den Wert in [Klammern])

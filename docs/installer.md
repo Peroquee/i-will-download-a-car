@@ -72,7 +72,13 @@ password from `.env`.
   below. *Repair* runs every step again without questions. *State* lists steps and services.
   An installation made by hand before the installer existed gets the same menu.
 * **Update** (`./update.sh`): backup first (`scripts/ops/backup.py`; no backup, no update), then
-  `git pull --ff-only` as the folder's owner, new template settings added to `.env`, the VPN file
+  `git pull --ff-only` as the folder's owner. If the pull moved the folder to a new commit, the
+  installer **starts itself again** with the new code (`install.sh --update --after-pull`, set by
+  the installer, not by you): Python still holds the old code in memory, so a step the new version
+  added would otherwise only run at the next update (2026-12-02: the owner's first run stopped at
+  the missing `config/ntfy`, the second worked). The second run skips the backup and the pull, so
+  nothing happens twice and it cannot loop; if the restart cannot start, the update finishes with
+  the old code as before. Then new template settings added to `.env`, the VPN file
   rendered again, `docker compose up -d --build`, `docker compose up -d --force-recreate proxy`
   (the Caddyfile is bind-mounted and Caddy runs with `admin off`, so only a new container loads a
   changed file), the wait for healthy, `verify_proxy.py --app-only` (no Basic-auth challenge on the

@@ -93,6 +93,19 @@ class Deps:
     timezone: str | None = None
     detect: Callable[[Runner], object] = detect_lan
     wait_seconds: int | None = None
+    # Replaces this process by the installer again (after an update pulled new code); tests fake it.
+    reexec: Callable[[Path, list[str]], None] = field(
+        default=lambda root, argv: reexec_installer(root, argv)
+    )
+
+
+def reexec_installer(
+    root: Path, argv: list[str]
+) -> None:  # pragma: no cover - replaces the process
+    """Start `install.sh ARGV` in this process's place (same terminal, same user, same folder)."""
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os.execv("/bin/bash", ["/bin/bash", str(root / "install.sh"), *argv])
 
 
 class Conversation:
@@ -507,7 +520,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     )
     mode.add_argument("--repair", action="store_true", help="run every step again and check")
     mode.add_argument("--status", action="store_true", help="show what is installed and running")
-    return parser.parse_args(argv)
+    # Set by the installer itself when it restarts after `git pull` brought new code (update.py).
+    parser.add_argument("--after-pull", action="store_true", help=argparse.SUPPRESS)
+    args = parser.parse_args(argv)
+    if args.after_pull and not args.update:
+        parser.error("--after-pull belongs to --update (the installer sets it itself)")
+    return args
 
 
 REPAIR_STEPS = ["logins", "start", "qbit", "checks"]  # steps 5 to 8: safe to run again
@@ -646,6 +664,20 @@ def main(argv: list[str], root: Path, deps: Deps | None = None) -> int:
                 ctx.wait_seconds = deps.wait_seconds
             return ctx
 
+        def update() -> int:
+            second_run = ["--lang", lang, "--update", "--after-pull"]
+            if args.answers:
+                second_run += ["--answers", str(args.answers)]
+            if args.dry_run:
+                second_run.append("--dry-run")
+            return run_update(
+                context(Answers.from_env(env)),
+                state,
+                conv,
+                after_pull=args.after_pull,
+                restart=None if args.after_pull else (lambda: deps.reexec(root, second_run)),
+            )
+
         if args.status:
             show_state(conv, runner, state)
             return 0
@@ -653,7 +685,7 @@ def main(argv: list[str], root: Path, deps: Deps | None = None) -> int:
             if not env_exists:
                 term.say(conv.tr("update.no_install"))
                 return 1
-            return run_update(context(Answers.from_env(env)), state, conv)
+            return update()
 
         # --- which flow
         mode = "new"
@@ -672,7 +704,7 @@ def main(argv: list[str], root: Path, deps: Deps | None = None) -> int:
             show_state(conv, runner, state)
             return 0
         if mode == "update":
-            return run_update(context(Answers.from_env(env)), state, conv)
+            return update()
 
         previous: Answers | None = None
         repairing = False  # the checks menu chose to run steps 5 to 8 again

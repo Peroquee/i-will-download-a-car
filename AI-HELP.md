@@ -73,7 +73,7 @@ cd youtube-premium && ./install.sh                   # opens the folder and star
 
 Other commands: `./install.sh --dry-run` (shows what it would do, changes nothing),
 `./install.sh --status`, `./install.sh --repair`, `./install.sh --update` or `./update.sh` (update with a backup first),
-`./install.sh --lang en` (skip the language question). Stopping with Ctrl+C is safe: running
+`./install.sh --lang en` (skip the language question). `--after-pull` is set by the installer itself when an update restarted with the new code; do not type it. Stopping with Ctrl+C is safe: running
 `./install.sh` again continues where it stopped.
 
 ## What the installer asks (one question at a time; Enter takes the value in [brackets])
