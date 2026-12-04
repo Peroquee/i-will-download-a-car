@@ -64,13 +64,7 @@ from .apiutil import PROBE_STATUS, job_options, problem
 from .channel_tiles import MAX_TILES, PAGE_SIZE, ChannelTiles
 from .channel_videos import MAX_CATALOGUE, TileEntry
 from .metadata import Name
-from .playlist_runs import (
-    PACED_FROM,
-    NothingToDownload,
-    PlaylistRuns,
-    RunActive,
-    RunOptions,
-)
+from .playlist_runs import PACED_FROM, NothingToDownload, PlaylistRuns, RunOptions
 from .playlists import (
     InvalidPlaylistUrl,
     PlaylistRef,
@@ -308,7 +302,7 @@ async def run_start(playlist_id: str, body: RunRequest, request: Request) -> JSO
         )
     except ProbeError as error:
         return _error(error)
-    except RunActive:
+    except backcatalog.RunActive:
         return JSONResponse(
             {"detail": "this playlist is already being loaded", "kind": "active"}, status_code=409
         )

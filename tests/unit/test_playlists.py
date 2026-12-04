@@ -57,7 +57,7 @@ def test_the_address_yt_dlp_gets_is_rebuilt_from_the_id():
     [
         ("https://www.youtube.com/playlist?list=RDdQw4w9WgXcQ", "mix"),
         ("https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RDdQw4w9WgXcQ&start_radio=1", "mix"),
-        ("https://www.youtube.com/playlist?list=RDCLAK5uy_kPmxXZ4UBqXXLsyTtEn3nXpWdeVmmtk0w", "mix"),
+        (f"https://www.youtube.com/playlist?list=RDCLAK5uy_{ALBUM[8:]}", "mix"),
         ("https://www.youtube.com/playlist?list=WL", "personal"),
         ("https://www.youtube.com/playlist?list=LL", "personal"),
         ("https://www.youtube.com/playlist?list=LM", "personal"),
@@ -125,7 +125,7 @@ def test_an_id_of_a_route_is_checked_as_strictly_as_an_address(value):
         ("Daft Punk - Topic", "Daft Punk"),
         ("Daft Punk - topic", "Daft Punk"),
         ("Daft Punk -Topic", "Daft Punk"),
-        ("Daft Punk – Topic", "Daft Punk – Topic"),  # only the plain hyphen YouTube uses
+        ("Daft Punk \u2013 Topic", "Daft Punk \u2013 Topic"),  # only the plain hyphen YouTube uses
         ("Topic Records", "Topic Records"),
         ("The Topic - Topic", "The Topic"),
         ("- Topic", "- Topic"),  # never empty

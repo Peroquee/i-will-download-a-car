@@ -1,4 +1,3 @@
-# ruff: noqa: E501
 """Migration 0030 (issue #156): the `playlists` table and the rebuild of `backcatalog_runs` that
 gives a run a third possible owner. The rebuild must keep every existing run, its videos and the
 jobs that carry its id, in every state, for channel and Mediathek runs alike. Tested on a populated
