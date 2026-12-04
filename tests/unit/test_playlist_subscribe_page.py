@@ -415,7 +415,8 @@ def test_check_now_posts_to_the_subscription_and_says_what_it_found():
         [{"click": "[data-i18n-poll], #subs-list .row-actions button"}, {"read": LIST}],
         answers={f"POST {SUBS}/5/poll": {"queued": 2}},
     )
-    assert out["sent"] and any(i["url"] == f"{SUBS}/5/poll" for i in out["sent"])
+    assert out["sent"]
+    assert any(i["url"] == f"{SUBS}/5/poll" for i in out["sent"])
 
 
 @needs_node
