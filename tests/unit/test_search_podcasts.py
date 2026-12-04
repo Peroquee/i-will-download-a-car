@@ -14,7 +14,7 @@ import pytest
 
 from tests.helpers.accounts_app import add_account, client_for
 from tests.helpers.accounts_app import running as auth_running
-from tests.helpers.app import started_client
+from tests.helpers.app import started_client, stop_download_workers
 from tests.helpers.fake_search import (
     PODCAST_FEED,
     SECOND_FEED,
@@ -124,7 +124,10 @@ def youtube_source(channel_id: str = CHANNEL) -> FakeAdapter:
 
 
 @pytest.fixture
-def client(tmp_path):
+def client(tmp_path, monkeypatch):
+    # The real worker threads must not claim a test's job: a job that a worker failed is queued
+    # again (201) instead of being a duplicate (200), which made the download test flaky.
+    stop_download_workers(monkeypatch)
     client = started_client(tmp_path)
     yield client
     client.__exit__(None, None, None)
