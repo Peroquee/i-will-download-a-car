@@ -223,7 +223,11 @@ def test_whole_playlist_closes_the_dialog_and_opens_the_popup_for_that_address()
 def test_a_video_link_with_a_mix_is_just_the_video():
     link = "https://www.youtube.com/watch?v=aqz-KE-bpKQ&list=RDaqz-KE-bpKQ"
     out = run(
-        [{"set": "#link", "value": link}, {"submit": "#form"}, {"read": "[data-dlg=wholeplaylist]"}],
+        [
+            {"set": "#link", "value": link},
+            {"submit": "#form"},
+            {"read": "[data-dlg=wholeplaylist]"},
+        ],
         answers={"POST /api/youtube/probe": HOLD},
     )
     assert out["reads"]["[data-dlg=wholeplaylist]"]["hidden"] is True

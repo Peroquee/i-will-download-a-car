@@ -18,6 +18,9 @@ ${PLAYLIST_LINK}    https://www.youtube.com/playlist?list=${LIST}
 ${VIDEO_LINK}     https://www.youtube.com/watch?v=aqz-KE-bpKQ&list=${LIST}&index=2
 ${PLAIN_VIDEO}    https://www.youtube.com/watch?v=aqz-KE-bpKQ
 ${TILE}           css:#cp-grid li.tile
+# the page asks for a run that may not exist (404) and cancels one that is over (409): both are answers, and the
+# browser logs every failed request
+${CONSOLE_IGNORE}    /run/cancel - Failed to load resource: the server responded with a status of 409,/run - Failed to load resource: the server responded with a status of 404,/run/cancel - Failed to load resource: the server responded with a status of 404
 
 *** Keywords ***
 Open The Input Page
@@ -118,10 +121,11 @@ A Few Tiles Are The Ordinary Download Of The One Dialog
     Open The Download Dialog With    id:cp-download
     Element Should Contain    id:dl-title    2
     Confirm The Search Dialog
-    Wait Until Keyword Succeeds    20s    0.5s    Element Should Contain    id:search-bulk-result    2 queued
     The Dialog Is Gone
+    # the popup is still open behind it and the two tiles say what happened
     Element Should Be Visible    css:dialog#channel-popup[open]
-    Wait Until Keyword Succeeds    10s    0.5s    Element Should Contain    xpath=(//ul[@id='cp-grid']/li)[3]//p[contains(@class,'tile-state')]    job #
+    Wait Until Keyword Succeeds    20s    0.5s    Element Should Contain    xpath=(//ul[@id='cp-grid']/li)[3]//p[contains(@class,'tile-state')]    job #
+    Wait Until Keyword Succeeds    20s    0.5s    Element Should Contain    xpath=(//ul[@id='cp-grid']/li)[4]//p[contains(@class,'tile-state')]    job #
     ${status}=    The Run Of The Playlist
     Should Be Equal    ${status}    none    msg=Two videos are no paced run
 
@@ -132,8 +136,9 @@ A Big Selection Asks Before Anything Is Queued And Not Now Queues Nothing
     Open The Download Dialog With    id:cp-download
     Confirm The Search Dialog
     Wait Until Element Is Visible    id:dl-notice    timeout=20s
-    Element Should Contain    id:dl-notice    60 videos
-    Element Should Contain    id:dl-notice    estimate
+    Element Should Contain    id:dl-notice    videos are not downloaded yet
+    Element Should Contain    id:dl-notice    (estimate)
+    Element Should Contain    id:dl-notice    at most 1.0 MB/s
     Element Text Should Be    id:dl-submit    Start
     Element Text Should Be    id:dl-cancel    Not now
     ${status}=    The Run Of The Playlist

@@ -59,7 +59,11 @@ def logic(expression: str):
         ("https://www.youtube.com/playlist?list=RDdQw4w9WgXcQ", "invalid", "err.playlist_mix"),
         ("https://www.youtube.com/playlist?list=WL", "invalid", "err.playlist_personal"),
         ("https://www.youtube.com/playlist?list=LL", "invalid", "err.playlist_personal"),
-        ("https://www.youtube.com/playlist?list=FLUCsXVk37bltHxD1rDPwtNM8Q", "invalid", "err.playlist_personal"),
+        (
+            "https://www.youtube.com/playlist?list=FLUCsXVk37bltHxD1rDPwtNM8Q",
+            "invalid",
+            "err.playlist_personal",
+        ),
         ("https://www.youtube.com/", "invalid", "err.youtube_other"),
         ("https://www.youtube.com/channel/short", "invalid", "err.youtube_other"),
         ("https://example.org/feed.xml", "feed", None),

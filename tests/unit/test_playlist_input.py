@@ -99,16 +99,15 @@ def test_whole_playlist_is_a_part_of_the_video_dialog_only_when_the_link_has_a_l
     # next to "all videos of the channel", before the title
     place = with_list.index
     assert place("allvideos") < place("wholeplaylist") < place("title")
-    assert run_node('L.dialogFields("channel", {target: "video", playlist: true})').count(
-        "wholeplaylist"
-    ) == 0
+    channel = run_node('L.dialogFields("channel", {target: "video", playlist: true})')
+    assert "wholeplaylist" not in channel
 
 
 def hit(**metadata) -> str:
     base = {"title": "Track", "channel": "Daft Punk - Topic", **metadata}
     return (
         '{source: "youtube", item_id: "vid00000001", title: "Track", kind: "youtube", '
-        f"suggested_target: \"video\", suggested_metadata: {base!r}}}".replace("True", "true")
+        f'suggested_target: "video", suggested_metadata: {base!r}}}'.replace("True", "true")
     )
 
 
@@ -143,7 +142,7 @@ def test_the_artist_of_an_ordinary_music_hit_is_its_channel_as_before():
 @needs_node
 def test_the_question_of_a_paced_run_says_how_many_how_big_and_how_slowly():
     preview = (
-        '{count: 420, listed: 450, known: 20, skipped: {live: 0, premiere: 0, short: 10}, '
+        "{count: 420, listed: 450, known: 20, skipped: {live: 0, premiere: 0, short: 10}, "
         "estimate_bytes: 5368709120, estimate_partial: false, free_bytes: 1073741824, "
         "rate_limit: 1048576}"
     )
