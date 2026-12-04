@@ -123,6 +123,14 @@ subscription come after that.
     keeps its old rule (the album is named like the track).
   * Videos the queue already knows (a job in ANY state), Shorts, running streams and premieres are left
     out and counted in the preview.
+* **The page** (the look is in [design.md](design.md#the-playlist-popup-156)): a **playlist link** on the input page
+  opens the playlist popup directly (the address is sent to `POST /api/playlists/probe`, then the tiles are asked by
+  the id the server answered); a **video link that carries `list=`** keeps the dialog and offers **"Whole playlist"**,
+  which opens the same popup; a mix or a personal list is a message under the field. In the popup **"Select all"**
+  loads every page (the server holds at most 1000 videos of a playlist) and ticks them, a selection goes to the one
+  download dialog: below 50 videos one `/api/search/download` per video (music: the artist without " - Topic",
+  album "Singles", audio only), from 50 a paced run after a question (`/run/preview`, then `/run` on Start). The
+  tiles of a run say "Loading bit by bit"; the jobs show in the job list as "Back catalogue" like a channel's.
 * **Data (migration `0030_playlists.sql`, additive except one table rebuild).** A table `playlists` (one
   row per playlist id; the subscription settings and the Jellyfin ids of the next parts hang on it) and
   `backcatalog_runs.playlist_ref`: a run belongs to a channel, a Mediathek programme **or** a playlist.

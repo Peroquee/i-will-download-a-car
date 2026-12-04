@@ -90,7 +90,9 @@ def app_client(tmp_path, monkeypatch):
             fake_registry(youtube_adapter()), app.state.settings, lambda: app.state.db, context()
         )
         app.state.playlist_tiles = ChannelTiles(PlaylistTileLister(fake))
-        app.state.playlist_runs = PlaylistRuns(db, fake)
+        app.state.playlist_runs = PlaylistRuns(
+            db, fake, rate_limit=app.state.settings.backcatalog_rate_limit
+        )
         app.state.youtube_worker = Woken()
         client.lister = fake
         yield client
@@ -220,6 +222,8 @@ def test_a_tile_is_a_hit_the_download_dialog_takes_with_the_videos_own_channel(a
         "title": "Track 1",
         "channel": "Artist 1 - Topic",
         "artist": "Artist 1",
+        "album": "Singles",  # what a music track of a playlist starts with, never the list's name
+        "audio_only": True,
     }
     assert tile["thumb"] is True
     assert tile["views"] == 11
@@ -272,6 +276,7 @@ def test_the_preview_answers_what_the_run_would_take(app_client, people):
     assert data["skipped"] == {"live": 0, "premiere": 0, "short": 0}
     assert data["paced_from"] == PACED_FROM
     assert data["estimate_bytes"] > 0
+    assert data["rate_limit"] == app_client.app.state.settings.backcatalog_rate_limit
     assert playlist_store.find(db_of(app_client), PLAYLIST) is None, "a preview stores nothing"
 
 

@@ -519,6 +519,7 @@
           <button type="button" id="cp-tab-videos" class="ghost small channel-popup-tab" aria-pressed="true" data-i18n="popup.tab_videos"></button>
           <button type="button" id="cp-tab-streams" class="ghost small channel-popup-tab" aria-pressed="false" data-i18n="popup.tab_streams"></button>
         </div>
+        <button type="button" id="cp-select-all" class="ghost small" hidden></button>
         <button type="button" id="cp-subscribe" class="ghost small" aria-haspopup="dialog" data-i18n="popup.subscribe" hidden></button>
         <span id="cp-subscribed" class="note" data-i18n="popup.subscribed" hidden></span>
       </div>
@@ -580,6 +581,9 @@
           </div>
           <div class="row" data-dlg="allvideos">
             <button type="button" id="yt-all-videos" class="ghost small" aria-haspopup="dialog" data-i18n="popup.all_videos"></button>
+          </div>
+          <div class="row" data-dlg="wholeplaylist">
+            <button type="button" id="yt-whole-playlist" class="ghost small" aria-haspopup="dialog" data-i18n="playlist.whole"></button>
           </div>
           <div class="row" data-dlg="title">
             <label class="field" id="yt-title-label" for="f-yt-title" data-i18n="yt.title"></label>
@@ -1135,8 +1139,11 @@
     "ch.name": "Ordnername (optional)",
     "ch.name_note": "Leer lassen: der Kanal heißt dann wie bei YouTube.",
     "ch.whole_note": "Nach dem Abonnieren siehst du, wie viele ältere Videos das sind, und kannst entscheiden, ob sie langsam nachgeladen werden.",
-    "err.youtube_other": "Das ist eine YouTube-Adresse, aber weder ein Video noch ein Kanal.",
-    "err.link_unknown": "Damit kann die App nichts anfangen. Füge einen YouTube-Link (Video oder Kanal), einen Magnet-Link oder die Adresse eines Podcast-Feeds ein.",
+    "err.youtube_other": "Das ist eine YouTube-Adresse, aber weder ein Video noch ein Kanal noch eine Playlist.",
+    "err.playlist_mix": "Das ist ein YouTube-Mix, eine automatische Liste ohne Ende. Füge den Link einer richtigen Playlist ein.",
+    "err.playlist_personal": "Das ist eine persönliche Liste (Später ansehen, Videos, die ich mag, Favoriten). Dafür braucht YouTube ein Login; nur öffentliche und nicht gelistete Playlists gehen.",
+    "err.playlist_invalid": "Dieser Playlist-Link ist nicht vollständig oder nicht gültig.",
+    "err.link_unknown": "Damit kann die App nichts anfangen. Füge einen YouTube-Link (Video, Playlist oder Kanal), einen Magnet-Link oder die Adresse eines Podcast-Feeds ein.",
     "probe.looking": "YouTube wird abgefragt …",
     "probe.ok": "Gefunden. Kanal und Titel kannst du noch ändern.",
     "probe.manual": "Kanal und Titel kannst du selbst eintragen.",
@@ -1602,6 +1609,17 @@
     "search.group_counter_more": "{n} · weitere verfügbar",
     "popup.subscribe": "Abonnieren",
     "popup.subscribed": "Abonniert",
+    "popup.select_all": "Alle auswählen",
+    "popup.select_none": "Auswahl aufheben",
+    "popup.select_loading": "Die ganze Playlist wird geladen … {n} Videos",
+    "popup.playlist_mix": "Das ist ein YouTube-Mix, eine automatische Liste ohne Ende. Öffne eine richtige Playlist.",
+    "popup.playlist_personal": "Das ist eine persönliche Liste (Später ansehen, Videos, die ich mag, Favoriten). Dafür braucht YouTube ein Login; nur öffentliche und nicht gelistete Playlists gehen.",
+    "popup.playlist_invalid": "Das ist keine Playlist, die die App laden kann.",
+    "popup.playlist_private": "Diese Playlist ist privat. Nur öffentliche und nicht gelistete Playlists gehen.",
+    "popup.playlist_not_found": "Diese Playlist gibt es nicht (oder sie ist privat: nur öffentliche und nicht gelistete Playlists gehen).",
+    "playlist.whole": "Ganze Playlist",
+    "playlist.run_queued": "Wird nach und nach geladen (Playlist)",
+    "playlist.run_active": "Diese Playlist wird schon geladen.",
     "popup.dialog_title": "{n} Folgen herunterladen",
     "popup.episodes_of": "{n} Folgen von {show}",
     "popup.folder": "Ordner (Name des Podcasts)",
@@ -2042,8 +2060,11 @@
     "ch.name": "Folder name (optional)",
     "ch.name_note": "Leave empty to use the channel's own name from YouTube.",
     "ch.whole_note": "After subscribing you see how many older videos that is and can decide whether they are loaded slowly.",
-    "err.youtube_other": "This is a YouTube address, but neither a video nor a channel.",
-    "err.link_unknown": "The app cannot use this. Paste a YouTube link (video or channel), a magnet link or the address of a podcast feed.",
+    "err.youtube_other": "This is a YouTube address, but neither a video nor a channel nor a playlist.",
+    "err.playlist_mix": "This is a YouTube mix, an automatic list without an end. Paste the link of a real playlist.",
+    "err.playlist_personal": "This is a personal list (Watch later, Liked videos, favourites). YouTube needs a login for it; only public and unlisted playlists work.",
+    "err.playlist_invalid": "This playlist link is incomplete or not valid.",
+    "err.link_unknown": "The app cannot use this. Paste a YouTube link (video, playlist or channel), a magnet link or the address of a podcast feed.",
     "probe.looking": "Asking YouTube …",
     "probe.ok": "Found it. You can still change channel and title.",
     "probe.manual": "You can enter channel and title yourself.",
@@ -2509,6 +2530,17 @@
     "search.group_counter_more": "{n} · more available",
     "popup.subscribe": "Subscribe",
     "popup.subscribed": "Subscribed",
+    "popup.select_all": "Select all",
+    "popup.select_none": "Clear selection",
+    "popup.select_loading": "Loading the whole playlist … {n} videos",
+    "popup.playlist_mix": "This is a YouTube mix, an automatic list without an end. Open a real playlist instead.",
+    "popup.playlist_personal": "This is a personal list (Watch later, Liked videos, favourites). YouTube needs a login for it; only public and unlisted playlists work.",
+    "popup.playlist_invalid": "This is not a playlist the app can load.",
+    "popup.playlist_private": "This playlist is private. Only public and unlisted playlists work.",
+    "popup.playlist_not_found": "This playlist does not exist (or it is private: only public and unlisted playlists work).",
+    "playlist.whole": "Whole playlist",
+    "playlist.run_queued": "Loading bit by bit (playlist)",
+    "playlist.run_active": "This playlist is already being loaded.",
     "popup.dialog_title": "Download {n} episodes",
     "popup.episodes_of": "{n} episodes of {show}",
     "popup.folder": "Folder (the podcast's name)",

@@ -97,7 +97,9 @@ class PlaylistPreview:
     estimate_bytes: int | None
     estimate_partial: bool
 
-    def as_dict(self, free_bytes: int | None = None) -> dict[str, Any]:
+    def as_dict(
+        self, free_bytes: int | None = None, rate_limit: int | None = None
+    ) -> dict[str, Any]:
         return {
             "count": len(self.candidates),
             "listed": self.listed,
@@ -107,6 +109,7 @@ class PlaylistPreview:
             "estimate_bytes": self.estimate_bytes,
             "estimate_partial": self.estimate_partial,
             "free_bytes": free_bytes,
+            "rate_limit": rate_limit,
             "paced_from": PACED_FROM,
         }
 
@@ -131,9 +134,11 @@ class PlaylistRuns:
         disk_path: Path | None = None,
         usage: Callable[[Path], Any] = shutil.disk_usage,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        rate_limit: int = 1024**2,
     ):
         self.db = db
         self.lister = lister
+        self.rate_limit = rate_limit  # bytes per second, only to tell the person in the question
         self._default_height = default_height
         self._disk_path = disk_path
         self._usage = usage

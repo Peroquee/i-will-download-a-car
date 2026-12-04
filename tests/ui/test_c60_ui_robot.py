@@ -51,8 +51,14 @@ from tests.helpers.images import png
 from tests.helpers.net import free_port
 from ytp import accounts, alertlog, logos, mediathek_core, subscriptions
 from ytp import jobs as job_store
-from ytp.channel_tiles import ChannelTiles
-from ytp.channel_videos import CatalogueEntry, TileEntry, TileListing
+from ytp.channel_tiles import ChannelTiles, PlaylistTileLister
+from ytp.channel_videos import (
+    CatalogueEntry,
+    PlaylistEntry,
+    PlaylistListing,
+    TileEntry,
+    TileListing,
+)
 from ytp.channels import Channel, ChannelResolver
 from ytp.config import Settings
 from ytp.main import create_app
@@ -151,6 +157,54 @@ class StandInTiles:
             for n in range(1, count + 1)
         ]
         return TileListing(tiles, count, count < limit)
+
+
+UI_PLAYLIST = "PLuitestplaylist00000000000000000000"
+
+
+class StandInPlaylist:
+    """A public playlist (#156): 60 videos in a fixed order (ids `plv00000001` ...), two channels
+    (the second is a YouTube Music "Topic" channel), a Short and a deleted video that are left out.
+    Both faces of the lister: the popup's tiles and the whole list a paced run takes."""
+
+    TITLE = "UI test playlist"
+
+    @staticmethod
+    def _channel(n):
+        return "Blender Foundation" if n % 2 else "Orchester Beispiel - Topic"
+
+    def list_playlist(self, playlist_id, limit):
+        entries = [
+            PlaylistEntry(
+                f"plv{n:08d}",
+                f"Playlist video {n} with a title long enough to need two lines in a narrow tile",
+                self._channel(n),
+                300 + n,
+                1_000 + n,
+                None,
+                VideoTraits(duration=300 + n),
+            )
+            for n in range(1, 61)
+        ]
+        # a Short in the middle: the listing says so and it is left out of every list
+        entries.insert(
+            5,
+            PlaylistEntry(
+                "plv99999999", "A Short", "Blender Foundation", 30, 5, None,
+                VideoTraits(duration=30, media_type="short"),
+            ),
+        )  # fmt: skip
+        entries = entries[:limit]
+        return PlaylistListing(self.TITLE, "UI Owner", entries, len(entries), len(entries) < limit)
+
+    def list_playlist_tiles(self, playlist_id, limit):
+        listing = self.list_playlist(playlist_id, limit)
+        tiles = [
+            TileEntry(e.video_id, e.title, e.duration, e.views, None, False, e.channel)
+            for e in listing.entries
+            if e.traits.media_type != "short"
+        ]
+        return TileListing(tiles, listing.raw, listing.complete, True, listing.title, listing.owner)
 
 
 class NoDownload:
@@ -280,6 +334,13 @@ def search_service(app) -> SearchService:
     youtube.plans = {
         f"pop{n:08d}": DownloadPlan(
             "youtube", f"https://www.youtube.com/watch?v=pop{n:08d}", f"Popup video {n}"
+        )
+        for n in range(1, 61)
+    }
+    # the tiles of a playlist's popup (#156) are hits of the same source
+    youtube.plans |= {
+        f"plv{n:08d}": DownloadPlan(
+            "youtube", f"https://www.youtube.com/watch?v=plv{n:08d}", f"Playlist video {n}"
         )
         for n in range(1, 61)
     }
@@ -464,6 +525,8 @@ def base_url(tmp_path_factory: pytest.TempPathFactory):
     app.state.youtube_worker.downloader = NoDownload()
     app.state.backcatalog.lister = StandInCatalogue()
     app.state.channel_tiles = ChannelTiles(StandInTiles())
+    app.state.playlist_tiles = ChannelTiles(PlaylistTileLister(StandInPlaylist()))
+    app.state.playlist_runs.lister = StandInPlaylist()
     app.state.search = search_service(app)
     # The Mediathek client asks the search service it was made with, for the source "mediathekview"
     # (#154): the stand-in one, whose Mediathek source is called "mediathek".
