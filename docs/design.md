@@ -287,6 +287,29 @@ phone), the same pictures, tick boxes and marks. What differs:
 - Guard screens: `dialog-video-playlist`, `playlist-popup`, `playlist-popup-selected`, `playlist-dialog-selection`,
   `playlist-dialog-run-question`, on a computer and on a phone.
 
+## Subscribing to a playlist (#156)
+
+**No new pattern, no new variant.** It reuses the dialog, the popup and the subscription row.
+
+- **"Subscribe"** in the playlist popup's toolbar line (`ghost small`, where a channel popup has it) opens the one
+  download dialog's **playlist variant** (`dl-playlist`): the target (Videos or Music: audio only), the resolution
+  where the account may choose (not for music, which is audio only), and the checkbox **"Load whole playlist"** with
+  its note, like a channel's "Load whole channel"; `Cancel` and the `primary` **Subscribe** in the footer. The page
+  sends only the playlist's id (the server's own answer of the probe) and these choices. When it is done the dialog
+  closes and the popup's toolbar says **"Subscribed"** (plain text, as for a channel).
+- **The row** on the subscriptions page is a channel's row in its own group "Playlists": the circle with the first
+  letter, the title, one small line (Videos by channel or Music (audio only) · last check · resolution for videos ·
+  "12 videos known, 2 loaded since subscribing" and, when some left the playlist, ", 3 no longer in the playlist"),
+  and the buttons in the one `.row-actions` line: **Check now**, **All videos** (the popup of the subscription, asked by
+  its id; it says "Subscribed", has no Subscribe), **Load whole playlist** and **Remove** (two clicks). **There is no
+  Settings window** for a playlist: target and resolution are chosen when subscribing; to change them, remove it and
+  subscribe again.
+- **Load whole playlist** is #137's inline question with the playlist's own words (counting, "40 videos are not
+  downloaded yet ...", Start / Not now), then the run line "Whole playlist: 12 / 56 · running" with Pause / Continue
+  / Cancel loading (two clicks). No new look.
+- Guard screens: `dialog-playlist-subscribe`, `subscriptions-playlist`, `subscriptions-playlist-run-question`,
+  `subscriptions-playlist-run`, on a computer and on a phone.
+
 ## Download again (#138)
 
 No new look: the question is the dialog's notice line (`#dl-notice`) and the buttons the dialog
