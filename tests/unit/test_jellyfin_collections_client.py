@@ -38,7 +38,8 @@ def disk(fake, *paths):
 
 def test_the_users_say_who_is_an_administrator_and_who_is_disabled(client):
     users = {u.name: u for u in client.users()}
-    assert users["admin"].administrator and not users["admin"].disabled
+    assert users["admin"].administrator
+    assert not users["admin"].disabled
     assert not users["viewer"].administrator
     assert users["gone"].disabled
 

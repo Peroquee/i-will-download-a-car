@@ -138,7 +138,8 @@ def test_a_video_of_a_playlist_is_filed_by_channel_as_always_and_noted(world):
     assert world.status(job.id) == ("done", None)
     (noted,) = rows(world, "video")
     assert noted.relpath in world.library()
-    assert noted.relpath.endswith(".mp4") and noted.relpath.startswith("Blender/")
+    assert noted.relpath.endswith(".mp4")
+    assert noted.relpath.startswith("Blender/")
     assert ID in noted.relpath
     assert playlist_store.find(world.db, PL).title == PL, "unknown title: the row is never nameless"
 

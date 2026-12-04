@@ -97,7 +97,7 @@ class FakeJellyfin:
     def item_id(self, path: str) -> str:
         return hashlib.sha1(path.encode()).hexdigest()[:32]
 
-    # ------------------------------------------------------------------ users, items, collections, playlists
+    # ---------------------------------------------- users, items, collections, playlists
 
     def _under(self, parent: str) -> list[dict]:
         for library in self.libraries:
@@ -146,9 +146,12 @@ class FakeJellyfin:
         if path == "/Playlists" and method == "POST":
             new = self.new_id()
             self.playlists[new] = {
-                "name": body.get("Name"), "user": body.get("UserId"), "public": body.get("IsPublic") is True,
-                "media": body.get("MediaType"), "entries": [(i, self.new_id()) for i in body.get("Ids", [])],
-            }  # fmt: skip
+                "name": body.get("Name"),
+                "user": body.get("UserId"),
+                "public": body.get("IsPublic") is True,
+                "media": body.get("MediaType"),
+                "entries": [(i, self.new_id()) for i in body.get("Ids", [])],
+            }
             return 200, {"Id": new}
         if path.startswith("/Playlists/"):
             parts = path.split("/")

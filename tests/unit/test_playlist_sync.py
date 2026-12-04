@@ -163,7 +163,7 @@ def test_an_item_that_left_the_collection_is_put_back_while_something_is_pending
     first = setup.file(1)
     setup.scan()
     setup.sync.tick()
-    (cid, collection), = setup.fake.collections.items()
+    (collection,) = setup.fake.collections.values()
     collection["members"].clear()  # somebody took it out
     setup.file(2)
     setup.scan()
