@@ -182,6 +182,9 @@ def subscribe(
 def _end(conn: sqlite3.Connection, ref_id: int) -> None:
     conn.execute("DELETE FROM playlist_followers WHERE subscription_id = ?", (ref_id,))
     conn.execute("DELETE FROM playlist_videos WHERE playlist_ref = ?", (ref_id,))
+    # the paced run of "Load whole playlist" goes with the subscription, as a channel's does (its
+    # waiting jobs are swept by the back catalogue's manager; what is downloading finishes)
+    conn.execute("DELETE FROM backcatalog_runs WHERE playlist_ref = ?", (ref_id,))
     conn.execute(
         "UPDATE playlists SET subscribed = 0, last_checked = NULL, last_error = NULL, "
         "poll_errors = 0, baseline_at = NULL, jellyfin_dirty = 0 WHERE id = ?",
