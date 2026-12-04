@@ -714,3 +714,83 @@ def test_retrying_a_torrent_file_without_a_fetcher_is_a_503_and_keeps_the_job_fa
 )
 def test_the_fetcher_knows_what_a_torrent_file_answer_looks_like(content_type, ok):
     assert content_type_ok("torrent", content_type) is ok
+
+
+# --- a video picked in a playlist's popup (#156) -------------------------------------------
+
+PLAYLIST = "PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf"
+
+
+class _ListedPlaylist:
+    """What the playlist popup's cache holds after a listing: the title the SERVER saw."""
+
+    def list_playlist_tiles(self, playlist_id, limit):
+        from ytp.channel_videos import TileListing
+
+        return TileListing([], 0, True, True, "Mix of 2026", "DJ Owner")
+
+
+def _warm_playlist_cache(world):
+    from ytp.channel_tiles import ChannelTiles, PlaylistTileLister
+
+    world.app.state.playlist_tiles = ChannelTiles(PlaylistTileLister(_ListedPlaylist()))
+    world.app.state.playlist_tiles.page(PLAYLIST, "videos", 0, 24)
+
+
+def _video(world, target="video", **extra):
+    metadata = {"channel": "Blender", "title": "Big Buck Bunny"}
+    if target == "music":
+        metadata["audio_only"] = True
+    return post(world, item_id="video1", target=target, metadata=metadata, **extra)
+
+
+def test_a_video_picked_in_a_playlist_carries_the_playlist_and_makes_its_row(world):
+    _warm_playlist_cache(world)
+    answer = _video(world, playlist=PLAYLIST)
+    assert answer.status_code == 201, answer.text
+    (row,) = rows(world)
+    assert f'"playlist":"{PLAYLIST}"' in row["metadata"]
+    (known,) = world.app.state.db.query("SELECT * FROM playlists")
+    assert (known["playlist_id"], known["title"], known["owner_name"]) == (
+        PLAYLIST, "Mix of 2026", "DJ Owner",
+    )  # fmt: skip
+
+
+def test_a_track_picked_in_a_playlist_carries_it_too(world):
+    _warm_playlist_cache(world)
+    assert _video(world, "music", playlist=PLAYLIST).status_code == 201
+    assert f'"playlist":"{PLAYLIST}"' in rows(world)[0]["metadata"]
+
+
+def test_the_title_is_the_servers_never_the_pages(world):
+    # nothing listed (the cache is empty): the row is named by its id, not by anything the page says
+    answer = _video(world, playlist=PLAYLIST, playlist_title="Bad name")
+    assert answer.status_code == 422, "the page sends the id and nothing else of the playlist"
+    assert rows(world) == []
+    assert _video(world, playlist=PLAYLIST).status_code == 201
+    (known,) = world.app.state.db.query("SELECT * FROM playlists")
+    assert known["title"] == PLAYLIST
+
+
+@pytest.mark.parametrize("bad", ["RDdQw4w9WgXcQ", "WL", "x", "../../etc", PLAYLIST + "/x", ""])
+def test_a_playlist_that_is_no_playlist_id_is_a_422_and_nothing_is_queued(world, bad):
+    assert _video(world, playlist=bad).status_code == 422
+    nothing_happened(world)
+    assert world.woken == {"youtube": 0, "direct": 0}
+
+
+def test_a_podcast_episode_never_belongs_to_a_playlist(world):
+    answer = post(
+        world, item_id="video1", target="podcast",
+        metadata={"channel": "Show", "title": "Episode", "audio_only": True},
+        playlist=PLAYLIST,
+    )  # fmt: skip
+    assert answer.status_code == 201, answer.text
+    assert "playlist" not in rows(world)[0]["metadata"]
+    assert world.app.state.db.query("SELECT * FROM playlists") == []
+
+
+def test_a_video_without_a_playlist_is_as_before(world):
+    assert _video(world).status_code == 201
+    assert "playlist" not in rows(world)[0]["metadata"]
+    assert world.app.state.db.query("SELECT * FROM playlists") == []

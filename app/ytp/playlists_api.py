@@ -64,8 +64,9 @@ from .apiutil import PROBE_STATUS, job_options, problem
 from .channel_tiles import MAX_TILES, PAGE_SIZE, ChannelTiles
 from .channel_videos import MAX_CATALOGUE, TileEntry
 from .metadata import Name
-from .playlist_runs import PACED_FROM, SINGLES, NothingToDownload, PlaylistRuns, RunOptions
+from .playlist_runs import PACED_FROM, NothingToDownload, PlaylistRuns, RunOptions
 from .playlists import (
+    SINGLES,
     InvalidPlaylistUrl,
     PlaylistRef,
     artist_of,

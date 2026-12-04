@@ -59,6 +59,7 @@ ExpressVPN has no port forwarding: do not add `VPN_PORT_FORWARDING`.
 |---|---|---|---|
 | `JELLYFIN_URL` | `http://192.168.178.108:8096` | no | The external Jellyfin. Empty = no library refreshes. [jellyfin.md](jellyfin.md) |
 | `JELLYFIN_API_KEY` | empty | no, **secret** | Dashboard > API Keys. Empty = refreshes off (the app says so at start). |
+| `JELLYFIN_PLAYLIST_USER` | empty | no | The Jellyfin user (a name as shown in Jellyfin) who owns the playlists the app makes for the music of a YouTube playlist (#156); an API key is no user, and a Jellyfin playlist needs an owner. Empty = the first administrator. The playlist is shared with every user whichever it is. [jellyfin.md](jellyfin.md#collections-and-playlists-of-youtube-playlists-156) |
 | `QBIT_USER` | `admin` | no | qBittorrent Web UI user the app and watchdog log in as. |
 | `QBIT_PASSWORD` | empty | no, **secret** | Its password (chosen with `scripts/qbittorrent/seed_config.py`). Empty = the app starts, downloads are disabled and it says so. The watchdog also needs it. |
 

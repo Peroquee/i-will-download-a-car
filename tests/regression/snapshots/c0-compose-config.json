@@ -12,6 +12,7 @@
       "INTERNET_CHECK_HOST": "www.youtube.com",
       "INTERNET_CHECK_PORT": "443",
       "JELLYFIN_API_KEY": "",
+      "JELLYFIN_PLAYLIST_USER": "",
       "JELLYFIN_URL": "http://192.168.178.108:8096",
       "LOG_LEVEL": "INFO",
       "MAGNET_STALL_DAYS": "7",

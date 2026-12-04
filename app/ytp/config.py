@@ -46,6 +46,7 @@ ENV_SETTINGS = (
     *LIBRARY_VARS.values(),
     "JELLYFIN_URL",
     "JELLYFIN_API_KEY",
+    "JELLYFIN_PLAYLIST_USER",
     "QBIT_URL",
     "QBIT_USER",
     "QBIT_PASSWORD",
@@ -126,6 +127,9 @@ class Settings:
     jellyfin_url: str = ""
     # A secret: never shown in repr/str, never logged (see logging_setup.redact).
     jellyfin_api_key: str = field(default="", repr=False)
+    # The Jellyfin user that owns the playlists the app makes for a YouTube playlist (#156); an API
+    # key is no user. Empty = the first administrator.
+    jellyfin_playlist_user: str = ""
     # qBittorrent's Web UI, reached over the compose bridge (it lives in gluetun's namespace).
     qbit_url: str = "http://gluetun:8080"
     qbit_user: str = "admin"
@@ -588,6 +592,7 @@ class Settings:
             library_dirs=library_dirs,
             jellyfin_url=jellyfin_url,
             jellyfin_api_key=text("JELLYFIN_API_KEY"),
+            jellyfin_playlist_user=text("JELLYFIN_PLAYLIST_USER"),
             qbit_url=qbit_url,
             qbit_user=text("QBIT_USER", "admin"),
             qbit_password=text("QBIT_PASSWORD"),

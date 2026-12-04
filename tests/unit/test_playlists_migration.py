@@ -84,7 +84,7 @@ def test_the_rebuild_keeps_every_run_video_and_job_in_every_state(tmp_path):
     jobs_before = rows(conn, "jobs", "id")
     assert len(runs_before) == 5
     assert len(videos_before) == 12
-    assert dbmod.migrate(conn, migrations) == [NAME]
+    assert dbmod.migrate(conn, [m for m in migrations if m.version <= 30]) == [NAME]
     runs_after = rows(conn, "backcatalog_runs", "id")
     columns = [c["name"] for c in conn.execute("PRAGMA table_info(backcatalog_runs)")]
     assert "playlist_ref" in columns
@@ -181,3 +181,54 @@ def test_the_playlists_table_has_the_rules_the_code_relies_on(tmp_path):
         conn.execute("INSERT INTO playlists (playlist_id, title) VALUES ('PLbbbbbbbbbbbb', '')")
     row = conn.execute("SELECT * FROM playlists WHERE id = 1").fetchone()
     assert (row["owner_name"], bool(row["created_at"])) == ("", True)
+
+
+# --- 0031: the Jellyfin ids of a playlist and the files that came from it ------------------------
+
+
+def test_0031_adds_two_nullable_columns_and_a_table_and_keeps_every_row(tmp_path):
+    conn, migrations = populated(tmp_path)
+    dbmod.migrate(conn, [m for m in migrations if m.version <= 30])
+    conn.execute("INSERT INTO playlists (playlist_id, title) VALUES ('PLaaaaaaaaaaaa', 'Liste')")
+    before = rows(conn, "playlists", "id")
+    assert dbmod.migrate(conn, migrations) == ["0031_playlist_jellyfin.sql"]
+    after = rows(conn, "playlists", "id")
+    assert [row[:5] for row in after] == before
+    assert all(row[5:] == (None, None) for row in after)
+    columns = [c["name"] for c in conn.execute("PRAGMA table_info(playlists)")]
+    assert columns[-2:] == ["jellyfin_collection", "jellyfin_playlist"]
+
+
+def test_playlist_files_have_the_rules_the_code_relies_on(tmp_path):
+    conn, migrations = populated(tmp_path)
+    dbmod.migrate(conn, migrations)
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("INSERT INTO playlists (playlist_id, title) VALUES ('PLaaaaaaaaaaaa', 'Liste')")
+    insert = (
+        "INSERT INTO playlist_files (job_id, playlist_ref, video_id, target, relpath) "
+        "VALUES (?, 1, ?, ?, ?)"
+    )
+    conn.execute(insert, (1, "aaaaaaaaaaa", "video", "C/a.mp4"))
+    with pytest.raises(sqlite3.IntegrityError):  # one row per video and kind of a playlist
+        conn.execute(insert, (2, "aaaaaaaaaaa", "video", "C/b.mp4"))
+    conn.execute(insert, (3, "aaaaaaaaaaa", "music", "A/B/t.m4a"))  # the track is another file
+    for bad in (("podcast", "C/a.mp4"), ("video", "")):
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(insert, (9, "bbbbbbbbbbb", *bad))
+    row = conn.execute("SELECT * FROM playlist_files WHERE job_id = 1").fetchone()
+    assert (row["synced_at"], bool(row["filed_at"])) == (None, True)
+    conn.execute("DELETE FROM playlists")
+    assert conn.execute("SELECT COUNT(*) FROM playlist_files").fetchone()[0] == 0
+
+
+def test_the_release_before_0031_still_runs_on_the_new_schema(tmp_path):
+    """Additive only: the previous release's statements for `playlists` keep working."""
+    conn, migrations = populated(tmp_path)
+    dbmod.migrate(conn, migrations)
+    conn.execute(
+        "INSERT INTO playlists (playlist_id, title, owner_name) VALUES ('PLx12345678901', 'T', 'O')"
+    )
+    row = conn.execute(
+        "SELECT id, playlist_id, title, owner_name, created_at FROM playlists"
+    ).fetchone()
+    assert row["title"] == "T"

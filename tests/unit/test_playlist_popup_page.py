@@ -346,6 +346,7 @@ def test_a_selection_below_the_threshold_is_the_ordinary_download_of_the_dialog(
     bodies = sent_bodies(out, "POST", "/api/search/download")
     assert [b["item_id"] for b in bodies] == ["vid00000001", "vid00000002"]
     assert all(b["source"] == "youtube" and b["target"] == "video" for b in bodies)
+    assert all(b["playlist"] == PL for b in bodies), "the server learns which playlist it came from"
     assert not sent_bodies(out, "POST", f"/api/playlists/{PL}/run/preview")
 
 
@@ -367,6 +368,7 @@ def test_as_music_a_track_of_a_playlist_is_its_artist_a_single_and_audio_only():
     assert out["reads"]["#dl-search [data-field=album]"]["value"] == "Singles"
     (body,) = sent_bodies(out, "POST", "/api/search/download")
     assert body["target"] == "music"
+    assert body["playlist"] == PL
     assert body["metadata"] == {
         "channel": "Artist 1",
         "title": "Track 1",

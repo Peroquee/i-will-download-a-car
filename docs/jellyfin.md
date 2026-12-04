@@ -71,6 +71,48 @@ YTP_NETWORK_TESTS=1 YTP_JELLYFIN_URL=http://192.168.178.108:8096 YTP_JELLYFIN_AP
   pytest tests/system/test_c148_jellyfin_channel_images.py
 ```
 
+## Collections and playlists of YouTube playlists (#156)
+
+What is downloaded from a YouTube playlist ([youtube.md](youtube.md#playlists-156)) is filed as always (a
+video by its channel, a music track per artist and album), and **additionally** told to Jellyfin through its
+API (no plugin, `ytp/playlist_sync.py`, `ytp/clients/jellyfin.py`):
+
+- **Videos:** a **collection** (a BoxSet) named after the playlist holds them. A collection is the same for
+  every user who can see its items.
+- **Music:** a **playlist** named after the playlist, **in the playlist's order and shared with all users**
+  (`IsPublic`, Jellyfin 10.9 and later; the installed 10.11.11 has it). A Jellyfin playlist belongs to a user and an
+  API key is none: the owner is the **first administrator**, or the user named in `JELLYFIN_PLAYLIST_USER`
+  ([configuration.md](configuration.md)). Whoever owns it, everybody sees it.
+
+The order of the steps: (1) the file is filed and noted (`playlist_files`: job, playlist, path below the
+library folder); (2) the debounced `POST /Library/Refresh` every download asks for; (3) a scheduled run (every
+minute) finds the Jellyfin items by their path (`GET /Library/VirtualFolders`, then the items of the library with
+`Fields=Path`; the app's `/data/<folder>` is Jellyfin's `/media/jellyfin/<folder>`, so only the part below the
+library folder is compared, Unicode-normalised); (4) it creates or updates the collection / playlist.
+
+- **Items Jellyfin has not scanned yet** are simply not found: their file stays pending and is looked for at the
+  next run (for three days, then it is left alone). Nothing is lost and nothing is made for an empty list.
+- **Idempotent:** the Jellyfin id of a playlist's collection and playlist is stored (`playlists.jellyfin_*`) and
+  checked before use; only what is missing is added; the same playlist id updates and never duplicates. One that was
+  deleted in Jellyfin is made again. The app never deletes anything in Jellyfin and never touches a file.
+- **Fails soft:** a Jellyfin that is down or refuses the key is logged and tried again; a download never waits for it.
+- **Music names:** a track of a playlist is filed under what YouTube Music itself says (`artist`, `album`, `track` of
+  yt-dlp) where the names are still the suggested ones; otherwise the channel without " - Topic" and the album
+  `Singles`. **Never the playlist's name as the album.** A name the person changed in the dialog is never touched.
+
+**Prove it on the real Jellyfin** (the fake cannot): the opt-in system test makes two tracks in a music folder,
+lets the app make the playlist and asks Jellyfin whether it is open to every user and in which order it holds the
+tracks (it cleans up after itself). It needs the key, so whoever has it runs it once after the update:
+
+```bash
+# Needs the real Jellyfin; the folder is the music library's folder on THIS machine (ffmpeg makes the tracks)
+YTP_NETWORK_TESTS=1 YTP_JELLYFIN_URL=http://192.168.178.108:8096 YTP_JELLYFIN_API_KEY=... \
+  YTP_JELLYFIN_MUSIC_FOLDER=/data/Musik \
+  pytest tests/system/test_c156_jellyfin_playlists.py
+```
+
+If it shows that Jellyfin cannot share a playlist this way, do not work around it: report it (issue #156).
+
 ## Podcasts: which library type (issue #34)
 
 Jellyfin has no podcast library type. Recommended: a library of type **Music** pointing at
