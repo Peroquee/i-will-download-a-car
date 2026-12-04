@@ -2,7 +2,9 @@
 
 Since #154 the same runs, pacing, pausing and settling serve a Mediathek subscription's
 "load all" (`mediathek_id` instead of `subscription_id`, `payload` on the videos); what is
-kind-specific lives in `ytp.mediathek_core.MediathekRuns`. The text below is written for a channel.
+kind-specific lives in `ytp.mediathek_core.MediathekRuns`. Since #156 they also serve a big
+playlist download (`playlist_ref`; `ytp.playlist_runs.PlaylistRuns`). The text below is written
+for a channel.
 
 A subscription normally takes only the videos that appear after subscribing (`backfill` reaches
 back as far as the RSS feed: 15). A **run** takes every older video of the channel too, slowly:
@@ -80,8 +82,9 @@ class RunActive(Exception):
 @dataclass(frozen=True)
 class Run:
     id: int
-    # A run belongs to a YouTube channel (`subscription_id`) or, since #154, to a Mediathek
-    # subscription (`mediathek_id`): exactly one of the two is set.
+    # A run belongs to a YouTube channel (`subscription_id`), since #154 to a Mediathek
+    # subscription (`mediathek_id`) or, since #156, to a playlist (`playlist_ref`): exactly one of
+    # the three is set.
     subscription_id: int | None
     status: str
     reason: str | None
@@ -92,6 +95,7 @@ class Run:
     created_at: str
     updated_at: str
     mediathek_id: int | None = None
+    playlist_ref: int | None = None
 
     @classmethod
     def from_row(cls, row: Any) -> Run:
@@ -99,6 +103,7 @@ class Run:
             id=row["id"],
             subscription_id=row["subscription_id"],
             mediathek_id=row["mediathek_id"],
+            playlist_ref=row["playlist_ref"],
             status=row["status"],
             reason=row["reason"],
             paused_until=row["paused_until"],
@@ -167,6 +172,11 @@ def get_run(db: Database, subscription_id: int) -> Run | None:
 
 def get_mediathek_run(db: Database, mediathek_id: int) -> Run | None:
     rows = db.query("SELECT * FROM backcatalog_runs WHERE mediathek_id = ?", (mediathek_id,))
+    return Run.from_row(rows[0]) if rows else None
+
+
+def get_playlist_run(db: Database, playlist_ref: int) -> Run | None:
+    rows = db.query("SELECT * FROM backcatalog_runs WHERE playlist_ref = ?", (playlist_ref,))
     return Run.from_row(rows[0]) if rows else None
 
 
@@ -291,6 +301,13 @@ def create_mediathek_run(
     return _store_run(db, "mediathek_id", mediathek_id, candidates, account_id)
 
 
+def create_playlist_run(
+    db: Database, playlist_ref: int, candidates: tuple[Candidate, ...], account_id: int | None
+) -> Run:
+    """The same for a playlist (#156): the candidates' payloads hold what each video needs."""
+    return _store_run(db, "playlist_ref", playlist_ref, candidates, account_id)
+
+
 def _store_run(
     db: Database,
     column: str,
@@ -311,7 +328,7 @@ def store_run_in(
 ) -> Run:
     """`create_run` inside the caller's transaction (a Mediathek subscription and its run are made
     together, #154)."""
-    assert column in ("subscription_id", "mediathek_id")  # never user input: part of the SQL
+    assert column in ("subscription_id", "mediathek_id", "playlist_ref")  # never user input: SQL
     old = conn.execute(f"SELECT * FROM backcatalog_runs WHERE {column} = ?", (owner_id,)).fetchone()
     if old is not None:
         if old["status"] in ("running", "paused"):
@@ -452,6 +469,7 @@ class BackcatalogManager:
         usage: Callable[[Path], Any] = shutil.disk_usage,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         mediathek: Any | None = None,
+        playlists: Any | None = None,
     ):
         self.db = db
         self._get = subscriptions_get
@@ -459,6 +477,9 @@ class BackcatalogManager:
         # The Mediathek side of the runs (#154, `ytp.mediathek_core.MediathekRuns`): the manager
         # does the pacing, pausing and settling for both kinds; this does what is kind-specific.
         self._mediathek = mediathek
+        # The playlist side (#156, `ytp.playlist_runs.PlaylistRuns`): a one-off paced download of a
+        # big playlist; what is kind-specific (the stored names and options of each video) is there.
+        self._playlists = playlists
         self._disk_path = disk_path
         self._usage = usage
         self._clock = clock
@@ -481,6 +502,8 @@ class BackcatalogManager:
     def _tick_run(self, run: Run) -> int:
         if run.mediathek_id is not None:
             sub = self._mediathek.get(run.mediathek_id) if self._mediathek is not None else None
+        elif run.playlist_ref is not None:
+            sub = self._playlists.get(run.playlist_ref) if self._playlists is not None else None
         else:
             sub = self._get(self.db, run.subscription_id)  # type: ignore[arg-type]
         if sub is None:
@@ -594,8 +617,12 @@ class BackcatalogManager:
     def _refill(self, run: Run, sub: Subscription) -> int:
         """Queue the next videos until `WAITING_MAX` of the run are waiting. A video the queue
         knows by now (or one that cannot be queued) is settled and does not use up a place."""
-        kind = "mediathek" if run.mediathek_id is not None else "channel"
-        followers = accounts.followers(self.db, kind, sub.id)
+        if run.playlist_ref is not None:
+            # a one-off run: the jobs are the starter's (a subscription's followers come with #156 D)
+            followers = [run.started_by] if run.started_by is not None else []
+        else:
+            kind = "mediathek" if run.mediathek_id is not None else "channel"
+            followers = accounts.followers(self.db, kind, sub.id)
         queued = 0
         while True:
             room = WAITING_MAX - counts(self.db, run)["waiting"]
@@ -613,6 +640,8 @@ class BackcatalogManager:
                     queued += self._queue_mediathek(
                         run, sub, row["video_id"], row["payload"], followers
                     )
+                elif run.playlist_ref is not None:
+                    queued += self._queue_playlist(run, row["video_id"], row["payload"], followers)
                 else:
                     queued += self._queue(run, sub, row["video_id"], row["title"], followers)
 
@@ -673,6 +702,21 @@ class BackcatalogManager:
                 "UPDATE backcatalog_videos SET state = 'queued', job_id = ? "
                 "WHERE run_id = ? AND video_id = ?",
                 (outcome.job_id, run.id, video_id),
+            )
+        return 1
+
+    def _queue_playlist(self, run: Run, video_id: str, payload: str | None, followers) -> int:
+        """Queue one video of a playlist run (#156): 1 if a job was made, 0 if the video was settled
+        instead (the stored data is unreadable, or the queue knows the video already)."""
+        job_id = self._playlists.queue(run, video_id, payload, followers)  # type: ignore[union-attr]
+        if job_id is None:
+            self._mark(run, video_id, "settled")
+            return 0
+        with self.db.transaction() as conn:
+            conn.execute(
+                "UPDATE backcatalog_videos SET state = 'queued', job_id = ? "
+                "WHERE run_id = ? AND video_id = ?",
+                (job_id, run.id, video_id),
             )
         return 1
 

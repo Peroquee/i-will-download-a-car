@@ -11,7 +11,7 @@ from typing import Any
 from fastapi import Request
 from fastapi.responses import JSONResponse, Response
 
-from . import accounts, jobs, smart_info
+from . import accounts, jobs, resolution, smart_info, sponsorblock
 from .clients.qbittorrent import QbitAuthError, QbitClient, QbitError, QbitUnavailable, Torrent
 from .db import Database
 from .jobs import Job
@@ -278,3 +278,33 @@ def smart_views(defaults, db: Database, kind: str, rows: dict[int, Any]) -> dict
         except Exception:
             logger.exception("smart info failed", extra={"subscription_id": subscription_id})
     return found
+
+
+def job_options(
+    request: Request, chosen_height: object, chosen_sponsorblock: object
+) -> tuple[int | None, str | None] | JSONResponse:
+    """The resolution cap and the SponsorBlock mode a YouTube download of this account gets:
+    `(max_height, sponsorblock_mode)`, or the error answer (400 for a value that is not one of the
+    choices, 403 for a choice the account may not make, #65, #152). The one place every route that
+    queues a YouTube download asks, so a playlist run cannot be allowed more than a single video."""
+    if chosen_height is not None and not resolution.valid(chosen_height):
+        return problem(400, resolution.DETAIL)
+    if chosen_sponsorblock is not None and not sponsorblock.valid_mode(chosen_sponsorblock):
+        return problem(400, sponsorblock.DETAIL_MODE)
+    account = request.state.account
+    try:
+        allowed = resolution.may_choose(account.is_admin, account.can_set_resolution)
+        max_height = resolution.for_download(
+            allowed=allowed,
+            default_max_height=account.default_max_height,
+            chosen=chosen_height,
+            server_default=request.app.state.defaults.max_height(),
+        )
+        mode = sponsorblock.for_download(
+            allowed=allowed,
+            chosen=chosen_sponsorblock,
+            server_default=request.app.state.defaults.sponsorblock_mode(),
+        )
+    except (resolution.NotAllowed, sponsorblock.NotAllowed) as error:
+        return problem(403, str(error))
+    return max_height, mode

@@ -26,7 +26,7 @@ from .backcatalog import Backcatalog, BackcatalogManager
 from .bodylimit import BodyLimitMiddleware
 from .channel_images import LOOKUP_INTERVAL_SECONDS as CHANNEL_IMAGES_SECONDS
 from .channel_images import ChannelImageService
-from .channel_tiles import ChannelTiles
+from .channel_tiles import ChannelTiles, PlaylistTileLister
 from .channel_videos import ChannelLister
 from .channels import ChannelResolver
 from .clients.jellyfin import JellyfinClient, LibraryRefresher
@@ -47,6 +47,7 @@ from .monitor import MONITOR_JOB_ID, MONITOR_SECONDS, AlertMonitor
 from .netstatus import InternetChecker
 from .notifier import NOTIFY_JOB_ID, NOTIFY_SECONDS, JobNotifier
 from .organizer import FileOrganizer
+from .playlist_runs import PlaylistRuns
 from .podcast_backlog import FEEDER_JOB_ID as BACKLOG_JOB_ID
 from .podcast_backlog import FEEDER_SECONDS as BACKLOG_SECONDS
 from .podcast_backlog import BacklogFeeder
@@ -119,6 +120,8 @@ class AppState:
     youtube: YoutubeProbe | None = None
     channels: ChannelResolver | None = None
     channel_tiles: ChannelTiles | None = None
+    playlist_tiles: ChannelTiles | None = None  # the playlist popup's tiles (#156)
+    playlist_runs: PlaylistRuns | None = None  # paced downloads of big playlists (#156)
     feed_cache: FeedCache | None = None
     youtube_worker: YoutubeWorker | None = None
     youtube_worker_thread: threading.Thread | None = None
@@ -392,6 +395,7 @@ def _start_scheduler(state: AppState, settings: Settings) -> None:
         )
     lister = ChannelLister(state.youtube, cookie_file=youtube_cookies.cookie_path(settings))
     state.channel_tiles = ChannelTiles(lister)  # the popup's tiles (#150)
+    state.playlist_tiles = ChannelTiles(PlaylistTileLister(lister))  # a playlist's (#156)
     # The poller also serves the "check now" button, so it exists even when the schedule is off.
     state.poller = SubscriptionPoller(
         state.db,
@@ -422,12 +426,20 @@ def _start_scheduler(state: AppState, settings: Settings) -> None:
     state.mediathek_client = MediathekClient(state.search)
     queuer = Queuer(state.db, state.defaults.zone)
     state.mediathek = MediathekService(state.db, state.mediathek_client, queuer)
+    # A big playlist is a paced run of the same machinery (#156).
+    state.playlist_runs = PlaylistRuns(
+        state.db,
+        lister,
+        default_height=state.defaults.max_height,
+        disk_path=settings.downloads_dir,
+    )
     state.backcatalog_manager = BackcatalogManager(
         state.db,
         subscriptions.get,
         state.youtube_worker,
         disk_path=settings.downloads_dir,
         mediathek=MediathekRuns(state.db, queuer, state.direct_worker),
+        playlists=state.playlist_runs,
     )
     state.scheduler.add_interval_job(
         state.backcatalog_manager.tick,

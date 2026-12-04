@@ -45,6 +45,8 @@ class _Cached:
     complete: bool
     available: bool
     at: float
+    title: str = ""  # a playlist's title and owner (#156)
+    owner: str = ""
 
 
 @dataclass(frozen=True)
@@ -52,14 +54,19 @@ class TilePage:
     tiles: list[TileEntry]
     more: bool
     available: bool = True
+    title: str = ""
+    owner: str = ""
 
 
 class ChannelTiles:
-    """`page(channel_id, tab, offset, limit)`: tiles from the cache or one more listing."""
+    """`page(channel_id, tab, offset, limit)`: tiles from the cache or one more listing.
+
+    The playlist popup (#156) uses the same class with `PlaylistTileLister` in place of the
+    channel lister: its "channel id" is a playlist id and its one "tab" is `videos`."""
 
     def __init__(
         self,
-        lister: ChannelLister,
+        lister: ChannelLister | PlaylistTileLister,
         *,
         clock: Callable[[], float] = time.monotonic,
         seconds: float = CACHE_SECONDS,
@@ -127,6 +134,8 @@ class ChannelTiles:
                     listing.complete or asked >= MAX_RAW,
                     listing.available,
                     self._clock(),
+                    listing.title,
+                    listing.owner,
                 )
                 self._store(key, entry)
                 if not listing.available:
@@ -136,4 +145,15 @@ class ChannelTiles:
         more = offset + limit < len(tiles) or (
             not entry.complete and offset + limit < MAX_TILES and entry.available
         )
-        return TilePage(shown, more, entry.available)
+        return TilePage(shown, more, entry.available, entry.title, entry.owner)
+
+
+class PlaylistTileLister:
+    """The `list_tiles(id, tab, limit)` face of a playlist listing (#156), so `ChannelTiles` can
+    page, cache and lock a playlist exactly like a channel's tab. A playlist has no tabs."""
+
+    def __init__(self, lister: ChannelLister):
+        self._lister = lister
+
+    def list_tiles(self, playlist_id: str, tab: str, limit: int):
+        return self._lister.list_playlist_tiles(playlist_id, limit)

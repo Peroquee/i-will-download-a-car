@@ -53,6 +53,7 @@ from . import (
     jobs,
     jobs_api,
     mediathek_api,
+    playlists_api,
     podcast_tiles_api,
     podcasts_api,
     resolution,
@@ -62,7 +63,7 @@ from . import (
     subscriptions_api,
     youtube_cookies_api,
 )
-from .apiutil import PROBE_STATUS, hand_to_qbittorrent, problem, restart_torrent
+from .apiutil import PROBE_STATUS, hand_to_qbittorrent, job_options, problem, restart_torrent
 from .clients.qbittorrent import QbitClient
 from .clients.watchdog import WatchdogStatusClient
 from .db import Database
@@ -256,31 +257,15 @@ async def youtube_download(body: DownloadRequest, request: Request) -> JSONRespo
     Optional `high_priority` (#51): true starts this job before normal queued downloads and holds
     normal work back while it runs.
     """
-    chosen = body.max_height
-    if chosen is not None and not resolution.valid(chosen):
-        return problem(400, resolution.DETAIL)
-    chosen_sponsorblock = body.sponsorblock
-    if chosen_sponsorblock is not None and not sponsorblock.valid_mode(chosen_sponsorblock):
-        return problem(400, sponsorblock.DETAIL_MODE)
     db: Database | None = request.app.state.db
     worker: YoutubeWorker | None = request.app.state.youtube_worker
     if db is None or worker is None:
         return problem(503, "The database is not available; see /health.")
     account = request.state.account
-    try:
-        max_height = resolution.for_download(
-            allowed=resolution.may_choose(account.is_admin, account.can_set_resolution),
-            default_max_height=account.default_max_height,
-            chosen=chosen,
-            server_default=request.app.state.defaults.max_height(),
-        )
-        sponsorblock_mode = sponsorblock.for_download(
-            allowed=resolution.may_choose(account.is_admin, account.can_set_resolution),
-            chosen=chosen_sponsorblock,
-            server_default=request.app.state.defaults.sponsorblock_mode(),
-        )
-    except (resolution.NotAllowed, sponsorblock.NotAllowed) as error:
-        return problem(403, str(error))
+    options = job_options(request, body.max_height, body.sponsorblock)
+    if isinstance(options, JSONResponse):
+        return options
+    max_height, sponsorblock_mode = options
     ref = parse_video_url(body.url)
     metadata = YoutubeJobMetadata(
         video_id=ref.video_id,
@@ -429,4 +414,5 @@ def register(app: FastAPI) -> None:
     settings_api.register(app)
     search_api.register(app)
     channel_tiles_api.register(app)
+    playlists_api.register(app)
     podcast_tiles_api.register(app)

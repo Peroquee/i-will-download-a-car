@@ -1082,7 +1082,12 @@ def test_migrations_only_add_in_one_release():
     instead of a channel: same columns, rows, ids and sequence, `subscription_id` only becomes
     nullable and `mediathek_id` is new (nullable). The previous release writes channel runs with
     `subscription_id` and reads rows by name, so it runs on the new schema; a Mediathek run it
-    meets has no channel and is simply skipped by its manager."""
+    meets has no channel and is simply skipped by its manager.
+    0030 (#156) rebuilds backcatalog_runs once more, the same way: same columns, rows, ids and
+    sequence, `playlist_ref` is new (nullable) and the "exactly one owner" CHECK counts three
+    owners instead of two. The previous release writes channel runs with `subscription_id` only
+    and reads rows by name, so it runs on the new schema; a playlist run it meets has no channel
+    and is simply skipped by its manager."""
     allowed = {
         "0005_podcasts.sql",
         "0018_indexes_and_constraints.sql",
@@ -1090,6 +1095,7 @@ def test_migrations_only_add_in_one_release():
         "0022_cancelled_jobs.sql",
         "0023_job_types_in_code.sql",
         "0028_mediathek_subscriptions.sql",
+        "0030_playlists.sql",
     }
     allowed_words = {
         "0013_job_dismissals.sql": {"DELETE FROM"},

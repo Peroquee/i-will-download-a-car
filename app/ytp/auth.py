@@ -130,6 +130,15 @@ POLICY: dict[tuple[str, str], str] = {
     ("POST", "/api/search/episode-download"): USER,
     ("POST", "/api/search/download"): USER,
     ("POST", "/api/channel/tiles"): USER,  # the channel popup (#150)
+    # YouTube playlists (#156): the same right as downloading a video
+    ("POST", "/api/playlists/probe"): USER,
+    ("GET", "/api/playlists/{playlist_id}/videos"): USER,
+    ("POST", "/api/playlists/{playlist_id}/run/preview"): USER,
+    ("POST", "/api/playlists/{playlist_id}/run"): USER,
+    ("GET", "/api/playlists/{playlist_id}/run"): USER,
+    ("POST", "/api/playlists/{playlist_id}/run/pause"): USER,
+    ("POST", "/api/playlists/{playlist_id}/run/continue"): USER,
+    ("POST", "/api/playlists/{playlist_id}/run/cancel"): USER,
     ("POST", "/api/podcast/tiles"): USER,  # the podcast popup (#150)
     # admins only
     ("PATCH", "/api/settings/defaults"): ADMIN,
