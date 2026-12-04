@@ -207,6 +207,7 @@ Every Download Dialog Follows The Design
     Forget Staged Answers
     # The question of a link that is already downloaded (#138): the dialog's notice, "Download again" and "No".
     Stage Answer    /api/youtube/download    200    ${ASKED}    method=POST
+    Go To    ${BASE_URL}/#download
     Reload Page
     Wait Until Element Is Visible    id:link    timeout=15s
     Open The Dialog    https://www.youtube.com/watch?v=aqz-KE-bpKQ    video
