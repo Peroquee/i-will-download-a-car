@@ -31,7 +31,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import SplitResult, parse_qs, urlsplit
 
 from .video_filter import VideoTraits
 
@@ -72,28 +72,36 @@ class VideoRef:
         return f"https://www.youtube.com/watch?v={self.video_id}"
 
 
-def parse_video_url(text: str) -> VideoRef:
-    """The video a pasted YouTube address points to; raises InvalidVideoUrl."""
+def checked_youtube_url(text: str, error: type[ValueError] = InvalidVideoUrl) -> SplitResult:
+    """A pasted address that is a plain https(s) address without a login, a port or spaces, split
+    into its parts. `error` is raised (with a message that is safe to show) for anything else.
+    Shared by the video and the playlist parser, so both refuse the same odd inputs."""
     if not isinstance(text, str):
-        raise InvalidVideoUrl("the address must be text")
+        raise error("the address must be text")
     value = text.strip()
     if not value:
-        raise InvalidVideoUrl("the address is empty")
+        raise error("the address is empty")
     if len(value) > MAX_URL_LENGTH:
-        raise InvalidVideoUrl(f"the address is longer than {MAX_URL_LENGTH} characters")
+        raise error(f"the address is longer than {MAX_URL_LENGTH} characters")
     if not value.isprintable() or any(ch.isspace() for ch in value):
-        raise InvalidVideoUrl("the address must be a single line without spaces")
+        raise error("the address must be a single line without spaces")
     parts = urlsplit(value)
     if parts.scheme not in {"http", "https"}:
-        raise InvalidVideoUrl("the address must start with https://")
+        raise error("the address must start with https://")
     if parts.username is not None or parts.password is not None:
-        raise InvalidVideoUrl("the address must not contain a login")
+        raise error("the address must not contain a login")
     try:
         port = parts.port
     except ValueError:
-        raise InvalidVideoUrl("the address has an invalid port") from None
+        raise error("the address has an invalid port") from None
     if port not in (None, 80, 443):
-        raise InvalidVideoUrl("the address must not name a port")
+        raise error("the address must not name a port")
+    return parts
+
+
+def parse_video_url(text: str) -> VideoRef:
+    """The video a pasted YouTube address points to; raises InvalidVideoUrl."""
+    parts = checked_youtube_url(text)
     host = (parts.hostname or "").lower()
 
     candidate = ""

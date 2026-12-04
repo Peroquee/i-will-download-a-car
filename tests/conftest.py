@@ -128,6 +128,7 @@ def _no_real_channel_listing(monkeypatch: pytest.MonkeyPatch, request: pytest.Fi
     # ModuleNotFoundError in an ImportError, so suppress both (ImportError covers the first).
     with contextlib.suppress(ImportError):  # a job without the app's packages: no app
         monkeypatch.setattr("ytp.channel_videos._list_with_ytdlp", refuse)
+        monkeypatch.setattr("ytp.channel_videos._list_playlist_with_ytdlp", refuse)  # #156
 
 
 @pytest.fixture(autouse=True)

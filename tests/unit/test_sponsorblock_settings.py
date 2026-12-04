@@ -66,7 +66,9 @@ def test_the_migration_adds_one_nullable_checked_column_and_keeps_every_row(tmp_
         (CID,),
     )
     before = [tuple(row) for row in conn.execute("SELECT * FROM subscriptions")]
-    assert dbmod.migrate(conn, migrations) == ["0029_sponsorblock.sql"]
+    assert dbmod.migrate(conn, [m for m in migrations if m.version <= 29]) == [
+        "0029_sponsorblock.sql"
+    ]  # later ones: their own tests
     assert [tuple(row)[:-1] for row in conn.execute("SELECT * FROM subscriptions")] == before
     assert conn.execute("SELECT sponsorblock FROM subscriptions").fetchone()[0] is None
     for good in ("off", "mark", "remove", None):

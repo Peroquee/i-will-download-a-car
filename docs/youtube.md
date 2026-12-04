@@ -68,6 +68,70 @@ relative ("vor 3 Wochen"), and the data says `approx: true`.
   not list the channel again; one listing at a time per channel and tab. A bot check is not worked around:
   the popup says it clearly.
 
+## Playlists (#156)
+
+A playlist can be listed, downloaded and (in a later part) subscribed. This is the **server core**; the
+popup and the dialogs on the input page are the next part, the Jellyfin collection and playlist and the
+subscription come after that.
+
+* **Only public and unlisted playlists.** `ytp/playlists.py` takes the playlist id out of the pasted text
+  (`youtube.com/playlist?list=`, a video link with `&list=`, `youtu.be/<id>?list=`) and rebuilds the one
+  address yt-dlp is given from it (`https://www.youtube.com/playlist?list=<id>`); a start time, a tracking
+  tail or the video of a `watch?v=` link are dropped. The id must be a `PL...` (made by a person), `UU...`
+  (a channel's uploads) or `OLAK5uy_...` (a YouTube Music album) id. **Refused, each with its own message
+  and `kind`:** the automatic mixes `RD...` (`mix`), Watch later `WL`, Liked videos `LL`, `LM` and
+  favourites `FL...` (`personal`: they need a login); anything else is `invalid`. A **private** playlist
+  cannot be told from its id: the listing says so (`private`; yt-dlp sometimes reports it as "does not
+  exist", then the message says both).
+* **Listing** (`ChannelLister.list_playlist`): the flat listing of #137 again: the same restricted yt-dlp
+  (`allowed_extractors` is exactly `youtube` and `youtube:tab`, which is what yt-dlp calls a playlist page),
+  proxy, cookie copy and slots, no request per video, throttled by the two slots. Entries come **in the
+  playlist's order** (never sorted), each with **its own channel** (a playlist mixes channels), and the
+  placeholders of deleted and private videos (`[Deleted video]`, `[Private video]`) are left out. **Shorts
+  are always left out** (and running streams and premieres), the popup's rules (`tile_skip_reason`: a
+  `/shorts/` address or `media_type short`, or at most three minutes long **and** known to be vertical;
+  the flat list rarely says the size, so a vertical clip that carries neither marker passes). Finished
+  live streams stay. **A bot check is reported, never worked around** (no cookies, no login, no other
+  address).
+* **Routes** (every one needs a signed-in account, the right of downloading a video): `POST
+  /api/playlists/probe {link}` answers `{playlist_id, title, owner, paced_from}` (and warms the first
+  page); `GET /api/playlists/{id}/videos?offset=&limit=` answers 24 tiles a page in the playlist's order
+  (`PlaylistTileLister` on the same `ChannelTiles` cache as a channel: kept ten minutes, grown on demand,
+  one listing at a time per playlist, at most 1000 tiles). The id is **checked against the pattern on
+  every route** (the page never names anything else), and a tile is the same search hit the channel popup
+  has (the download dialog takes it as it is), with `suggested_metadata.channel` the video's own channel
+  and `.artist` the same without " - Topic". Already downloaded and queued videos are marked (#138).
+* **A big download is paced.** Below `PACED_FROM` = **50** videos the page sends one ordinary
+  `POST /api/youtube/download` per video, as for any selection (no second submit path). From 50 videos
+  on, hundreds of jobs at once would swamp the queue and the home connection, so the page asks for a
+  **run**: `POST /api/playlists/{id}/run/preview` (what it would take: count, size estimate, free space;
+  nothing is queued) and `POST /api/playlists/{id}/run` (start). It is the back catalogue's machinery
+  ([below](#loading-a-channels-whole-back-catalogue-137), `backcatalog.py`): a few videos at a time, after
+  every other job, with `BACKCATALOG_RATE_LIMIT`, paused (never worked around) by a bot check, repeated
+  network failures or a full disk, continued after a restart. `GET .../run`, `POST .../run/pause`,
+  `/continue` and `/cancel` control it (the person who started it, or an admin; others get 404). One run per
+  playlist at a time.
+  * The body is the download dialog's confirmed options for the whole run: `videos` (`"all"`, which also
+    takes what the popup has not loaded yet, or a list of video ids), `target` (`video` or `music`),
+    `audio_only`, `max_height`, `sponsorblock`, and the one override of the dialog, `channel` (the folder,
+    or the artist of music) and `album`. **The names of the videos are the server's own**, from its
+    listing (`sanitize_name`), never the page's. Resolution and SponsorBlock go through the same
+    `apiutil.job_options` as a single download, so the same rights apply (403 without the right), and
+    every job is built with `YoutubeJobMetadata`, the one model of a YouTube job.
+  * **Music without an album** is filed as `Singles` under the artist (the artist is the video's channel
+    without " - Topic"); the playlist's name is never an album. A single music video downloaded by hand
+    keeps its old rule (the album is named like the track).
+  * Videos the queue already knows (a job in ANY state), Shorts, running streams and premieres are left
+    out and counted in the preview.
+* **Data (migration `0030_playlists.sql`, additive except one table rebuild).** A table `playlists` (one
+  row per playlist id; the subscription settings and the Jellyfin ids of the next parts hang on it) and
+  `backcatalog_runs.playlist_ref`: a run belongs to a channel, a Mediathek programme **or** a playlist.
+  SQLite cannot relax a CHECK in place, so `backcatalog_runs` is rebuilt, the way 0028 did it (same rows
+  and ids, the AUTOINCREMENT counter carried over). **Take a backup before the update** (`make backup`):
+  this is a migration that rewrites a table in use. The previous release still runs on the new schema (it
+  reads rows by name and writes channel runs as before; a playlist run it meets has no channel and is
+  skipped by its manager).
+
 ## Probe: `POST /api/youtube/probe`
 
 ```bash
