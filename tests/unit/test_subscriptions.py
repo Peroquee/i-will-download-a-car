@@ -383,7 +383,10 @@ def running(tmp_path: Path, extract=None) -> Iterator[TestClient]:
     client = TestClient(create_app(Settings.from_env(values)))
     client.__enter__()
     try:
-        probe = YoutubeProbe(timeout=1.0, extract=extract or fake_extract())
+        # The overall deadline of a lookup is only a limit here (the timeout cases build their own
+        # 0.2 s resolver): 1 s was too tight for a thread hand-off on a loaded CI runner, which
+        # answered "timeout" (504) for a failure that was meant to be "private" (404).
+        probe = YoutubeProbe(timeout=15.0, extract=extract or fake_extract())
         client.app.state.youtube = probe
         client.app.state.channels = ChannelResolver(probe, extract=probe._extract)
         yield client

@@ -121,7 +121,7 @@ def test_the_run_of_the_whole_playlist_ends_with_the_subscription(db, alice):
         conn.execute("INSERT INTO backcatalog_runs (playlist_ref, total) VALUES (?, 3)", (sub.id,))
     assert playlist_subs.unfollow(db, sub.id, alice.id) == "ended"
     assert db.query("SELECT * FROM backcatalog_runs") == []
-    again, _ = subscribe(db, alice)
+    subscribe(db, alice)
     assert db.query("SELECT * FROM backcatalog_runs") == [], "a new subscription starts clean"
 
 
