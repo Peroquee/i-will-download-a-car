@@ -191,7 +191,9 @@ def test_0031_adds_two_nullable_columns_and_a_table_and_keeps_every_row(tmp_path
     dbmod.migrate(conn, [m for m in migrations if m.version <= 30])
     conn.execute("INSERT INTO playlists (playlist_id, title) VALUES ('PLaaaaaaaaaaaa', 'Liste')")
     before = rows(conn, "playlists", "id")
-    assert dbmod.migrate(conn, migrations) == ["0031_playlist_jellyfin.sql"]
+    assert dbmod.migrate(conn, [m for m in migrations if m.version <= 31]) == [
+        "0031_playlist_jellyfin.sql"
+    ]
     after = rows(conn, "playlists", "id")
     assert [row[:5] for row in after] == before
     assert all(row[5:] == (None, None) for row in after)
@@ -232,3 +234,71 @@ def test_the_release_before_0031_still_runs_on_the_new_schema(tmp_path):
         "SELECT id, playlist_id, title, owner_name, created_at FROM playlists"
     ).fetchone()
     assert row["title"] == "T"
+
+
+# --- 0032: subscribing to a playlist -------------------------------------------------------------
+
+
+def test_0032_keeps_every_playlist_and_gives_it_the_defaults_of_a_non_subscription(tmp_path):
+    conn, migrations = populated(tmp_path)
+    dbmod.migrate(conn, [m for m in migrations if m.version <= 31])
+    conn.execute("INSERT INTO playlists (playlist_id, title) VALUES ('PLaaaaaaaaaaaa', 'Liste')")
+    conn.execute(
+        "INSERT INTO playlist_files (job_id, playlist_ref, video_id, target, relpath) "
+        "VALUES (1, 1, 'aaaaaaaaaaa', 'video', 'C/a.mp4')"
+    )
+    assert dbmod.migrate(conn, migrations) == ["0032_playlist_subscriptions.sql"]
+    row = conn.execute("SELECT * FROM playlists WHERE id = 1").fetchone()
+    assert (row["title"], row["subscribed"], row["enabled"], row["target"]) == (
+        "Liste", 0, 1, "video",
+    )  # fmt: skip
+    assert (row["max_height"], row["poll_errors"], row["last_checked"], row["jellyfin_dirty"]) == (
+        None, 0, None, 0,
+    )  # fmt: skip
+    assert conn.execute("SELECT COUNT(*) FROM playlist_files").fetchone()[0] == 1
+    assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_the_follower_and_video_tables_have_the_rules_the_code_relies_on(tmp_path):
+    conn, migrations = populated(tmp_path)
+    dbmod.migrate(conn, migrations)
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute(
+        "INSERT INTO accounts (id, username, password_hash, role) VALUES (7, 'alice', 'x', 'user')"
+    )
+    conn.execute("INSERT INTO playlists (playlist_id, title) VALUES ('PLaaaaaaaaaaaa', 'Liste')")
+    conn.execute("INSERT INTO playlist_followers (subscription_id, account_id) VALUES (1, 7)")
+    with pytest.raises(sqlite3.IntegrityError):  # a follower once
+        conn.execute("INSERT INTO playlist_followers (subscription_id, account_id) VALUES (1, 7)")
+    with pytest.raises(sqlite3.IntegrityError):  # of a playlist that exists
+        conn.execute("INSERT INTO playlist_followers (subscription_id, account_id) VALUES (99, 7)")
+    video = "INSERT INTO playlist_videos (playlist_ref, video_id, state{}) VALUES (1, ?, ?{})"
+    conn.execute(video.format("", ""), ("aaaaaaaaaaa", "baseline"))
+    with pytest.raises(sqlite3.IntegrityError):  # one row per video
+        conn.execute(video.format("", ""), ("aaaaaaaaaaa", "queued"))
+    with pytest.raises(sqlite3.IntegrityError):  # the states the poller knows
+        conn.execute(video.format("", ""), ("bbbbbbbbbbb", "gone"))
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(video.format(", misses", ", -1"), ("ccccccccccc", "queued"))
+    row = conn.execute("SELECT * FROM playlist_videos").fetchone()
+    assert (row["position"], row["absent"], row["misses"], row["reason"]) == (0, 0, 0, "")
+    conn.execute("DELETE FROM accounts WHERE id = 7")
+    assert conn.execute("SELECT COUNT(*) FROM playlist_followers").fetchone()[0] == 0
+    conn.execute("DELETE FROM playlists")
+    assert conn.execute("SELECT COUNT(*) FROM playlist_videos").fetchone()[0] == 0
+
+
+def test_the_release_before_0032_still_runs_on_the_new_schema(tmp_path):
+    """Additive only: the previous release's statements for `playlists` and `backcatalog_runs`."""
+    conn, migrations = populated(tmp_path)
+    dbmod.migrate(conn, migrations)
+    conn.execute(
+        "INSERT INTO playlists (playlist_id, title, owner_name) VALUES ('PLx12345678901', 'T', 'O')"
+    )
+    conn.execute(
+        "UPDATE playlists SET jellyfin_collection = 'c', jellyfin_playlist = 'p' WHERE id = 1"
+    )
+    row = conn.execute(
+        "SELECT id, playlist_id, title, jellyfin_collection FROM playlists"
+    ).fetchone()
+    assert (row["title"], row["jellyfin_collection"]) == ("T", "c")

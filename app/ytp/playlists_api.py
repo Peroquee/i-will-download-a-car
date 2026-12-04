@@ -59,7 +59,7 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError
 
-from . import backcatalog, jobs, playlist_store
+from . import backcatalog, jobs, playlist_store, playlist_subs
 from .apiutil import PROBE_STATUS, job_options, problem
 from .channel_tiles import MAX_TILES, PAGE_SIZE, ChannelTiles
 from .channel_videos import MAX_CATALOGUE, TileEntry
@@ -140,7 +140,7 @@ class RunRequest(BaseModel):
 # ---------------------------------------------------------------------------------- helpers
 
 
-def _error(error: ProbeError) -> JSONResponse:
+def listing_error(error: ProbeError) -> JSONResponse:
     logger.info("playlist listing failed", extra={"kind": error.kind})
     return JSONResponse(
         {"detail": error.message, "kind": error.kind},
@@ -148,18 +148,18 @@ def _error(error: ProbeError) -> JSONResponse:
     )
 
 
-def _invalid(error: InvalidPlaylistUrl) -> JSONResponse:
+def invalid_playlist(error: InvalidPlaylistUrl) -> JSONResponse:
     return JSONResponse({"detail": str(error), "kind": error.kind}, status_code=422)
 
 
-def _playlist_id(value: str) -> str | JSONResponse:
+def checked_playlist_id(value: str) -> str | JSONResponse:
     """The id of a route's path, or the answer: the pattern is the server's, never the browser's."""
     try:
         return validate_playlist_id(value)
     except InvalidPlaylistUrl as error:
         if error.kind == "invalid":
             return problem(404, "no such playlist")
-        return _invalid(error)
+        return invalid_playlist(error)
 
 
 def _tiles(request: Request) -> ChannelTiles | None:
@@ -198,7 +198,7 @@ def _hit(entry: TileEntry):
     )
 
 
-async def _page(request: Request, playlist_id: str, offset: int, limit: int):
+async def tile_page(request: Request, playlist_id: str, offset: int, limit: int):
     """The page as JSON, or the error answer."""
     tiles = _tiles(request)
     service: SearchService | None = getattr(request.app.state, "search", None)
@@ -208,7 +208,7 @@ async def _page(request: Request, playlist_id: str, offset: int, limit: int):
     try:
         page = await asyncio.to_thread(tiles.page, playlist_id, TAB, offset, limit)
     except ProbeError as error:
-        return _error(error)
+        return listing_error(error)
     results = [_hit(entry) for entry in page.tiles]
     try:
         kept = service.remember_hits(SOURCE, results)
@@ -230,12 +230,15 @@ async def _page(request: Request, playlist_id: str, offset: int, limit: int):
             view["state"] = state
             view["can_redownload"] = state == "done"
         views.append(view)
+    account = request.state.account
+    followed = await asyncio.to_thread(playlist_subs.followed_ref, db, playlist_id, account.id)
     return {
         "tiles": views,
         "more": page.more,
         "available": page.available,
         "title": page.title,
         "owner": page.owner,
+        "subscription_id": followed,  # the asker's subscription to it, or None (#156)
     }
 
 
@@ -246,8 +249,8 @@ async def probe(body: ProbeRequest, request: Request) -> JSONResponse:
     try:
         ref: PlaylistRef = parse_playlist_url(body.link)
     except InvalidPlaylistUrl as error:
-        return _invalid(error)
-    page = await _page(request, ref.playlist_id, 0, 1)
+        return invalid_playlist(error)
+    page = await tile_page(request, ref.playlist_id, 0, 1)
     if isinstance(page, JSONResponse):
         return page
     return JSONResponse(
@@ -255,6 +258,7 @@ async def probe(body: ProbeRequest, request: Request) -> JSONResponse:
             "playlist_id": ref.playlist_id,
             "title": page["title"],
             "owner": page["owner"],
+            "subscription_id": page["subscription_id"],
             "paced_from": PACED_FROM,
         }
     )
@@ -263,12 +267,12 @@ async def probe(body: ProbeRequest, request: Request) -> JSONResponse:
 async def videos(
     playlist_id: str, request: Request, offset: int = 0, limit: int = PAGE_SIZE
 ) -> JSONResponse:
-    checked = _playlist_id(playlist_id)
+    checked = checked_playlist_id(playlist_id)
     if isinstance(checked, JSONResponse):
         return checked
     offset = max(0, min(offset, MAX_TILES))
     limit = max(1, min(limit, PAGE_SIZE * 2))
-    page = await _page(request, checked, offset, limit)
+    page = await tile_page(request, checked, offset, limit)
     return page if isinstance(page, JSONResponse) else JSONResponse(page)
 
 
@@ -277,7 +281,7 @@ async def _run_context(request: Request, playlist_id: str, body: RunRequest):
     runs = _runs(request)
     if runs is None or request.app.state.db is None:
         return None, None, None, problem(503, "The back catalogue is not available; see /health.")
-    checked = _playlist_id(playlist_id)
+    checked = checked_playlist_id(playlist_id)
     if isinstance(checked, JSONResponse):
         return None, None, None, checked
     chosen = job_options(request, body.max_height, body.sponsorblock)
@@ -293,7 +297,7 @@ async def run_preview(playlist_id: str, body: RunRequest, request: Request) -> J
     try:
         found = await asyncio.to_thread(runs.preview, checked, body.selection(), options)
     except ProbeError as error:
-        return _error(error)
+        return listing_error(error)
     return JSONResponse(found.as_dict(runs.free_bytes(), runs.rate_limit))
 
 
@@ -307,7 +311,7 @@ async def run_start(playlist_id: str, body: RunRequest, request: Request) -> JSO
             runs.start, checked, body.selection(), options, request.state.account.id
         )
     except ProbeError as error:
-        return _error(error)
+        return listing_error(error)
     except backcatalog.RunActive:
         return JSONResponse(
             {"detail": "this playlist is already being loaded", "kind": "active"}, status_code=409
@@ -332,7 +336,7 @@ async def _own_run(request: Request, playlist_id: str):
     db = request.app.state.db
     if db is None or _runs(request) is None:
         return None, problem(503, "The back catalogue is not available; see /health.")
-    checked = _playlist_id(playlist_id)
+    checked = checked_playlist_id(playlist_id)
     if isinstance(checked, JSONResponse):
         return None, checked
     row = await asyncio.to_thread(playlist_store.find, db, checked)

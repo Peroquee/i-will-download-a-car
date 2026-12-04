@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from tests.helpers.fake_jellyfin import API_KEY, FakeJellyfin
-from ytp import playlist_files, playlist_store
+from ytp import accounts, playlist_files, playlist_store, playlist_subs
 from ytp.clients.jellyfin import JellyfinClient
 from ytp.db import Database
 from ytp.playlist_sync import PlaylistSync
@@ -388,3 +388,119 @@ def test_a_playlist_that_is_deleted_takes_its_files_with_it(db):
     with db.transaction() as conn:
         conn.execute("DELETE FROM playlists")
     assert playlist_files.of_playlist(db, row.id, "video") == []
+
+
+# --- a subscribed playlist: videos that leave it and come back -------------------------------
+
+
+def subscribed(setup, *numbers):
+    """The playlist is subscribed to and its files `numbers` are in the collection / playlist."""
+    account = accounts.create_with_hash(setup.db, "alice", "x", "user")
+    playlist_subs.subscribe(
+        setup.db, account.id, PL, "Mix of 2026", "DJ", [vid(n) for n in numbers], target="video"
+    )
+    return account
+
+
+def leave(setup, *numbers, times=2):
+    """`numbers` are missing from `times` complete listings of the playlist."""
+    present = {vid(n) for n in (1, 2, 3, 4) if n not in numbers}
+    for _ in range(times):
+        playlist_subs.settle_absence(setup.db, setup.row.id, present, True)
+
+
+def test_a_video_that_left_the_playlist_leaves_the_collection_but_never_jellyfin(setup):
+    paths = {n: setup.file(n) for n in (1, 2, 3)}
+    setup.scan()
+    subscribed(setup, 1, 2, 3)
+    setup.sync.tick()
+    (collection,) = setup.fake.collections.values()
+    assert len(collection["members"]) == 3
+    leave(setup, 3)
+    assert playlist_subs.dirty(setup.db) == [setup.row.id]
+    setup.sync.tick()
+    assert sorted(collection["members"]) == sorted(item(setup.fake, paths[n]) for n in (1, 2))
+    assert item(setup.fake, paths[3]) in setup.fake.items, "the item and the file stay"
+    assert len(setup.fake.collections) == 1, "the collection is never deleted"
+    assert playlist_subs.dirty(setup.db) == [], "looked at once, not every minute"
+
+
+def test_nothing_is_asked_of_jellyfin_while_there_is_nothing_to_do(setup):
+    setup.file(1)
+    setup.scan()
+    subscribed(setup, 1)
+    setup.sync.tick()
+    calls = len(setup.fake.seen)
+    for _ in range(3):
+        setup.sync.tick()
+    assert len(setup.fake.seen) == calls
+
+
+def test_one_missing_listing_changes_nothing_in_jellyfin(setup):
+    setup.file(1)
+    setup.file(2)
+    setup.scan()
+    subscribed(setup, 1, 2)
+    setup.sync.tick()
+    (collection,) = setup.fake.collections.values()
+    leave(setup, 2, times=1)
+    setup.sync.tick()
+    assert len(collection["members"]) == 2
+
+
+def test_a_video_that_comes_back_is_in_the_collection_again(setup):
+    paths = {n: setup.file(n) for n in (1, 2)}
+    setup.scan()
+    subscribed(setup, 1, 2)
+    setup.sync.tick()
+    (collection,) = setup.fake.collections.values()
+    leave(setup, 2)
+    setup.sync.tick()
+    assert collection["members"] == [item(setup.fake, paths[1])]
+    playlist_subs.settle_absence(setup.db, setup.row.id, {vid(1), vid(2)}, True)
+    setup.sync.tick()
+    assert sorted(collection["members"]) == sorted(item(setup.fake, p) for p in paths.values())
+
+
+def test_an_absent_video_is_not_put_back_while_another_file_is_pending(setup):
+    first = setup.file(1)
+    setup.file(2)
+    setup.scan()
+    subscribed(setup, 1, 2)
+    setup.sync.tick()
+    leave(setup, 2)
+    setup.file(3)
+    setup.scan()
+    setup.sync.tick()
+    (collection,) = setup.fake.collections.values()
+    assert sorted(collection["members"]) == sorted(
+        [item(setup.fake, first), item(setup.fake, setup.fake.disk[2])]
+    )
+
+
+def test_music_that_left_the_playlist_leaves_the_jellyfin_playlist_and_the_order_holds(setup):
+    setup.runs.order_of = {vid(1): 0, vid(2): 1, vid(3): 2}
+    paths = {n: setup.file(n, "music") for n in (1, 2, 3)}
+    setup.scan()
+    account = accounts.create_with_hash(setup.db, "alice", "x", "user")
+    playlist_subs.subscribe(
+        setup.db, account.id, PL, "Mix", "", [vid(n) for n in (1, 2, 3)], target="music"
+    )
+    setup.sync.tick()
+    _, playlist = music_playlist(setup)
+    leave(setup, 2)
+    setup.runs.order_of = {vid(1): 0, vid(3): 1}
+    setup.sync.tick()
+    entries = [i for i, _ in playlist["entries"]]
+    assert entries == [item(setup.fake, paths[1]), item(setup.fake, paths[3])]
+    assert item(setup.fake, paths[2]) in setup.fake.items
+
+
+def test_a_collection_that_is_not_there_is_not_made_for_videos_that_all_left(setup):
+    setup.file(1)
+    setup.scan()
+    subscribed(setup, 1)
+    leave(setup, 1)
+    playlist_files.mark_synced(setup.db, [1])  # told earlier; the collection was deleted since
+    setup.sync.tick()
+    assert setup.fake.collections == {}

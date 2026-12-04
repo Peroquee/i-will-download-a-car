@@ -169,6 +169,10 @@ class FakeJellyfin:
             if parts[3:] == ["Items"] and method == "POST":
                 playlist["entries"] += [(i, self.new_id()) for i in ids]
                 return 204, None
+            if parts[3:] == ["Items"] and method == "DELETE":
+                gone = {e for e in first("entryIds").split(",") if e}
+                playlist["entries"] = [(i, e) for i, e in playlist["entries"] if e not in gone]
+                return 204, None
             if len(parts) == 7 and parts[3] == "Items" and parts[5] == "Move":
                 entries = playlist["entries"]
                 at = next((n for n, (_, e) in enumerate(entries) if e == parts[4]), None)

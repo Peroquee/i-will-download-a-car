@@ -147,6 +147,7 @@ def test_the_probe_names_the_playlist_and_the_threshold(app_client, people):
         "playlist_id": PLAYLIST,
         "title": "Mix of 2026",
         "owner": "DJ Owner",
+        "subscription_id": None,
         "paced_from": PACED_FROM,
     }
     assert app_client.lister.tile_calls[0][0] == PLAYLIST, "the id is the server's, rebuilt"

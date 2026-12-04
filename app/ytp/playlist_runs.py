@@ -231,6 +231,11 @@ class PlaylistRuns:
                     del self._listings[old]
             return listing
 
+    def relist(self, playlist_id: str) -> PlaylistListing:
+        """The whole playlist asked afresh (the poller's look, never from the ten-minute cache of
+        a preview). Raises ProbeError."""
+        return self._listing(playlist_id, fresh=True)
+
     def order(self, playlist_id: str) -> dict[str, int] | None:
         """The place of each video in the playlist, from the listing (kept ten minutes), or None
         when YouTube cannot be asked right now (a bot check is not worked around: the caller keeps
@@ -271,7 +276,7 @@ class PlaylistRuns:
                     entry.video_id,
                     entry.title,
                     entry.duration,
-                    self._payload(entry, listing, options),
+                    self.payload(entry, listing, options),
                 )
             )
         height = self._default_height() if options.max_height is None else options.max_height
@@ -290,7 +295,7 @@ class PlaylistRuns:
         )
 
     @staticmethod
-    def _payload(entry: PlaylistEntry, listing: PlaylistListing, options: RunOptions) -> str:
+    def payload(entry: PlaylistEntry, listing: PlaylistListing, options: RunOptions) -> str:
         data: dict[str, Any] = {
             "channel": _name_of(entry, listing, options),
             "title": sanitize_name(entry.title, entry.video_id),

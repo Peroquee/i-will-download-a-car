@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from . import passwords, resolution
+from . import passwords, playlist_subs, resolution
 from .db import Database, get_state, set_state
 from .state_keys import AUTH_ADMIN_HASH_APPLIED as KEY_APPLIED
 from .timeutil import now_text, parse_time
@@ -320,6 +320,7 @@ def delete(db: Database, account_id: int) -> None:
             "DELETE FROM mediathek_subscriptions "
             "WHERE id NOT IN (SELECT subscription_id FROM mediathek_followers)"
         )
+        playlist_subs.end_without_followers(conn)  # a playlist row stays (#156)
 
 
 def record_login(db: Database, account_id: int) -> None:
@@ -538,6 +539,7 @@ FOLLOW_TABLES = {
     "channel": "subscription_followers",
     "podcast": "podcast_followers",
     "mediathek": "mediathek_followers",  # #154
+    "playlist": "playlist_followers",  # #156: a playlist row stays, see playlist_subs.unfollow
 }
 PARENT_TABLES = {
     "channel": "subscriptions",

@@ -313,6 +313,16 @@ class JellyfinClient:
                 ok=(200, 204),
             )
 
+    def remove_from_playlist(self, playlist_id: str, entry_ids: list[str]) -> None:
+        """Take entries (not items: a track can be in a playlist twice) out of a playlist."""
+        if entry_ids:
+            self._json(
+                "DELETE",
+                f"/Playlists/{playlist_id}/Items",
+                query={"entryIds": ",".join(entry_ids)},
+                ok=(200, 204),
+            )
+
     def move_in_playlist(self, playlist_id: str, entry_id: str, index: int) -> None:
         self._json(
             "POST", f"/Playlists/{playlist_id}/Items/{entry_id}/Move/{index}", ok=(200, 204)

@@ -166,6 +166,15 @@ def test_the_app_exposes_only_the_known_routes(tmp_path):
         "/api/search/download",
         "/api/channel/tiles",  # the channel popup (#150)
         "/api/podcast/tiles",  # the podcast popup (#150)
+        "/api/playlist-subscriptions",  # subscribing to a playlist (#156)
+        "/api/playlist-subscriptions/{subscription_id}",
+        "/api/playlist-subscriptions/{subscription_id}/videos",
+        "/api/playlist-subscriptions/{subscription_id}/poll",
+        "/api/playlist-subscriptions/{subscription_id}/backcatalog",
+        "/api/playlist-subscriptions/{subscription_id}/backcatalog/preview",
+        "/api/playlist-subscriptions/{subscription_id}/backcatalog/pause",
+        "/api/playlist-subscriptions/{subscription_id}/backcatalog/continue",
+        "/api/playlist-subscriptions/{subscription_id}/backcatalog/cancel",
         "/api/playlists/probe",  # YouTube playlists (#156)
         "/api/playlists/{playlist_id}/videos",
         "/api/playlists/{playlist_id}/run",

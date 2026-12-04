@@ -53,6 +53,7 @@ from . import (
     jobs,
     jobs_api,
     mediathek_api,
+    playlist_subs_api,
     playlists_api,
     podcast_tiles_api,
     podcasts_api,
@@ -415,4 +416,5 @@ def register(app: FastAPI) -> None:
     search_api.register(app)
     channel_tiles_api.register(app)
     playlists_api.register(app)
+    playlist_subs_api.register(app)
     podcast_tiles_api.register(app)
