@@ -226,7 +226,7 @@ def test_a_video_is_filed_under_its_own_channel_with_its_own_title(db):
     s.manager.tick()
     assert s.meta(1) == {
         "type": "youtube", "video_id": vid(1), "channel": "Chan A", "title": "Track 1",
-        "backcatalog": True,
+        "backcatalog": True, "playlist": PLAYLIST,
     }  # fmt: skip
     assert s.meta(2)["channel"] == "Chan-B", "a slash can never leave the folder"
     assert s.meta(3)["channel"] == "DJ Owner", "no channel: the playlist's owner"

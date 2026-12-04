@@ -77,6 +77,7 @@ SUBPROCESS_TIMEOUT_SECONDS = 900.0
 INFO_KEYS = (
     "id", "title", "channel", "channel_id", "uploader", "uploader_id", "duration",
     "upload_date", "description", "tags", "categories", "width", "height", "fps",
+    "artist", "artists", "album", "track",  # YouTube Music's own names (#156)
 )  # fmt: skip
 # Shown when an age-restricted download has no cookies to try (#46).
 AGE_COOKIE_HINT = (
