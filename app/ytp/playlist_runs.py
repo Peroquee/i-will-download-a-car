@@ -303,4 +303,3 @@ class PlaylistRuns:
             extra={"playlist_id": playlist_id, "run_id": run.id, "videos": run.total},
         )
         return run
-

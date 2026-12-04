@@ -384,4 +384,3 @@ def register(app: FastAPI) -> None:
     app.add_api_route(base + "/pause", run_pause, methods=["POST"])
     app.add_api_route(base + "/continue", run_continue, methods=["POST"])
     app.add_api_route(base + "/cancel", run_cancel, methods=["POST"])
-

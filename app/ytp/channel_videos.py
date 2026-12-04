@@ -419,6 +419,4 @@ class ChannelLister:
             for e in listing.entries
             if tile_skip_reason(e.traits) is None
         ]
-        return TileListing(
-            tiles, listing.raw, listing.complete, True, listing.title, listing.owner
-        )
+        return TileListing(tiles, listing.raw, listing.complete, True, listing.title, listing.owner)
