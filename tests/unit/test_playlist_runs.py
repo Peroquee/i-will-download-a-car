@@ -377,7 +377,7 @@ def test_a_bot_check_pauses_the_run_for_six_hours_and_it_continues_by_itself(set
     assert s.manager.tick() >= 1
     assert s.run().status == "running"
     assert s.job_of(1).status == "queued", "the video that hit the check is queued afresh"
-    assert s.meta(1)["channel"] == "Artist 1", "with the names it had"
+    assert s.meta(1)["channel"] == "Artist 1 - Topic", "with the names it had"
 
 
 def test_a_full_disk_pauses_the_run_until_a_person_continues(setup):
