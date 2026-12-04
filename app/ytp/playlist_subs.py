@@ -155,10 +155,8 @@ def subscribe(
             row = conn.execute("SELECT * FROM playlists WHERE id = ?", (ref,)).fetchone()
         created = not row["subscribed"]
         if created:
-            count = conn.execute(
-                "SELECT COUNT(*) FROM playlists WHERE subscribed = 1"
-            ).fetchone()[0]
-            if count >= MAX_PLAYLIST_SUBSCRIPTIONS:
+            taken = conn.execute("SELECT COUNT(*) FROM playlists WHERE subscribed = 1").fetchone()
+            if taken[0] >= MAX_PLAYLIST_SUBSCRIPTIONS:
                 raise TooManyPlaylistSubscriptions
             conn.execute(
                 "UPDATE playlists SET subscribed = 1, enabled = 1, target = ?, max_height = ?, "
