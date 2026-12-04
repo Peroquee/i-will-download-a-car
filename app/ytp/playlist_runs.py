@@ -54,14 +54,14 @@ from .channel_videos import MAX_CATALOGUE, ChannelLister, PlaylistEntry, Playlis
 from .db import Database
 from .metadata import sanitize_name
 from .playlist_store import Playlist
-from .playlists import artist_of
+from .playlists import SINGLES, artist_of
 from .video_filter import tile_skip_reason
+from .youtube import ProbeError
 from .youtube_jobs import JOB_TYPE, YoutubeJobMetadata, job_external_id
 
 logger = logging.getLogger(__name__)
 
 PACED_FROM = 50  # a download of this many videos or more is a paced run (owner decision, #156)
-SINGLES = "Singles"  # the album of a music track that has none; never the playlist's name
 TARGETS = ("video", "music")
 
 
@@ -157,12 +157,19 @@ class PlaylistRuns:
     ) -> int | None:
         """Queue one video of a run; the job id, or None when the video must be settled instead
         (unreadable stored data, or the queue knows the video by now)."""
+        row = self.get(run.playlist_ref) if run.playlist_ref is not None else None
         try:
             data = json.loads(payload or "")
             if not isinstance(data, dict):
                 raise ValueError("not an object")
             metadata = YoutubeJobMetadata.model_validate(
-                {**data, "video_id": video_id, "backcatalog": True}
+                {
+                    **data,
+                    "video_id": video_id,
+                    "backcatalog": True,
+                    # the finished file is told to Jellyfin as a part of this playlist (#156)
+                    **({"playlist": row.playlist_id} if row is not None else {}),
+                }
             )
         except (ValueError, ValidationError):
             logger.warning(
@@ -223,6 +230,16 @@ class PlaylistRuns:
                 ]:
                     del self._listings[old]
             return listing
+
+    def order(self, playlist_id: str) -> dict[str, int] | None:
+        """The place of each video in the playlist, from the listing (kept ten minutes), or None
+        when YouTube cannot be asked right now (a bot check is not worked around: the caller keeps
+        the order it has)."""
+        try:
+            listing = self._listing(playlist_id)
+        except ProbeError:
+            return None
+        return {entry.video_id: index for index, entry in enumerate(listing.entries)}
 
     def preview(
         self, playlist_id: str, selection: str | tuple[str, ...], options: RunOptions

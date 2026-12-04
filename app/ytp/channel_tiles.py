@@ -105,6 +105,12 @@ class ChannelTiles:
                 old, _ = self._cache.popitem(last=False)
                 self._locks.pop(old, None)
 
+    def known(self, channel_id: str, tab: str = "videos") -> tuple[str, str] | None:
+        """The (title, owner) of a listing that is still in the cache, else None: what the server
+        itself saw, for the row of a playlist (#156)."""
+        entry = self._fresh((channel_id, tab))
+        return (entry.title, entry.owner) if entry is not None else None
+
     def page(self, channel_id: str, tab: str, offset: int, limit: int) -> TilePage:
         """The tiles `offset` .. `offset + limit` of a channel's tab. Raises ProbeError (a bot
         check, the network, an unknown channel); a tab the channel does not have is

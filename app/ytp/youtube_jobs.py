@@ -54,7 +54,11 @@ from .db import Database
 from .job_worker import QueueWorker
 from .jobs import Job
 from .metadata import Name
-from .music import place_track
+from .music import names_from_info, place_track
+from .playlist_files import record as record_playlist_file
+from .playlist_store import find as find_playlist
+from .playlist_store import remember as remember_playlist
+from .playlists import validate_playlist_id
 from .podcasts import PodcastError, place_episode
 from .resolution import MAX_HEIGHTS
 from .targets import LIBRARY_KEYS
@@ -103,6 +107,17 @@ class YoutubeJobMetadata(BaseModel):
     # A video of a back-catalogue run (#137): its download is throttled (BACKCATALOG_RATE_LIMIT).
     # Together with the job's `backcatalog_run_id` (a hand-made retry keeps one of the two).
     backcatalog: bool = False
+    # The YouTube playlist this video was downloaded from (#156): its id, checked against the
+    # playlist pattern. A finished file of such a job is told to Jellyfin (a collection of the
+    # playlist's videos, a shared playlist of its music).
+    playlist: str | None = None
+
+    @field_validator("playlist")
+    @classmethod
+    def _playlist(cls, value: str | None) -> str | None:
+        if value is not None:
+            validate_playlist_id(value)  # raises an error that is a ValueError: a bad value fails
+        return value
 
     @field_validator("max_height")
     @classmethod
@@ -245,18 +260,20 @@ class YoutubeWorker(QueueWorker):
         downloaded: Downloaded,
         library: Path,
     ) -> None:
+        filed: Path | None = None
         try:
             if meta.target == "podcast":
                 self._file_podcast(ref, meta, downloaded, library)
             elif meta.target == "music":
-                self._file_music(ref, meta, downloaded, library)
+                filed = self._file_music(ref, meta, downloaded, library)
             else:
-                place(downloaded, library, meta.channel, meta.title, ref.video_id)
+                filed = place(downloaded, library, meta.channel, meta.title, ref.video_id)[-1]
         except (DownloadFailed, PodcastError, OSError) as exc:
             self._fail(job, getattr(exc, "message", None) or str(exc))
             return
         if jobs.transition(self.db, job.id, "done", expected=("organizing",)):
             logger.info("job done", extra={"job_id": job.id, "video_id": ref.video_id})
+            self._note_playlist_file(job, ref, meta, filed, library)
             self.refresher.request_refresh(
                 self.settings.library_dirs[LIBRARY_KEYS[meta.target]],
                 immediate=job.priority > 0,  # a high-priority job skips the debounce once (#51)
@@ -265,6 +282,28 @@ class YoutubeWorker(QueueWorker):
                 self._request_channel_images(meta, downloaded)
             if self._on_done is not None:
                 self._on_done()
+
+    def _note_playlist_file(
+        self, job: Job, ref: VideoRef, meta: YoutubeJobMetadata, filed: Path | None, library: Path
+    ) -> None:
+        """A file that came from a YouTube playlist is noted with its path, so that Jellyfin can be
+        told (#156). One database insert; whatever goes wrong is only logged, the job is done."""
+        if meta.playlist is None or filed is None or meta.target not in ("video", "music"):
+            return
+        try:
+            row = find_playlist(self.db, meta.playlist) or remember_playlist(
+                self.db, meta.playlist, meta.playlist
+            )
+            record_playlist_file(
+                self.db,
+                job.id,
+                row.id,
+                ref.video_id,
+                meta.target,
+                filed.relative_to(library).as_posix(),
+            )
+        except Exception:
+            logger.warning("playlist file not noted", exc_info=True)
 
     def _request_channel_images(self, meta: YoutubeJobMetadata, downloaded: Downloaded) -> None:
         """Note the channel folder for its avatar and banner (#148), for a subscription's video
@@ -282,17 +321,24 @@ class YoutubeWorker(QueueWorker):
 
     def _file_music(
         self, ref: VideoRef, meta: YoutubeJobMetadata, downloaded: Downloaded, library: Path
-    ) -> None:
-        """A video as a track: `<artist>/<album>/<title>.<ext>`, tagged when it is audio only."""
+    ) -> Path:
+        """A video as a track: `<artist>/<album>/<title>.<ext>`, tagged when it is audio only. A
+        track of a playlist (#156) is filed under what YouTube Music itself says where the names
+        are still the suggested ones."""
+        artist, album, title = meta.channel, meta.album or "", meta.title
+        if meta.playlist is not None:
+            artist, album, title = names_from_info(
+                artist, album, title, ref.video_id, downloaded.info
+            )
         published = upload_date(downloaded.info)
         if downloaded.audio_only:
             tagged = embed_tags(
                 downloaded.video,
                 Tags(
-                    title=meta.title,
-                    artist=meta.channel,
-                    album=meta.album or "",
-                    album_artist=meta.channel,
+                    title=title,
+                    artist=artist,
+                    album=album,
+                    album_artist=artist,
                     published=published,
                     comment=ref.url,
                 ),
@@ -301,10 +347,11 @@ class YoutubeWorker(QueueWorker):
             if not tagged:
                 logger.warning("track filed without tags", extra={"video_id": ref.video_id})
         target = place_track(
-            downloaded.video, library, meta.channel, meta.album or "", meta.title,
+            downloaded.video, library, artist, album, title,
             downloaded.video.suffix.lower(),
         )  # fmt: skip
         self._sidecar(downloaded, target, ref)
+        return target
 
     def _file_podcast(
         self, ref: VideoRef, meta: YoutubeJobMetadata, downloaded: Downloaded, library: Path

@@ -123,6 +123,12 @@ subscription come after that.
     keeps its old rule (the album is named like the track).
   * Videos the queue already knows (a job in ANY state), Shorts, running streams and premieres are left
     out and counted in the preview.
+* **Jellyfin (part 3).** What came from a playlist also becomes a **collection** (videos, named after the
+  playlist) and a **shared playlist** in the playlist's order (music) in Jellyfin; how, and what is proven
+  where, is in [jellyfin.md](jellyfin.md#collections-and-playlists-of-youtube-playlists-156). The job carries the
+  playlist id (`YoutubeJobMetadata.playlist`; `/api/search/download` takes an optional `playlist`, checked against the
+  playlist pattern, and the server names the row from its own listing, never from the page), and a finished file is
+  noted in `playlist_files` (migration `0031`, additive: two nullable columns and a table).
 * **The page** (the look is in [design.md](design.md#the-playlist-popup-156)): a **playlist link** on the input page
   opens the playlist popup directly (the address is sent to `POST /api/playlists/probe`, then the tiles are asked by
   the id the server answered); a **video link that carries `list=`** keeps the dialog and offers **"Whole playlist"**,

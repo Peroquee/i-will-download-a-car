@@ -7,7 +7,9 @@ Jellyfin that is down or refuses the key is logged and retried a few times, and 
 key configured it does nothing at all.
 
 * `JellyfinClient` (standard library, synchronous, like the qBittorrent client):
-  `refresh_library` (scan everything). The key goes in the `Authorization`
+  `refresh_library` (scan everything) and, since #156, what the collections and playlists of a
+  YouTube playlist need (users, the items of a library by path, BoxSets and playlists: see
+  "Collections and playlists" below). The key goes in the `Authorization`
   header only, never in a URL, a log line or an error message.
 * `LibraryRefresher` adds the debounce. A batch of downloads finishing together (a season
   pack, ten files) calls `request_refresh` ten times; Jellyfin gets ONE `POST /Library/Refresh`,
@@ -32,6 +34,7 @@ folders under different prefixes and no path is ever translated.
 from __future__ import annotations
 
 import http.client
+import json
 import logging
 import threading
 import time
@@ -39,7 +42,7 @@ import unicodedata
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +67,14 @@ class JellyfinRequestError(JellyfinError):
         self.status = status
 
 
+@dataclass(frozen=True)
+class JellyfinUser:
+    id: str
+    name: str
+    administrator: bool
+    disabled: bool
+
+
 class JellyfinClient:
     def __init__(self, base_url: str, api_key: str, *, timeout: float = 10.0):
         parts = urlsplit(base_url)
@@ -86,12 +97,26 @@ class JellyfinClient:
     # ------------------------------------------------------------------ transport
 
     def _request(
-        self, method: str, path: str, *, query: Mapping[str, str] | None = None, auth: bool = True
+        self,
+        method: str,
+        path: str,
+        *,
+        query: Mapping[str, str] | None = None,
+        auth: bool = True,
+        body: Any = None,
     ) -> tuple[int, str]:
         if auth and not self._api_key:
             raise JellyfinAuthError("JELLYFIN_API_KEY is not set")
-        target = path + ("?" + "&".join(f"{k}={v}" for k, v in query.items()) if query else "")
+        target = path + (
+            "?" + "&".join(f"{k}={quote(str(v), safe=',')}" for k, v in query.items())
+            if query
+            else ""
+        )
         headers = {"Accept": "application/json", "User-Agent": "youtube-premium"}
+        payload = None
+        if body is not None:
+            payload = json.dumps(body, ensure_ascii=False).encode()
+            headers["Content-Type"] = "application/json"
         if auth:
             # MediaBrowser scheme: the documented way to send an API key without a URL parameter.
             headers["Authorization"] = f'MediaBrowser Token="{self._api_key}"'
@@ -100,7 +125,7 @@ class JellyfinClient:
         )
         conn = conn_class(self._host, self._port, timeout=self._timeout)
         try:
-            conn.request(method, target, headers=headers)
+            conn.request(method, target, body=payload, headers=headers)
             response = conn.getresponse()
             body = response.read().decode("utf-8", errors="replace")
             status = response.status
@@ -124,6 +149,179 @@ class JellyfinClient:
         status, _ = self._request("POST", "/Library/Refresh")
         if status not in (200, 204):
             raise JellyfinRequestError(f"Library/Refresh answered {status}", status)
+
+    # ------------------------------------------------------------------ collections and playlists
+    #
+    # What the collection (videos) and the playlist (music) of a YouTube playlist need (#156). No
+    # plugin: the plain API of Jellyfin 10.9 and later (`POST /Collections`, `POST /Playlists` with
+    # `IsPublic`). Every call raises `JellyfinError` (or a subclass) and nothing else.
+
+    def _json(
+        self,
+        method: str,
+        path: str,
+        *,
+        query: Mapping[str, str] | None = None,
+        body: Any = None,
+        ok: tuple[int, ...] = (200,),
+    ) -> Any:
+        status, text = self._request(method, path, query=query, body=body)
+        if status not in ok:
+            raise JellyfinRequestError(f"{method} {path} answered {status}", status)
+        if not text.strip():
+            return None
+        try:
+            return json.loads(text)
+        except ValueError as exc:
+            raise JellyfinRequestError(f"{method} {path} did not answer JSON", status) from exc
+
+    def users(self) -> list[JellyfinUser]:
+        """The Jellyfin users (an API key may list them): who can own a playlist."""
+        data = self._json("GET", "/Users")
+        found = []
+        for item in data if isinstance(data, list) else []:
+            if not isinstance(item, dict) or not isinstance(item.get("Id"), str):
+                continue
+            policy = item.get("Policy") if isinstance(item.get("Policy"), dict) else {}
+            found.append(
+                JellyfinUser(
+                    item["Id"],
+                    str(item.get("Name") or ""),
+                    policy.get("IsAdministrator") is True,
+                    policy.get("IsDisabled") is True,
+                )
+            )
+        return found
+
+    def library_roots(self) -> dict[str, str]:
+        """Jellyfin's own folder of each library location -> the library's item id, for example
+        `/media/jellyfin/Youtube` -> `3f...`."""
+        data = self._json("GET", "/Library/VirtualFolders")
+        roots: dict[str, str] = {}
+        for library in data if isinstance(data, list) else []:
+            if not isinstance(library, dict) or not isinstance(library.get("ItemId"), str):
+                continue
+            for location in library.get("Locations") or []:
+                if isinstance(location, str):
+                    roots[location.rstrip("/")] = library["ItemId"]
+        return roots
+
+    def items_under(self, parent_id: str, *, page: int = 500) -> dict[str, str]:
+        """Every video and audio item below `parent_id` (a library, a collection), as `{path: id}`
+        with the path as Jellyfin sees it. Asked a page at a time."""
+        found: dict[str, str] = {}
+        start = 0
+        while True:
+            data = self._json(
+                "GET",
+                "/Items",
+                query={
+                    "ParentId": parent_id,
+                    "Recursive": "true",
+                    "Fields": "Path",
+                    "IncludeItemTypes": "Video,Audio",
+                    "StartIndex": str(start),
+                    "Limit": str(page),
+                },
+            )
+            items = data.get("Items") if isinstance(data, dict) else None
+            items = [i for i in items or [] if isinstance(i, dict)]
+            for item in items:
+                if isinstance(item.get("Id"), str) and isinstance(item.get("Path"), str):
+                    found[item["Path"]] = item["Id"]
+            if len(items) < page:
+                return found
+            start += page
+
+    def item_exists(self, item_id: str) -> bool:
+        """Is there an item (a collection, a playlist) with this id?"""
+        data = self._json("GET", "/Items", query={"Ids": item_id})
+        items = data.get("Items") if isinstance(data, dict) else None
+        return bool(items)
+
+    def collection_members(self, collection_id: str) -> list[str]:
+        """The item ids in a collection."""
+        data = self._json("GET", "/Items", query={"ParentId": collection_id})
+        items = data.get("Items") if isinstance(data, dict) else None
+        return [
+            i["Id"] for i in items or [] if isinstance(i, dict) and isinstance(i.get("Id"), str)
+        ]
+
+    def create_collection(self, name: str, ids: list[str]) -> str:
+        data = self._json(
+            "POST", "/Collections", query={"name": name, "ids": ",".join(ids)}, ok=(200, 201)
+        )
+        return self._new_id(data, "Collections")
+
+    def add_to_collection(self, collection_id: str, ids: list[str]) -> None:
+        if ids:
+            self._json(
+                "POST",
+                f"/Collections/{collection_id}/Items",
+                query={"ids": ",".join(ids)},
+                ok=(200, 204),
+            )
+
+    def remove_from_collection(self, collection_id: str, ids: list[str]) -> None:
+        if ids:
+            self._json(
+                "DELETE",
+                f"/Collections/{collection_id}/Items",
+                query={"ids": ",".join(ids)},
+                ok=(200, 204),
+            )
+
+    def create_playlist(
+        self, name: str, ids: list[str], user_id: str, *, media_type: str = "Audio"
+    ) -> str:
+        """A playlist owned by `user_id` and **shared with every user** (`IsPublic`)."""
+        data = self._json(
+            "POST",
+            "/Playlists",
+            body={
+                "Name": name,
+                "Ids": ids,
+                "UserId": user_id,
+                "MediaType": media_type,
+                "IsPublic": True,
+                "Users": [],
+            },
+            ok=(200, 201),
+        )
+        return self._new_id(data, "Playlists")
+
+    def set_playlist_public(self, playlist_id: str) -> None:
+        """Make an existing playlist shared with every user (idempotent)."""
+        self._json("POST", f"/Playlists/{playlist_id}", body={"IsPublic": True}, ok=(200, 204))
+
+    def playlist_items(self, playlist_id: str, user_id: str) -> list[tuple[str, str]]:
+        """The playlist's entries in order: `(item id, entry id)`; a move needs the entry id."""
+        data = self._json("GET", f"/Playlists/{playlist_id}/Items", query={"userId": user_id})
+        items = data.get("Items") if isinstance(data, dict) else None
+        return [
+            (i["Id"], str(i.get("PlaylistItemId") or ""))
+            for i in items or []
+            if isinstance(i, dict) and isinstance(i.get("Id"), str)
+        ]
+
+    def add_to_playlist(self, playlist_id: str, ids: list[str], user_id: str) -> None:
+        if ids:
+            self._json(
+                "POST",
+                f"/Playlists/{playlist_id}/Items",
+                query={"ids": ",".join(ids), "userId": user_id},
+                ok=(200, 204),
+            )
+
+    def move_in_playlist(self, playlist_id: str, entry_id: str, index: int) -> None:
+        self._json("POST", f"/Playlists/{playlist_id}/Items/{entry_id}/Move/{index}", ok=(200, 204))
+
+    @staticmethod
+    def _new_id(data: Any, what: str) -> str:
+        item_id = data.get("Id") if isinstance(data, dict) else None
+        if not isinstance(item_id, str) or not item_id:
+            raise JellyfinRequestError(f"Jellyfin made the {what} entry but sent no id")
+        return item_id
 
 
 @dataclass

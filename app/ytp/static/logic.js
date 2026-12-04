@@ -709,12 +709,18 @@
   /* The body the browser may send: the source and item id only; the server resolves the
      address itself (never a URL from the page). */
   function searchPayload(hit, target, values) {
-    return {
+    var payload = {
       source: String(hit && hit.source ? hit.source : ""),
       item_id: String(hit && hit.item_id ? hit.item_id : ""),
       target: target,
       metadata: searchMetadata(hit, target, values),
     };
+    /* a video picked in a playlist's popup (#156): its playlist, so that the finished file becomes a part of
+       the playlist's collection / playlist in Jellyfin (the server checks the id and knows the title) */
+    if (hit && typeof hit.playlist === "string" && hit.playlist && (target === "video" || target === "music")) {
+      payload.playlist = hit.playlist;
+    }
+    return payload;
   }
 
   /* "10:35" or "1:02:03" for a hit's duration in seconds; null if the source did not say. */

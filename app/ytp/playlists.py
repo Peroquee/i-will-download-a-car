@@ -30,6 +30,8 @@ LIST_ID = re.compile(r"(PL|UU|OLAK5uy_)[A-Za-z0-9_-]{10,60}")
 MIX = re.compile(r"RD[A-Za-z0-9_-]*")
 PERSONAL = re.compile(r"(WL|LL|LM|FL[A-Za-z0-9_-]*)")
 
+SINGLES = "Singles"  # the album of a music track that has none; never the playlist's name
+
 MAX_LIST_PARAMETER = 120  # longer than any real id; a long value is never worth a closer look
 
 

@@ -141,6 +141,7 @@ services:
       # (docs/jellyfin.md). The app starts without them and says so in its log.
       JELLYFIN_URL: ${JELLYFIN_URL:-}
       JELLYFIN_API_KEY: ${JELLYFIN_API_KEY:-}
+      JELLYFIN_PLAYLIST_USER: ${JELLYFIN_PLAYLIST_USER:-}
       # qBittorrent's Web UI is in gluetun's network namespace: over the bridge it is gluetun:8080
       # (WEBUI_PORT is fixed at 8080 above). The login is the one scripts/qbittorrent/seed_config.py
       # set; the password is a secret you put in .env (optional here: the app starts without it

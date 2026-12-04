@@ -48,6 +48,8 @@ from .netstatus import InternetChecker
 from .notifier import NOTIFY_JOB_ID, NOTIFY_SECONDS, JobNotifier
 from .organizer import FileOrganizer
 from .playlist_runs import PlaylistRuns
+from .playlist_sync import TICK_SECONDS as PLAYLIST_SYNC_SECONDS
+from .playlist_sync import PlaylistSync
 from .podcast_backlog import FEEDER_JOB_ID as BACKLOG_JOB_ID
 from .podcast_backlog import FEEDER_SECONDS as BACKLOG_SECONDS
 from .podcast_backlog import BacklogFeeder
@@ -122,6 +124,7 @@ class AppState:
     channel_tiles: ChannelTiles | None = None
     playlist_tiles: ChannelTiles | None = None  # the playlist popup's tiles (#156)
     playlist_runs: PlaylistRuns | None = None  # paced downloads of big playlists (#156)
+    playlist_sync: PlaylistSync | None = None  # their collections and playlists in Jellyfin (#156)
     feed_cache: FeedCache | None = None
     youtube_worker: YoutubeWorker | None = None
     youtube_worker_thread: threading.Thread | None = None
@@ -434,6 +437,14 @@ def _start_scheduler(state: AppState, settings: Settings) -> None:
         disk_path=settings.downloads_dir,
         rate_limit=settings.backcatalog_rate_limit,
     )
+    # What was downloaded from a playlist becomes a collection / shared playlist in Jellyfin (#156).
+    state.playlist_sync = PlaylistSync(
+        state.db,
+        state.jellyfin.client if state.jellyfin is not None else None,
+        state.playlist_runs,
+        dict(settings.library_dirs),
+        user_name=settings.jellyfin_playlist_user,
+    )
     state.backcatalog_manager = BackcatalogManager(
         state.db,
         subscriptions.get,
@@ -446,6 +457,9 @@ def _start_scheduler(state: AppState, settings: Settings) -> None:
         state.backcatalog_manager.tick,
         job_id="backcatalog",
         seconds=BACKCATALOG_TICK_SECONDS,
+    )
+    state.scheduler.add_interval_job(
+        state.playlist_sync.tick, job_id="playlist-sync", seconds=PLAYLIST_SYNC_SECONDS
     )
     if state.channel_images is not None:
         # One channel lookup per minute at most, never in a download's thread (#148).

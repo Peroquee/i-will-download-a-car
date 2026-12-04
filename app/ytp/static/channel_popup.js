@@ -382,6 +382,8 @@
           var fresh = (Array.isArray(data.tiles) ? data.tiles : []).filter(function (hit) {
             return hit && typeof hit === "object" && !known[keyOf(hit)];
           });
+          /* a tile of a playlist says which one it came from: the download sends it along (#156) */
+          if (isPlaylist()) fresh.forEach(function (hit) { hit.playlist = state.playlistId; });
           tab.hits = tab.hits.concat(fresh);
           tab.more = data.more === true;
           tab.available = data.available !== false;

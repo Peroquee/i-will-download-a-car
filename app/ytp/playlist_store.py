@@ -22,6 +22,10 @@ class Playlist:
     title: str
     owner_name: str
     created_at: str
+    # the Jellyfin items of this playlist (#156): the collection of its videos, the shared playlist
+    # of its music; None until the first one was made
+    jellyfin_collection: str | None = None
+    jellyfin_playlist: str | None = None
 
 
 def _from_row(row) -> Playlist:
@@ -31,6 +35,8 @@ def _from_row(row) -> Playlist:
         title=row["title"],
         owner_name=row["owner_name"],
         created_at=row["created_at"],
+        jellyfin_collection=row["jellyfin_collection"],
+        jellyfin_playlist=row["jellyfin_playlist"],
     )
 
 
@@ -69,3 +75,18 @@ def get(db: Database, ref_id: int) -> Playlist | None:
 def find(db: Database, playlist_id: str) -> Playlist | None:
     rows = db.query("SELECT * FROM playlists WHERE playlist_id = ?", (playlist_id,))
     return _from_row(rows[0]) if rows else None
+
+
+def set_jellyfin(
+    db: Database, ref_id: int, *, collection: str | None = None, playlist: str | None = None
+) -> None:
+    """Remember the Jellyfin item that holds this playlist's videos and/or music."""
+    with db.transaction() as conn:
+        if collection is not None:
+            conn.execute(
+                "UPDATE playlists SET jellyfin_collection = ? WHERE id = ?", (collection, ref_id)
+            )
+        if playlist is not None:
+            conn.execute(
+                "UPDATE playlists SET jellyfin_playlist = ? WHERE id = ?", (playlist, ref_id)
+            )

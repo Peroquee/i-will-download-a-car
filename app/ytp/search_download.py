@@ -47,7 +47,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, StrictBool, StrictStr, ValidationError
 
-from . import jobs, resolution
+from . import jobs, playlist_store, resolution
 from .apiutil import (
     fetch_torrent_file,
     hand_to_qbittorrent,
@@ -61,6 +61,7 @@ from .direct_jobs import DirectJobMetadata, looks_like_playlist
 from .direct_jobs import job_external_id as direct_external_id
 from .magnet import InvalidMagnet, infohash_from_magnet
 from .metadata import metadata_to_json, parse_metadata
+from .playlists import InvalidPlaylistUrl, validate_playlist_id
 from .safefetch import FetchError
 from .search.base import DownloadPlan, InvalidItemId, SourceError, SourceSpec, validate_item_id
 from .search.service import SearchBusy, SearchService, UnknownSource
@@ -86,6 +87,10 @@ class DownloadRequest(BaseModel):
     high_priority: StrictBool = False
     # The person's answer to "already downloaded, download again?" (#138): only for a finished job.
     redownload: StrictBool = False
+    # A YouTube video that was picked in a playlist's popup (#156): the playlist's id. Only used for
+    # the video and music targets; it makes the finished file part of the playlist's Jellyfin
+    # collection / playlist. Checked against the playlist pattern; nothing else comes from the page.
+    playlist: StrictStr | None = None
 
 
 class PlanRefused(Exception):
@@ -325,6 +330,17 @@ async def _torrent(
     return failure or _answer(job, "torrent", body.target, False, infohash=info.infohash)
 
 
+def _remember_playlist(state, playlist: str) -> None:
+    """The row of the playlist a picked video came from, with the title the server itself saw when
+    it listed it (the popup's cache); never a title the page sent. Failures are only logged."""
+    try:
+        tiles = getattr(state, "playlist_tiles", None)
+        title, owner = (tiles.known(playlist, "videos") if tiles is not None else None) or ("", "")
+        playlist_store.remember(state.db, playlist, title, owner)
+    except Exception:
+        logger.warning("playlist row not made", exc_info=True)
+
+
 async def _youtube(
     request: Request, body: DownloadRequest, plan: DownloadPlan, account
 ) -> JSONResponse:
@@ -336,6 +352,12 @@ async def _youtube(
     if worker is None:
         return problem(503, "The database is not available; see /health.")
     ref = parse_video_url(plan.url.strip())
+    playlist = None
+    if body.playlist is not None and target in ("video", "music"):
+        try:
+            playlist = validate_playlist_id(body.playlist)
+        except InvalidPlaylistUrl as error:
+            return problem(422, f"playlist: {error}")
     fields = dict(body.metadata)
     fields.setdefault("title", plan.title)
     audio_only = fields.pop("audio_only", False)
@@ -358,9 +380,12 @@ async def _youtube(
             audio_only=audio_only,
             max_height=max_height,
             album=(fields.get("album") or fields.get("title")) if target == "music" else None,
+            playlist=playlist,
         )
     except ValidationError as error:
         return _metadata_problem(error)
+    if playlist is not None:
+        await asyncio.to_thread(_remember_playlist, state, playlist)
     job, outcome = await asyncio.to_thread(
         queue_job,
         state.db,

@@ -155,3 +155,14 @@ def test_the_question_of_a_paced_run_says_how_many_how_big_and_how_slowly():
     assert '"rate":"1.0 MB"' in text
     assert "subs.bc_skipped" in text
     assert "subs.bc_free" in text, "less than a fifth is left on the disk after it"
+
+
+@needs_node
+def test_the_download_names_the_playlist_only_for_a_video_or_a_track_picked_in_its_popup():
+    in_popup = hit().replace("suggested_metadata:", 'playlist: "' + PL + '", suggested_metadata:')
+    plain = hit()
+    video = run_node(f'L.searchPayload({in_popup}, "video", {ARTIST_VALUES!r})')
+    assert video["playlist"] == PL
+    assert run_node(f'L.searchPayload({in_popup}, "music", {ARTIST_VALUES!r})')["playlist"] == PL
+    assert "playlist" not in run_node(f'L.searchPayload({plain}, "video", {ARTIST_VALUES!r})')
+    assert "playlist" not in run_node(f'L.searchPayload({in_popup}, "podcast", {ARTIST_VALUES!r})')
