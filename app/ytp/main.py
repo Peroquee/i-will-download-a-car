@@ -432,6 +432,7 @@ def _start_scheduler(state: AppState, settings: Settings) -> None:
         lister,
         default_height=state.defaults.max_height,
         disk_path=settings.downloads_dir,
+        rate_limit=settings.backcatalog_rate_limit,
     )
     state.backcatalog_manager = BackcatalogManager(
         state.db,

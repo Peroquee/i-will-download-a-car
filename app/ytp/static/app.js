@@ -340,6 +340,7 @@
     return {
       target: ytTarget(), audioOnly: ytAudioOnly(), subscribe: $("subscribe").checked,
       mediaType: mediaType(), canChoose: ytCanChoose, followed: dlFollowed,
+      playlist: dlKind === "video" && !!(L.playlistOf(dlLink) && L.playlistOf(dlLink).id),   // #156
     };
   }
 
@@ -595,6 +596,14 @@
        (#150), "Subscribe" at the top; a video link keeps the dialog (with a switch to the popup). */
     if (searchPage && found.kind === "channel") { openChannelPopup(link, $("submit")); return; }
     if (searchPage && found.kind === "feed") { openFeedPopup(link, $("submit")); return; }
+    /* A playlist link opens the playlist's popup directly (#156), "Subscribe" at the top; a video link
+       that carries a list keeps the dialog, with "Whole playlist" in it. */
+    if (found.kind === "playlist") {
+      if (searchPage) { openPlaylistPopup(link, $("submit")); return; }
+      $("link").setAttribute("aria-invalid", "true");
+      $("link-error").textContent = t("err.youtube_other");
+      return;
+    }
     openDialog(found.kind, link);
   }
 
@@ -605,6 +614,11 @@
       channel: link,
       subscribe: function (from) { openDialog("channel", link, from); },
     }, opener);
+  }
+
+  /* The popup of a playlist address (#156): the server checks the address and names the playlist. */
+  function openPlaylistPopup(link, opener) {
+    searchPage.openChannel({ kind: "playlist", link: link }, opener);
   }
 
   function openFeedPopup(link, opener) {
@@ -621,6 +635,15 @@
     if (!searchPage || !link || dlKind !== "video") return;
     dlg.close();
     window.setTimeout(function () { openChannelPopup(link, $("submit")); }, 0);
+  }
+
+  /* The video dialog's "Whole playlist" (the link carries `list=`): the dialog goes, the playlist's popup
+     comes (#156). */
+  function switchToPlaylistPopup() {
+    var link = dlLink;
+    if (!searchPage || !link || dlKind !== "video" || !L.playlistOf(link) || !L.playlistOf(link).id) return;
+    dlg.close();
+    window.setTimeout(function () { openPlaylistPopup(link, $("submit")); }, 0);
   }
 
   /* A subscription's own popup (#150): all its videos or episodes. */
@@ -2531,7 +2554,7 @@
     dlg.onClose(onDialogClosed);
     try {
       searchPage = window.Search ? window.Search.create({
-        t: t, $: $, lang: function () { return lang; }, getJson: getJson, post: post,
+        t: t, $: $, lang: function () { return lang; }, getJson: getJson, post: post, request: request,
         refreshJobs: pollJobs, dialog: dlg, openSubscribe: openSearchSubscribe,
         subscribeBlock: {
           mount: mountSubscribeBlock, unmount: unmountSubscribeBlock, values: subscribeValues,
@@ -2551,6 +2574,7 @@
     $("yt-audio").addEventListener("change", applyTarget);
     $("subscribe").addEventListener("change", showBackfill);
     $("yt-all-videos").addEventListener("click", switchToChannelPopup);
+    $("yt-whole-playlist").addEventListener("click", switchToPlaylistPopup);
     $("pack").addEventListener("change", function () {
       $("f-episode").disabled = $("pack").checked;
       if ($("pack").checked) $("f-episode").value = "";

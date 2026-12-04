@@ -32,7 +32,7 @@ The Video Dialog Requires A Channel And A Title
     Element Should Be Visible    id:download-dialog
 
 A YouTube Address That Is Neither A Video Nor A Channel Is Refused
-    Input Text    id:link    https://www.youtube.com/playlist?list=PL123
+    Input Text    id:link    https://www.youtube.com/feed/history
     Submit The Form
     Assert Field Error    link-error    neither a video nor a channel
     Assert Field Invalid    link

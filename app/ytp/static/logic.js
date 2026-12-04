@@ -678,6 +678,8 @@
       if (text("channel")) meta.channel = text("channel");
       if (text("title")) meta.title = text("title");
       if (text("album")) meta.album = text("album");
+      /* a track of a playlist is audio only (tags and cover), the way the input page's music is (#156) */
+      if (hit.suggested_metadata && hit.suggested_metadata.audio_only === true) meta.audio_only = true;
       return meta;
     }
     if (target === "movies") {
@@ -976,7 +978,10 @@
       var key = field[0];
       var value = suggested[key];
       if (value == null && key === "title") value = hit.title;
-      if (value == null && key === "channel") value = suggested.channel;
+      /* a music track is filed under its artist: a playlist's tile says it without " - Topic" (#156) */
+      if (key === "channel" && target === "music" && hit && hit.kind === "youtube" && suggested.artist) {
+        value = suggested.artist;
+      }
       values[key] = value == null ? "" : String(value);
     });
     /* A hit the server recognised as an episode of a season (#149) fills in what the source's own
@@ -1135,15 +1140,44 @@
   var YOUTUBE_HOST = /^https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be)(\/|$|\?)/i;
   var YOUTUBE_CHANNEL = /^https?:\/\/([a-z0-9-]+\.)*youtube\.com\/(channel\/UC[A-Za-z0-9_-]{22}|@[A-Za-z0-9_.-]+|c\/[^\/?#\s]+|user\/[^\/?#\s]+)(\/|\?|#|$)/i;
 
-  /* What the input page was given: {kind, reason}. kind is "empty", "magnet", "video", "channel",
-     "feed" or "invalid"; `reason` (an err.* key) says why for "invalid". Nothing is asked of the
-     network here; the server stays the judge of what a magnet link or a feed really is. */
+  /* A playlist (#156): the id in `list=` of a YouTube address. Only public and unlisted lists can be
+     loaded: ids made by people (PL), a channel's uploads (UU) and YouTube Music albums (OLAK5uy_).
+     The automatic mixes (RD...) and the personal lists (Watch later, Liked videos, favourites) cannot,
+     each with its own message. The same rules as ytp/playlists.py; the server stays the judge. */
+  var PLAYLIST_ID = /^(PL|UU|OLAK5uy_)[A-Za-z0-9_-]{10,60}$/;
+  var PLAYLIST_MIX = /^RD[A-Za-z0-9_-]*$/;
+  var PLAYLIST_PERSONAL = /^(WL|LL|LM|FL[A-Za-z0-9_-]*)$/;
+  var PLAYLIST_PAGE = /^https?:\/\/[^\/?#\s]+\/(playlist|embed\/videoseries)(\?|#|$)/i;
+
+  /* null when the address has no `list=`; {id} for a list that can be loaded; {refused} ("mix",
+     "personal" or "invalid") for one that cannot. */
+  function playlistOf(text) {
+    var value = String(text == null ? "" : text).trim();
+    if (!YOUTUBE_HOST.test(value)) return null;
+    var match = /[?&]list=([^&#\s]*)/.exec(value);
+    if (!match) return null;
+    var id = match[1];
+    if (PLAYLIST_MIX.test(id)) return { refused: "mix" };
+    if (PLAYLIST_PERSONAL.test(id)) return { refused: "personal" };
+    return PLAYLIST_ID.test(id) ? { id: id } : { refused: "invalid" };
+  }
+
+  /* What the input page was given: {kind, reason}. kind is "empty", "magnet", "video", "playlist",
+     "channel", "feed" or "invalid"; `reason` (an err.* key) says why for "invalid". A video link
+     that carries a loadable list also says `playlist: <id>` (the dialog then offers "Whole
+     playlist", #156). Nothing is asked of the network here; the server stays the judge of what a
+     magnet link or a feed really is. */
   function classifyInput(text) {
     var value = String(text == null ? "" : text).trim();
     if (value === "") return { kind: "empty", reason: "err.required" };
     if (value.toLowerCase().indexOf("magnet:") === 0) return { kind: "magnet" };
     if (YOUTUBE_HOST.test(value)) {
-      if (looksLikeVideoUrl(value)) return { kind: "video" };
+      var list = playlistOf(value);
+      if (PLAYLIST_PAGE.test(value)) {   // before the video test: "/embed/videoseries" looks like an id
+        if (list && list.id) return { kind: "playlist", playlist: list.id };
+        return { kind: "invalid", reason: "err.playlist_" + (list ? list.refused : "invalid") };
+      }
+      if (looksLikeVideoUrl(value)) return list && list.id ? { kind: "video", playlist: list.id } : { kind: "video" };
       if (YOUTUBE_CHANNEL.test(value)) return { kind: "channel" };
       return { kind: "invalid", reason: "err.youtube_other" };
     }
@@ -1161,7 +1195,9 @@
     var names = [];
     if (kind === "video") {
       var audio = v.target !== "video" && !!v.audioOnly;
-      names = ["target", "channel", "allvideos", "title", "duration"];
+      names = ["target", "channel", "allvideos"];
+      if (v.playlist) names.push("wholeplaylist");   // the link carries a loadable list (#156)
+      names.push("title", "duration");
       if (v.target !== "podcast" && !audio) names.push("resolution");
       names.push("sponsorblock");   // every target: video, podcast and music (#152)
       if (v.target !== "video") names.push("audio");
@@ -1444,6 +1480,7 @@
 
   return {
     classifyInput: classifyInput,
+    playlistOf: playlistOf,
     dialogFields: dialogFields,
     dialogErrors: dialogErrors,
     dialogRequests: dialogRequests,

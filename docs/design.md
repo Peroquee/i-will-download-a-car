@@ -258,6 +258,35 @@ video of the channel, so a grid is what a person expects from a channel page.
 - Guard screens: `search-results-channel-link`, `channel-popup`, `channel-popup-streams`,
   `channel-popup-selected`, on a computer and on a phone.
 
+## The playlist popup (#156)
+
+**No new pattern, no new variant.** A YouTube playlist is shown in the channel popup above (`dialog.modal.channel-popup`,
+the tile grid): same header, same body, same footer, same widths (up to 1000 px on a computer, the screen minus 16 px on a
+phone), the same pictures, tick boxes and marks. What differs:
+
+- The header is the playlist's title (no logo). There is **no Videos | Livestreams switch**: a playlist has one list, in
+  the playlist's order (never sorted by date), and each tile's small line names **its own channel** ("Blender · 1.2K
+  views"), because a playlist mixes channels. Shorts are never in the list.
+- The toolbar line at the top of the body holds **"Select all"**: a `ghost small` button like "Subscribe" (no new
+  variant). It takes **every** video of the playlist, also those not scrolled to yet (it loads the rest first and says so in
+  the status line), and turns into **"Clear selection"** while everything is selected: the label says what a click does.
+  "Subscribe" joins it in the same line with the subscription part of #156.
+- **The footer's "Download (n)"** opens the same download dialog as every selection (one section of YouTube videos, its
+  own target list; for music the artist is the channel without " - Topic" and the album starts as "Singles").
+- **From 50 videos on** the dialog's Download is not 50 requests but a **paced run**, and it asks first: the dialog's own
+  notice line (`.job-note-warn`) says how many videos, how big (an estimate), how slowly they come and what is left out,
+  and the primary button reads **Start**, the cancel button **Not now** (the question of "Load whole channel", #137,
+  in the same dialog). Nothing is queued before Start. Changing any choice in the dialog withdraws the question. The
+  shared "title" field is not offered for a run (every video keeps its own title).
+- In the **video link's dialog** a link that carries a loadable `list=` has one more row action, **"Whole playlist"**
+  (`ghost small`, under "All videos of the channel"), which closes the dialog and opens the popup. A mix (`list=RD...`)
+  or a personal list is no playlist: the video stays a video.
+- A link that cannot be loaded is a message under the field, never an empty window: a mix, a personal list (Watch later,
+  Liked videos, favourites; they need a login) and an incomplete link have their own texts; a private playlist and
+  a bot check are said in the popup.
+- Guard screens: `dialog-video-playlist`, `playlist-popup`, `playlist-popup-selected`, `playlist-dialog-selection`,
+  `playlist-dialog-run-question`, on a computer and on a phone.
+
 ## Download again (#138)
 
 No new look: the question is the dialog's notice line (`#dl-notice`) and the buttons the dialog

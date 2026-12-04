@@ -153,6 +153,26 @@ Every Download Dialog Follows The Design
     Wait Until Keyword Succeeds    10s    0.5s    The Visible Tile Pictures Have Arrived
     Audit The Screen    ${kind}    channel-popup-podcast
     Close The Channel Popup
+    # YouTube playlists (#156): "Whole playlist" in the video dialog, the playlist's popup (the channel popup with
+    # another source and "Select all" in its toolbar), the selection, and the question of a paced run.
+    Open The Dialog    https://www.youtube.com/watch?v=aqz-KE-bpKQ&list=PLuitestplaylist00000000000000000000    video
+    Audit The Screen    ${kind}    dialog-video-playlist
+    Click Button    id:yt-whole-playlist
+    Wait Until Element Is Not Visible    id:download-dialog
+    Wait Until Element Is Visible    css:dialog#channel-popup[open] #cp-grid li.tile    timeout=20s
+    Wait For The Collapse
+    Wait Until Keyword Succeeds    10s    0.5s    The Visible Tile Pictures Have Arrived
+    Audit The Screen    ${kind}    playlist-popup
+    Click Button    id:cp-select-all
+    Wait Until Keyword Succeeds    20s    0.5s    Element Text Should Be    id:cp-download    Download (60)
+    Audit The Screen    ${kind}    playlist-popup-selected
+    Open The Download Dialog With    id:cp-download
+    Audit The Screen    ${kind}    playlist-dialog-selection
+    Confirm The Search Dialog
+    Wait Until Element Is Visible    id:dl-notice    timeout=20s
+    Audit The Screen    ${kind}    playlist-dialog-run-question
+    Close The Search Dialog
+    Close The Channel Popup
     # The question of a link that is already downloaded (#138): the dialog's notice, "Download again" and "No".
     Stage Answer    /api/youtube/download    200    ${ASKED}    method=POST
     Reload Page

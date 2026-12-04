@@ -80,10 +80,12 @@
       if (runtime && runtime.markFollowed) runtime.markFollowed(subscriptionId);
     }
 
-    function openDownload(hits, opener) {
+    /* `options.playlist` ({id, title, pacedFrom}): the selection comes from a playlist's popup, so a big
+       one can go as a paced run (#156). */
+    function openDownload(hits, opener, options) {
       if (!sd || bulkRunning) return;
       hits.forEach(function (hit) { onHitResult(hit, "", ""); });
-      sd.open(hits, opener);
+      sd.open(hits, opener, options);
     }
 
     function statusNode() { return $("search-status"); }
@@ -244,6 +246,7 @@
 
     sd = window.SearchDialog && ctx.dialog ? window.SearchDialog.create({
       t: t, $: $, dialog: ctx.dialog, post: ctx.post, refreshJobs: ctx.refreshJobs,
+      lang: function () { return ctx.lang(); },
       errorText: errorText, onHitResult: onHitResult,
       subscribeBlock: ctx.subscribeBlock, subscribeAfter: ctx.subscribeAfter, onFollowed: onFollowed,
       /* A Mediathek episode alone in the download dialog: "Subscribe to programme" opens the
@@ -396,6 +399,7 @@
        the picture box, the icon and the one download dialog with the results above. */
     popup = window.ChannelPopup && $("channel-popup") ? window.ChannelPopup.create({
       t: t, $: $, lang: function () { return ctx.lang(); }, post: ctx.post,
+      get: function (path) { return ctx.request("GET", path); },
       thumb: buildThumb, icon: downloadIcon, download: openDownload,
       downloadEpisodes: function (podcast, hits, opener) {
         if (!sd || bulkRunning) return;

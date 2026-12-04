@@ -54,6 +54,13 @@
 
     function isMine() { return !!state; }
 
+    /* A selection from a playlist's popup that is big enough for a paced run (#156): one section of
+       YouTube videos, `pacedFrom` videos or more. */
+    function pacedApplies() {
+      return !!state && !!state.playlist && state.count >= (state.playlist.pacedFrom || 50)
+        && state.sections.length === 1 && state.sections[0].kind === "youtube";
+    }
+
     /* ------------------------------------------------------------ opening */
 
     function newSection(group) {
@@ -63,13 +70,16 @@
       };
     }
 
-    /* `hits` is the snapshot: one hit (its own Download) or the selection. */
-    function open(hits, opener) {
+    /* `hits` is the snapshot: one hit (its own Download) or the selection. `options.playlist`
+       ({id, title, pacedFrom}): the hits come from a playlist's popup (#156): from `pacedFrom` videos on,
+       Download is a paced run (see `askPaced`) instead of one request per video. */
+    function open(hits, opener, options) {
       if (dialog.isOpen()) return;
       state = {
         sections: L.searchDialogGroups(hits).map(newSection),
         count: hits.length, running: false, finished: false,
         counts: { queued: 0, duplicate: 0, failed: 0, reason: "" },
+        playlist: options && options.playlist ? options.playlist : null,
       };
       var single = hits.length === 1;
       dialog.showKind("search");
@@ -350,7 +360,9 @@
       } else {
         // a selection: what is shared by every hit of the section, once
         section.inputs = {};
-        var entries = L.searchSharedFields(section.hits, section.target);
+        var entries = L.searchSharedFields(section.hits, section.target).filter(function (name) {
+          return !(pacedApplies() && name === "title");   // every video keeps its own title in a run
+        });
         var labels = {};
         section.hits.forEach(function (hit) {
           L.searchFields(hit, section.target).forEach(function (spec) { labels[spec[0]] = spec[1]; });
@@ -421,7 +433,17 @@
     }
 
     function clearResult() {
+      resetPaced();   // the question was about what the fields said before
       if (state && !state.running && !state.finished) setNote("", "");
+    }
+
+    /* A changed choice withdraws the paced run's question (#156): Start would send the old answers. */
+    function resetPaced() {
+      if (!state || !state.paced) return;
+      state.paced = null;
+      dialog.setNotice("");
+      dialog.setCancelLabel(t("btn.cancel"));
+      updateSubmit();
     }
 
     /* The hits of a selection that cannot go yet, each with just the inputs it misses, and the
@@ -487,6 +509,7 @@
     }
 
     function render() {
+      if (state.paced) { state.paced = null; dialog.setNotice(""); dialog.setCancelLabel(t("btn.cancel")); }
       var holder = $("dl-search-body");
       unmountBlock();   // the video dialog's subscription block must not be emptied away with the body
       holder.textContent = "";
@@ -523,6 +546,7 @@
         } else if (state.finished) { dialog.close(); } else sendEpisodes(null);
         return;
       }
+      if (state.paced) { startPaced(); return; }
       if (state.again) { sendAgain(); return; }
       if (state.finished) { dialog.close(); return; }
       dialog.setError("");
@@ -541,11 +565,86 @@
           }
         }
       }
+      if (pacedApplies()) { askPaced(); return; }
       var follow = subscriptionWanted();
       if (follow === false) return;   // its "older videos" field is wrong: the block says so
       state.follow = follow;
       var requests = L.searchDialogRequests(state.sections);
       run(requests);
+    }
+
+    /* ---- a big playlist as a paced run (#156) ---------------------------------------------------- */
+
+    /* What the dialog confirmed for the whole run: the videos, the target and the one shared folder (or
+       artist) and album; the names of the videos are the server's own. */
+    function pacedBody(section) {
+      var shared = section.shared || {};
+      var body = {
+        videos: section.hits.map(function (hit) { return hit.item_id; }),
+        target: section.target,
+      };
+      if (section.target === "music") body.audio_only = true;
+      if (nonEmpty(shared.channel)) body.channel = String(shared.channel).trim();
+      if (section.target === "music" && nonEmpty(shared.album)) body.album = String(shared.album).trim();
+      return body;
+    }
+
+    function pacedPath(suffix) { return "/api/playlists/" + encodeURIComponent(state.playlist.id) + "/run" + suffix; }
+
+    /* The question: how many videos, how big, how slowly they come; Start / Not now. Nothing is
+       queued before Start. */
+    function askPaced() {
+      var mine = state;
+      var body = pacedBody(mine.sections[0]);
+      mine.running = true;
+      dialog.setBusy(true);
+      ctx.post(pacedPath("/preview"), body).then(function (reply) {
+        mine.running = false;
+        if (state !== mine) return;
+        dialog.setBusy(false);
+        if (reply.status !== 200) { dialog.setError(ctx.errorText(reply, "search.download_failed")); return; }
+        var data = reply.data || {};
+        dialog.setNotice(L.catalogueQuestion(data, t, ctx.lang()).join(" "));
+        if (!data.count) { dialog.setCancelLabel(t("subs.bc_close")); return; }
+        mine.paced = body;
+        dialog.setSubmit(t("subs.bc_start"), false);
+        dialog.setCancelLabel(t("subs.bc_not_now"));
+      }).catch(function () {
+        mine.running = false;
+        if (state !== mine) return;
+        dialog.setBusy(false);
+        dialog.setError(t("search.download_failed") + " " + t("result.network"));
+      });
+    }
+
+    function startPaced() {
+      var mine = state;
+      mine.running = true;
+      dialog.setBusy(true);
+      dialog.setError("");
+      ctx.post(pacedPath(""), mine.paced).then(function (reply) {
+        mine.running = false;
+        if (state !== mine) return;
+        dialog.setBusy(false);
+        if (reply.status === 201) {
+          mine.sections[0].hits.forEach(function (hit) { showResult(hit, t("playlist.run_queued"), "ok"); });
+          if (typeof ctx.refreshJobs === "function") ctx.refreshJobs();
+          dialog.close();
+          return;
+        }
+        var kind = reply.data && reply.data.kind;
+        dialog.setNotice("");
+        mine.paced = null;
+        dialog.setSubmit(t("search.dialog_go", { n: mine.count }), false);
+        dialog.setCancelLabel(t("btn.cancel"));
+        dialog.setError(kind === "active" ? t("playlist.run_active")
+          : kind === "nothing" ? t("subs.bc_nothing") : ctx.errorText(reply, "subs.bc_start_failed"));
+      }).catch(function () {
+        mine.running = false;
+        if (state !== mine) return;
+        dialog.setBusy(false);
+        dialog.setError(t("subs.bc_start_failed") + " " + t("result.network"));
+      });
     }
 
     /* What the video dialog's subscription block asks for (#144): null (nothing), false (a wrong value,

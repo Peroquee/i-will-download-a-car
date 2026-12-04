@@ -19,6 +19,14 @@
    subscribe options) turns into "Subscribed" once the account follows it; the popup asks the server
    again when that dialog closes.
 
+   A YouTube playlist (#156, `spec.kind === "playlist"`, `spec.link` the pasted address) is the same
+   popup with another source: the tiles come in the playlist's order from `GET /api/playlists/{id}/videos`
+   (the id from `POST /api/playlists/probe`, which also checks the address), there is no
+   Videos | Livestreams switch, the title is the playlist's, each tile names its own video's channel, and
+   "Select all" takes every video of the playlist (it loads the rest first). A selection of
+   `pacedFrom` videos or more is handed to the download dialog as a paced run (`o.download`'s third
+   argument), below that it is the ordinary selection.
+
    `create(options)` returns `{open, close, isOpen, onResult, refreshLanguage}`; the search page
    (search.js) owns it and hands it the pieces it shares: `thumb(hit, button)` (the picture box),
    `icon()` (the download arrow), `download(hits, opener)` (the one download dialog) and
@@ -30,6 +38,7 @@
   var Modal = root.Modal;
   var Collapse = root.Collapse;
   var TABS = ["videos", "streams"];
+  var PLAYLIST_KINDS = ["mix", "personal", "invalid", "private", "not_found"];
 
   function create(o) {
     var t = o.t;
@@ -54,6 +63,7 @@
 
     function isOpen() { return !!dialog.open; }
     function isPodcast() { return !!state && state.spec.kind === "podcast"; }
+    function isPlaylist() { return !!state && state.spec.kind === "playlist"; }
 
     /* ------------------------------------------------------------ the header and the footer */
 
@@ -86,20 +96,86 @@
       var n = selectedHits().length;
       var button = $("cp-download");
       button.textContent = t("popup.download_n", { n: n });
-      button.disabled = n === 0 || !!state.busy;
+      button.disabled = n === 0 || !!state.busy || !!state.filling;
+      updateSelectAll();
     }
 
     function setStatus(text) { $("cp-status").textContent = text || ""; }
 
+    /* "Select all" / "Clear selection" of a playlist: the button says what a click does (#156). */
+    function allSelected() {
+      var tab = current();
+      return tab.hits.length > 0 && !tab.more && tab.hits.every(function (hit) { return state.selected[keyOf(hit)] === true; });
+    }
+
+    function updateSelectAll() {
+      var button = $("cp-select-all");
+      var show = isPlaylist() && current().hits.length > 0;
+      button.hidden = !show;
+      if (!show) return;
+      button.textContent = t(allSelected() ? "popup.select_none" : "popup.select_all");
+      button.disabled = !!state.busy || !!state.filling;
+    }
+
+    function syncChecks() {
+      Object.keys(state.nodes).forEach(function (key) {
+        state.nodes[key].check.checked = state.selected[key] === true;
+      });
+    }
+
+    /* Every page of the playlist, one after another (the server holds at most 1000), so that "select all"
+       really means all of it. A failure stops it; what is loaded stays. */
+    function loadRest() {
+      var mine = state;
+      var tab = current();
+      function step() {
+        if (state !== mine || !tab.more || tab.failed) return Promise.resolve();
+        if (tab.loading) {
+          return new Promise(function (resolve) { root.setTimeout(resolve, 80); }).then(step);
+        }
+        var before = tab.hits.length;
+        var pending = load("videos");
+        setStatus(t("popup.select_loading", { n: before }));   // after load(), which clears the line
+        // a page that adds nothing new ends it, whatever the server says about "more"
+        return pending.then(function () { if (tab.hits.length > before) return step(); });
+      }
+      return step();
+    }
+
+    function toggleAll() {
+      if (!state || state.filling) return;
+      var mine = state;
+      if (allSelected()) {
+        state.selected = {};
+        syncChecks();
+        updateFooter();
+        updateSelectAll();
+        return;
+      }
+      state.filling = true;
+      updateSelectAll();
+      loadRest().then(function () {
+        if (state !== mine) return;
+        state.filling = false;
+        current().hits.forEach(function (hit) { state.selected[keyOf(hit)] = true; });
+        syncChecks();
+        statusFor(current());
+        updateMore();
+        updateFooter();
+        updateSelectAll();
+      });
+    }
+
     function errorText(reply) {
       var data = reply && reply.data ? reply.data : {};
       if (data.kind === "bot_check") return t("popup.bot_check");
+      if (isPlaylist() && PLAYLIST_KINDS.indexOf(data.kind) >= 0) return t("popup.playlist_" + data.kind);
       if (typeof data.detail === "string" && data.detail) return data.detail;
       return t("popup.failed");
     }
 
     function updateTabs() {
-      var show = state.streams === true;
+      var show = state.streams === true && !isPlaylist();
       $("cp-tabs").hidden = !show;
       TABS.forEach(function (tab) {
         $("cp-tab-" + tab).setAttribute("aria-pressed", state.tab === tab ? "true" : "false");
@@ -194,6 +270,9 @@
       item.appendChild(title);
       var meta = [];
       if (hit.live === true) meta.push(t("popup.live"));
+      /* a playlist mixes channels: each tile says whose video it is */
+      var own = hit.suggested_metadata && hit.suggested_metadata.channel;
+      if (isPlaylist() && typeof own === "string" && own) meta.push(own);
       var date = dateText(hit);
       if (date) meta.push(date);
       if (typeof hit.views === "number" && isFinite(hit.views)) {
@@ -260,6 +339,24 @@
       return body;
     }
 
+    /* The page of a playlist: the first time the address is probed (the server checks it and says
+       which playlist it is), then the tiles are asked by that id. */
+    function askPlaylist(tabName) {
+      var offset = state.tabs[tabName].hits.length;
+      function tilesOf() {
+        return o.get("/api/playlists/" + encodeURIComponent(state.playlistId) + "/videos?offset=" + offset + "&limit=24");
+      }
+      if (state.playlistId) return tilesOf();
+      if (state.spec.id) { state.playlistId = state.spec.id; return tilesOf(); }
+      return o.post("/api/playlists/probe", { link: state.spec.link }).then(function (probe) {
+        if (!probe || probe.status !== 200) return probe;
+        state.playlistId = probe.data.playlist_id;
+        state.pacedFrom = probe.data.paced_from;
+        if (probe.data.title && !state.name) { state.name = probe.data.title; setTitle(); }
+        return tilesOf();
+      });
+    }
+
     /* The next page of one tab. Resolves when it is in; a failure is the tab's message, the tiles
        that are there stay. */
     function load(tabName) {
@@ -270,7 +367,8 @@
       tab.failed = "";
       if (state.tab === tabName) { statusFor(tab); updateMore(); }
       var url = isPodcast() ? "/api/podcast/tiles" : "/api/channel/tiles";
-      return o.post(url, body(tabName)).then(function (reply) {
+      var asked = isPlaylist() ? askPlaylist(tabName) : o.post(url, body(tabName));
+      return asked.then(function (reply) {
         if (state !== mine) return;
         tab.loading = false;
         tab.loaded = true;
@@ -287,7 +385,7 @@
           tab.hits = tab.hits.concat(fresh);
           tab.more = data.more === true;
           tab.available = data.available !== false;
-          var info = (isPodcast() ? data.podcast : data.channel);
+          var info = (isPodcast() ? data.podcast : isPlaylist() ? { name: data.title } : data.channel);
           info = info && typeof info === "object" ? info : {};
           var named = typeof info.name === "string" ? info.name : (typeof info.title === "string" ? info.title : "");
           if (!state.name && named) state.name = named;
@@ -305,7 +403,7 @@
         }
         if (state.tab === tabName) { statusFor(tab); updateMore(); updateFooter(); }
         updateTabs();
-        if (tabName === "videos" && !tab.failed && !state.askedStreams && !isPodcast()) {
+        if (tabName === "videos" && !tab.failed && !state.askedStreams && !isPodcast() && !isPlaylist()) {
           state.askedStreams = true;
           load("streams");   // quietly: only to know whether the switch is shown
         }
@@ -371,7 +469,7 @@
       var followed = !!state.subscriptionId;
       done.hidden = !followed;
       button.hidden = followed || typeof state.spec.subscribe !== "function";
-      $("cp-toolbar").hidden = $("cp-tabs").hidden && button.hidden && done.hidden;
+      $("cp-toolbar").hidden = $("cp-tabs").hidden && button.hidden && done.hidden && !isPlaylist();
     }
 
     /* The subscribe options (the existing dialog) were closed: whether the account follows it now is the
@@ -406,7 +504,8 @@
       state = {
         spec: spec, name: spec.name || "", tab: "videos",
         tabs: { videos: newTab(), streams: newTab() }, selected: {}, opener: opener || null,
-        nodes: {}, streams: spec.kind === "podcast" ? false : null, askedStreams: false, busy: false,
+        nodes: {}, streams: spec.kind === "podcast" || spec.kind === "playlist" ? false : null,
+        askedStreams: false, busy: false, filling: false, playlistId: spec.id || "", pacedFrom: 50,
         subscriptionId: spec.subscription_id || spec.subscription || null, logo: spec.logo === true,
         awaitingSubscribe: false,
       };
@@ -436,6 +535,7 @@
     $("cp-close").addEventListener("click", close);
     $("cp-cancel").addEventListener("click", close);
     $("cp-more").addEventListener("click", more);
+    $("cp-select-all").addEventListener("click", toggleAll);
     TABS.forEach(function (tab) {
       $("cp-tab-" + tab).addEventListener("click", function () { switchTab(tab); });
     });
@@ -443,7 +543,11 @@
       var hits = selectedHits();
       if (!hits.length) return;
       if (isPodcast()) o.downloadEpisodes({ feed: state.spec.feed, title: state.name }, hits, $("cp-download"));
-      else o.download(hits, $("cp-download"));
+      else if (isPlaylist()) {
+        o.download(hits, $("cp-download"), {
+          playlist: { id: state.playlistId, title: state.name, pacedFrom: state.pacedFrom },
+        });
+      } else o.download(hits, $("cp-download"));
     });
     $("cp-subscribe").addEventListener("click", function () {
       if (!state || typeof state.spec.subscribe !== "function") return;

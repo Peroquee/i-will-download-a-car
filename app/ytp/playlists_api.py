@@ -64,7 +64,7 @@ from .apiutil import PROBE_STATUS, job_options, problem
 from .channel_tiles import MAX_TILES, PAGE_SIZE, ChannelTiles
 from .channel_videos import MAX_CATALOGUE, TileEntry
 from .metadata import Name
-from .playlist_runs import PACED_FROM, NothingToDownload, PlaylistRuns, RunOptions
+from .playlist_runs import PACED_FROM, SINGLES, NothingToDownload, PlaylistRuns, RunOptions
 from .playlists import (
     InvalidPlaylistUrl,
     PlaylistRef,
@@ -172,11 +172,16 @@ def _runs(request: Request) -> PlaylistRuns | None:
 def _hit(entry: TileEntry):
     """A tile as the search's own hit: the same shape the download dialog takes (#140). The
     channel is the video's own (a playlist mixes channels); `artist` is the same without " - Topic"
-    for the music dialog."""
+    for the music dialog, and `album` / `audio_only` are what a music track of a playlist starts
+    with."""
     metadata: dict[str, object] = {"title": entry.title or entry.video_id}
     if entry.channel:
         metadata["channel"] = entry.channel
         metadata["artist"] = artist_of(entry.channel)
+    # As music a track of a playlist is audio only, with tags, and without an album it is a single:
+    # what the dialog prefills (never the playlist's name).
+    metadata["album"] = SINGLES
+    metadata["audio_only"] = True
     return SearchResult(
         source=SOURCE,
         item_id=entry.video_id,
@@ -288,7 +293,7 @@ async def run_preview(playlist_id: str, body: RunRequest, request: Request) -> J
         found = await asyncio.to_thread(runs.preview, checked, body.selection(), options)
     except ProbeError as error:
         return _error(error)
-    return JSONResponse(found.as_dict(runs.free_bytes()))
+    return JSONResponse(found.as_dict(runs.free_bytes(), runs.rate_limit))
 
 
 async def run_start(playlist_id: str, body: RunRequest, request: Request) -> JSONResponse:
