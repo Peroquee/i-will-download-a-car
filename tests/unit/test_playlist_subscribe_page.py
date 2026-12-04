@@ -186,7 +186,9 @@ def test_success_closes_the_dialog_and_the_popup_says_subscribed():
         ],
         answers={
             "POST /api/playlist-subscriptions": {
-                "subscription": {"id": 5}, "created": True, "run": None,
+                "subscription": {"id": 5},
+                "created": True,
+                "run": None,
             },
             VIDEOS: HOLD,  # the first page, then the question after the dialog closed
         },
@@ -206,7 +208,7 @@ def test_success_closes_the_dialog_and_the_popup_says_subscribed():
     ("status", "body", "text"),
     [
         (404, {"kind": "private", "detail": "This playlist is private."}, "private"),
-        (502, {"kind": "bot_check", "detail": "YouTube asks for a check"}, "Subscribing" ),
+        (502, {"kind": "bot_check", "detail": "YouTube asks for a check"}, "Subscribing"),
         (409, {"kind": "too_many", "detail": "too many playlist subscriptions"}, "too many"),
     ],
 )
