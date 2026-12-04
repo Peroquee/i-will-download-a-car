@@ -146,9 +146,7 @@ class PlaylistSync:
             playlist_subs.clear_dirty(self.db, ref)
         return added
 
-    def _find(
-        self, client: JellyfinClient, target: str, files: list[PlaylistFile]
-    ) -> list[_Found]:
+    def _find(self, client: JellyfinClient, target: str, files: list[PlaylistFile]) -> list[_Found]:
         """The files Jellyfin has scanned, with their item ids."""
         library = self._library(client, target)
         if library is None:
