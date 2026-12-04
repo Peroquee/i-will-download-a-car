@@ -618,8 +618,11 @@ class BackcatalogManager:
         """Queue the next videos until `WAITING_MAX` of the run are waiting. A video the queue
         knows by now (or one that cannot be queued) is settled and does not use up a place."""
         if run.playlist_ref is not None:
-            # a one-off run: the jobs are the starter's (followers of a subscription: #156 D)
-            followers = [run.started_by] if run.started_by is not None else []
+            # a one-off run: the jobs are the starter's; a subscribed playlist's run belongs to
+            # everybody who follows it (#156)
+            followers = accounts.followers(self.db, "playlist", run.playlist_ref) or (
+                [run.started_by] if run.started_by is not None else []
+            )
         else:
             kind = "mediathek" if run.mediathek_id is not None else "channel"
             followers = accounts.followers(self.db, kind, sub.id)

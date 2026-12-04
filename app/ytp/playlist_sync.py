@@ -33,7 +33,7 @@ import logging
 import unicodedata
 from dataclasses import dataclass
 
-from . import playlist_files, playlist_store
+from . import playlist_files, playlist_store, playlist_subs
 from .clients.jellyfin import (
     JellyfinAuthError,
     JellyfinClient,
@@ -97,9 +97,10 @@ class PlaylistSync:
             return 0
         self._paths = {}
         added = 0
-        for ref in playlist_files.pending_playlists(self.db):
+        looks = set(playlist_subs.dirty(self.db))  # videos left or came back (#156 D)
+        for ref in sorted(set(playlist_files.pending_playlists(self.db)) | looks):
             try:
-                added += self._sync(client, ref)
+                added += self._sync(client, ref, ref in looks)
             except JellyfinAuthError as exc:
                 # a revoked key does not fix itself in a minute: say so and stop this pass
                 logger.error("jellyfin: playlists not updated", extra={"error": str(exc)})
@@ -116,25 +117,33 @@ class PlaylistSync:
 
     # ------------------------------------------------------------------ one playlist
 
-    def _sync(self, client: JellyfinClient, ref: int) -> int:
+    def _sync(self, client: JellyfinClient, ref: int, look: bool = False) -> int:
+        """One playlist: add what is pending and, when videos left the playlist (or came back),
+        take them out of the collection / playlist (never off the disk, never out of Jellyfin)."""
         playlist = playlist_store.get(self.db, ref)
         if playlist is None:
             return 0
+        absent = playlist_subs.absent_ids(self.db, ref)
         added = 0
         for target in ("video", "music"):
             files = playlist_files.of_playlist(self.db, ref, target)
-            if not any(f.synced_at is None for f in files):
+            if not (look or any(f.synced_at is None for f in files)):
                 continue
             found = self._find(client, target, files)
             if not found:
                 continue  # nothing of it scanned yet: the next run looks again
-            found = self._in_order(playlist, found)
+            present = self._in_order(
+                playlist, [item for item in found if item.file.video_id not in absent]
+            )
+            gone = [item for item in found if item.file.video_id in absent]
             if target == "video":
-                self._collection(client, playlist, found)
+                self._collection(client, playlist, present, gone)
             else:
-                self._playlist(client, playlist, found)
+                self._playlist(client, playlist, present, gone)
             playlist_files.mark_synced(self.db, [item.file.job_id for item in found])
-            added += sum(1 for item in found if item.file.synced_at is None)
+            added += sum(1 for item in present if item.file.synced_at is None)
+        if look:
+            playlist_subs.clear_dirty(self.db, ref)
         return added
 
     def _find(self, client: JellyfinClient, target: str, files: list[PlaylistFile]) -> list[_Found]:
@@ -179,18 +188,25 @@ class PlaylistSync:
 
     # ------------------------------------------------------------------ the videos: a collection
 
-    def _collection(self, client: JellyfinClient, playlist: Playlist, found: list[_Found]) -> None:
+    def _collection(
+        self, client: JellyfinClient, playlist: Playlist, found: list[_Found], gone: list[_Found]
+    ) -> None:
         ids = [item.item_id for item in found]
         collection = playlist.jellyfin_collection
         if collection and not client.item_exists(collection):
             collection = None  # deleted in Jellyfin: made again
         if collection is None:
+            if not ids:
+                return  # nothing to hold
             collection = client.create_collection(playlist.title, ids)
             playlist_store.set_jellyfin(self.db, playlist.id, collection=collection)
             logger.info("jellyfin: collection made", extra={"playlist_ref": playlist.id})
             return
         have = set(client.collection_members(collection))
         client.add_to_collection(collection, [i for i in ids if i not in have])
+        client.remove_from_collection(
+            collection, [item.item_id for item in gone if item.item_id in have]
+        )
 
     # ------------------------------------------------------------------ the music: a playlist
 
@@ -213,13 +229,17 @@ class PlaylistSync:
         self._user_id = wanted[0].id
         return self._user_id
 
-    def _playlist(self, client: JellyfinClient, playlist: Playlist, found: list[_Found]) -> None:
+    def _playlist(
+        self, client: JellyfinClient, playlist: Playlist, found: list[_Found], gone: list[_Found]
+    ) -> None:
         user = self._owner(client)
         ids = [item.item_id for item in found]
         shared = playlist.jellyfin_playlist
         if shared and not client.item_exists(shared):
             shared = None  # deleted in Jellyfin: made again
         if shared is None:
+            if not ids:
+                return  # nothing to hold
             shared = client.create_playlist(playlist.title, ids, user)
             playlist_store.set_jellyfin(self.db, playlist.id, playlist=shared)
             logger.info("jellyfin: playlist made", extra={"playlist_ref": playlist.id})
@@ -228,8 +248,13 @@ class PlaylistSync:
                 client.set_playlist_public(shared)
             except JellyfinRequestError as exc:  # an older Jellyfin: it stays as it is
                 logger.warning("jellyfin: playlist not shared", extra={"error": str(exc)})
-            have = {item for item, _ in client.playlist_items(shared, user)}
+            entries = client.playlist_items(shared, user)
+            have = {item for item, _ in entries}
             client.add_to_playlist(shared, [i for i in ids if i not in have], user)
+            leaving = {item.item_id for item in gone}
+            client.remove_from_playlist(
+                shared, [entry for item, entry in entries if item in leaving and entry]
+            )
         self._order(client, shared, user, ids)
 
     @staticmethod

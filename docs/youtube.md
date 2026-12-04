@@ -123,6 +123,31 @@ subscription come after that.
     keeps its old rule (the album is named like the track).
   * Videos the queue already knows (a job in ANY state), Shorts, running streams and premieres are left
     out and counted in the preview.
+* **Subscribing (part 4, the server).** A playlist can be subscribed to like a channel
+  (`/api/playlist-subscriptions`, `ytp/playlist_subs.py`, `ytp/playlist_poller.py`): a subscription is the playlist's
+  row with `subscribed = 1`, shared by everybody who follows it (the settings are the first subscriber's; it ends,
+  with its memory, with the last follower; the row, the files, the runs and the Jellyfin ids stay). The subscriber
+  chooses the target (Video, or Music = audio only), the resolution and SponsorBlock where the account may (the rules of
+  a single download), and optionally **"Load whole playlist"**, which is the paced run of part 1 with the
+  subscription's options, owned by every follower (`/backcatalog/preview|""|pause|continue|cancel`, the answers of a
+  channel's back catalogue).
+  * **Only new videos are loaded.** What is in the playlist when it is subscribed to is the **baseline**
+    (`playlist_videos`, state `baseline`) and never loaded by a poll. The poller (the channel poller's machinery:
+    the server's channel interval, always fixed; a longer wait after an error; "check now") asks for the whole playlist
+    with the flat listing (the restricted yt-dlp, the proxy and the slots of every lookup; **a bot check is
+    reported and recorded, never worked around**), because a playlist's RSS feed lists only its latest entries, and
+    compares it with what it has seen: a video it does not know is new. A new video is queued like any subscribed
+    video: Shorts, live streams and premieres are left out (`skip_reason`), the names come from the listing (a
+    music track: the artist without " - Topic", album `Singles`), the job belongs to every follower, and a video the
+    queue already knows (a job in ANY state) is never queued again by a poll. At most 50 per look; the rest at the next.
+  * **A video that left the playlist is only noted.** After **two complete listings in a row** without it
+    (`playlist_subs.ABSENT_AFTER`) it is `absent` (an incomplete or empty listing, a hiccup or a toggled privacy
+    never counts); the Jellyfin step then takes it out of the collection / playlist **once** (`playlists.jellyfin_dirty`).
+    The file stays on disk, the item stays in Jellyfin, a job is neither made nor removed; when the video is back in the
+    playlist it goes back into the collection.
+  * Migration `0032` (additive: columns on `playlists`, the tables `playlist_followers` and `playlist_videos`).
+    No Settings window for a playlist subscription: target and resolution are chosen when subscribing; to change them,
+    remove it and subscribe again.
 * **Jellyfin (part 3).** What came from a playlist also becomes a **collection** (videos, named after the
   playlist) and a **shared playlist** in the playlist's order (music) in Jellyfin; how, and what is proven
   where, is in [jellyfin.md](jellyfin.md#collections-and-playlists-of-youtube-playlists-156). The job carries the

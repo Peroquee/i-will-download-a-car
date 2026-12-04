@@ -47,6 +47,7 @@ from .monitor import MONITOR_JOB_ID, MONITOR_SECONDS, AlertMonitor
 from .netstatus import InternetChecker
 from .notifier import NOTIFY_JOB_ID, NOTIFY_SECONDS, JobNotifier
 from .organizer import FileOrganizer
+from .playlist_poller import PlaylistPoller
 from .playlist_runs import PlaylistRuns
 from .playlist_sync import TICK_SECONDS as PLAYLIST_SYNC_SECONDS
 from .playlist_sync import PlaylistSync
@@ -125,6 +126,7 @@ class AppState:
     playlist_tiles: ChannelTiles | None = None  # the playlist popup's tiles (#156)
     playlist_runs: PlaylistRuns | None = None  # paced downloads of big playlists (#156)
     playlist_sync: PlaylistSync | None = None  # their collections and playlists in Jellyfin (#156)
+    playlist_poller: PlaylistPoller | None = None  # new videos of subscribed playlists (#156)
     feed_cache: FeedCache | None = None
     youtube_worker: YoutubeWorker | None = None
     youtube_worker_thread: threading.Thread | None = None
@@ -511,6 +513,18 @@ def _start_scheduler(state: AppState, settings: Settings) -> None:
     )
     if settings.mediathek_poll_minutes == 0:
         logger.info("mediathek polling is paused by default (MEDIATHEK_POLL_MINUTES=0)")
+    # Subscribed YouTube playlists (#156): new videos are loaded, "check now" works regardless; the
+    # interval is the server's channel default.
+    state.playlist_poller = PlaylistPoller(
+        state.db,
+        state.playlist_runs,
+        state.youtube_worker,
+        poll_minutes=settings.subscription_poll_minutes or 60,
+        defaults=state.defaults,
+    )
+    state.scheduler.add_interval_job(
+        state.playlist_poller.run_once, job_id="playlist-poll", seconds=POLL_JOB_SECONDS
+    )
     # Notices what a person should know about and writes the alert log (#38).
     state.monitor = AlertMonitor(state.db, state.watchdog_status, settings.data_root)
     state.scheduler.add_interval_job(
