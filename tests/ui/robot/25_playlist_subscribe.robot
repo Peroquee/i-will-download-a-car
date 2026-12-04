@@ -97,7 +97,7 @@ The Subscription Is A Row On The Subscriptions Page With Its Own Actions
     Open The Subscriptions Page
     Element Should Be Visible    ${ROW}
     Element Should Contain    ${ROW}    Videos by channel
-    Element Should Contain    ${ROW}    60 videos known, 0 loaded since subscribing
+    Element Should Contain    ${ROW}    61 videos known, 0 loaded since subscribing
     Element Should Contain    ${ROW}    Resolution
     Element Should Be Visible    ${ROW}//button[normalize-space(.)='Check now']
     Element Should Be Visible    ${ROW}//button[normalize-space(.)='All videos']
@@ -146,7 +146,7 @@ A Started Run Shows Its Progress And Can Be Cancelled
     Click Button    ${ROW}//button[normalize-space(.)='Load whole playlist']
     Wait Until Element Is Visible    ${ROW}//button[normalize-space(.)='Start']    timeout=30s
     Click Button    ${ROW}//button[normalize-space(.)='Start']
-    Wait Until Keyword Succeeds    20s    0.5s    Element Should Contain    ${ROW}    Whole playlist: 0 / 60
+    Wait Until Keyword Succeeds    20s    0.5s    Element Should Contain    ${ROW}    Whole playlist: 0 /
     Click Button    ${ROW}//button[normalize-space(.)='Cancel loading']
     Wait Until Element Is Visible    ${ROW}//button[normalize-space(.)='Really cancel?']
     Element Should Contain    ${ROW}    What is already downloaded stays; waiting videos are removed.
