@@ -137,9 +137,7 @@ class PlaylistSync:
             added += sum(1 for item in found if item.file.synced_at is None)
         return added
 
-    def _find(
-        self, client: JellyfinClient, target: str, files: list[PlaylistFile]
-    ) -> list[_Found]:
+    def _find(self, client: JellyfinClient, target: str, files: list[PlaylistFile]) -> list[_Found]:
         """The files Jellyfin has scanned, with their item ids."""
         library = self._library(client, target)
         if library is None:
@@ -181,9 +179,7 @@ class PlaylistSync:
 
     # ------------------------------------------------------------------ the videos: a collection
 
-    def _collection(
-        self, client: JellyfinClient, playlist: Playlist, found: list[_Found]
-    ) -> None:
+    def _collection(self, client: JellyfinClient, playlist: Playlist, found: list[_Found]) -> None:
         ids = [item.item_id for item in found]
         collection = playlist.jellyfin_collection
         if collection and not client.item_exists(collection):
@@ -217,9 +213,7 @@ class PlaylistSync:
         self._user_id = wanted[0].id
         return self._user_id
 
-    def _playlist(
-        self, client: JellyfinClient, playlist: Playlist, found: list[_Found]
-    ) -> None:
+    def _playlist(self, client: JellyfinClient, playlist: Playlist, found: list[_Found]) -> None:
         user = self._owner(client)
         ids = [item.item_id for item in found]
         shared = playlist.jellyfin_playlist

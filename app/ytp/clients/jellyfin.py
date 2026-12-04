@@ -314,9 +314,7 @@ class JellyfinClient:
             )
 
     def move_in_playlist(self, playlist_id: str, entry_id: str, index: int) -> None:
-        self._json(
-            "POST", f"/Playlists/{playlist_id}/Items/{entry_id}/Move/{index}", ok=(200, 204)
-        )
+        self._json("POST", f"/Playlists/{playlist_id}/Items/{entry_id}/Move/{index}", ok=(200, 204))
 
     @staticmethod
     def _new_id(data: Any, what: str) -> str:
