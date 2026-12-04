@@ -190,11 +190,11 @@ Every Download Dialog Follows The Design
     Close The Search Dialog
     Close The Channel Popup
     Stage Answer    /api/playlist-subscriptions    200    ${PLAYLIST_SUBS}    method=GET
+    Stage Answer    /api/playlist-subscriptions/9400/backcatalog/preview    200    ${PLAYLIST_PREVIEW}    method=POST
     Go To    ${BASE_URL}/#subscriptions
     Reload Page
     Wait Until Element Is Visible    id:subs-playlist-group    timeout=15s
     Audit The Screen    ${kind}    subscriptions-playlist
-    Stage Answer    /api/playlist-subscriptions/9400/backcatalog/preview    200    ${PLAYLIST_PREVIEW}    method=POST
     Click Button    xpath=//ul[@id='subs-playlist-list']//button[normalize-space(.)='Load whole playlist']
     Wait Until Element Is Visible    xpath=//ul[@id='subs-playlist-list']//button[normalize-space(.)='Start']    timeout=30s
     Audit The Screen    ${kind}    subscriptions-playlist-run-question
