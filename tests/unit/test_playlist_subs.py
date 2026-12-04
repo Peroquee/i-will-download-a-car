@@ -115,14 +115,28 @@ def test_the_subscription_ends_with_its_last_follower_and_the_row_stays(db, alic
     assert playlist_store.get(db, sub.id) is not None, "the playlist row stays: files, runs, ids"
 
 
-def test_the_run_of_the_whole_playlist_ends_with_the_subscription(db, alice):
+def test_a_finished_run_of_the_whole_playlist_ends_with_the_subscription(db, alice):
     sub, _ = subscribe(db, alice)
     with db.transaction() as conn:
-        conn.execute("INSERT INTO backcatalog_runs (playlist_ref, total) VALUES (?, 3)", (sub.id,))
+        conn.execute(
+            "INSERT INTO backcatalog_runs (playlist_ref, total, status) VALUES (?, 3, 'cancelled')",
+            (sub.id,),
+        )
     assert playlist_subs.unfollow(db, sub.id, alice.id) == "ended"
     assert db.query("SELECT * FROM backcatalog_runs") == []
     subscribe(db, alice)
     assert db.query("SELECT * FROM backcatalog_runs") == [], "a new subscription starts clean"
+
+
+def test_a_run_still_going_is_not_ended_with_the_subscription(db, alice):
+    sub, _ = subscribe(db, alice)
+    with db.transaction() as conn:
+        conn.execute(
+            "INSERT INTO backcatalog_runs (playlist_ref, total, status) VALUES (?, 3, 'running')",
+            (sub.id,),
+        )
+    assert playlist_subs.unfollow(db, sub.id, alice.id) == "ended"
+    assert [r["status"] for r in db.query("SELECT status FROM backcatalog_runs")] == ["running"]
 
 
 def test_subscribing_again_after_the_end_takes_a_new_baseline(db, alice):

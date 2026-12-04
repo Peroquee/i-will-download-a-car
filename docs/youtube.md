@@ -145,6 +145,9 @@ subscription come after that.
     never counts); the Jellyfin step then takes it out of the collection / playlist **once** (`playlists.jellyfin_dirty`).
     The file stays on disk, the item stays in Jellyfin, a job is neither made nor removed; when the video is back in the
     playlist it goes back into the collection.
+  * **The page** (look: [design.md](design.md#subscribing-to-a-playlist-156)): "Subscribe" in the playlist's
+    popup opens the dialog's playlist variant (Videos or Music, resolution, "Load whole playlist"); the subscriptions
+    page has a "Playlists" group whose row has Check now, All videos, Load whole playlist and Remove.
   * Migration `0032` (additive: columns on `playlists`, the tables `playlist_followers` and `playlist_videos`).
     No Settings window for a playlist subscription: target and resolution are chosen when subscribing; to change them,
     remove it and subscribe again.
