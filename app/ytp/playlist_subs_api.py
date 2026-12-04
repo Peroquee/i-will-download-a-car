@@ -85,6 +85,8 @@ async def _view(request: Request, sub: PlaylistSubscription) -> dict:
     db = request.app.state.db
     run = await asyncio.to_thread(backcatalog.get_playlist_run, db, sub.id)
     names = await asyncio.to_thread(accounts.follower_names_by_subscription, db, "playlist")
+    account = request.state.account
+    followed_by = names.get(sub.id, [])
     return {
         "kind": "playlist",
         "id": sub.id,
@@ -99,7 +101,10 @@ async def _view(request: Request, sub: PlaylistSubscription) -> dict:
         "last_checked": sub.last_checked,
         "last_error": sub.last_error,
         "counts": await asyncio.to_thread(playlist_subs.counts, db, sub.id),
-        "followed_by": names.get(sub.id, []),
+        "follower_count": len(followed_by),
+        "following": account.username in followed_by,
+        # the names are the admin's to see, like on the channels' rows
+        "followers": followed_by if account.is_admin else None,
         "backcatalog": await asyncio.to_thread(backcatalog.view, db, run),
     }
 
@@ -191,7 +196,10 @@ async def subscription_videos(
     if failure is not None:
         return failure
     page = await tile_page(request, sub.playlist_id, max(0, offset), max(1, min(limit, 48)))
-    return page if isinstance(page, JSONResponse) else JSONResponse(page)
+    if isinstance(page, JSONResponse):
+        return page
+    # the id the server knows: the page sends it back for a download (it is not trusted there)
+    return JSONResponse({**page, "playlist_id": sub.playlist_id})
 
 
 async def unsubscribe(subscription_id: int, request: Request, everyone: int = 0) -> Response:

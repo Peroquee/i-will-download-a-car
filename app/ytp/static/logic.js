@@ -394,7 +394,7 @@
   /* The text key of the "load all" panel of a subscription row: the YouTube channel's own, or, for a
      Mediathek programme (#154), the "..._programme" one (episodes and programme, not videos and channel). */
   function catalogueKey(name, kind) {
-    return "subs.bc_" + name + (kind === "mediathek" ? "_programme" : "");
+    return "subs.bc_" + name + (kind === "mediathek" ? "_programme" : kind === "playlist" ? "_playlist" : "");
   }
 
   function backcatalogKey(run, kind) {
@@ -1224,6 +1224,12 @@
       names.push("priority");
       return names;
     }
+    if (kind === "playlist") {
+      names = ["plTarget"];
+      if (v.target !== "music" && v.canChoose !== false) names.push("plResolution");
+      names.push("plWhole");
+      return names;
+    }
     if (kind === "channel") {
       names = ["name", "target"];
       if (v.target === "podcast") names.push("audio");
@@ -1238,6 +1244,16 @@
       return names;
     }
     return names;
+  }
+
+  /* The body of POST /api/playlist-subscriptions (#156): the playlist's id (the server's own answer
+     of the probe), Video or Music (audio only), the resolution where the account may choose, and
+     "Load whole playlist". Nothing else: the title and the videos are the server's. */
+  function playlistSubscribePayload(v) {
+    var body = { playlist: String(v.playlist || ""), target: v.target === "music" ? "music" : "video" };
+    if (body.target === "video" && typeof v.subMaxHeight === "number") body.max_height = v.subMaxHeight;
+    if (v.whole) body.whole = true;
+    return body;
   }
 
   /* A first look at the dialog's values before anything is sent; the server stays the judge.
@@ -1275,6 +1291,7 @@
               A followed channel (#144) sends no subscription; with `whole` the question of #137 follows
               the download (`role: "catalogue"`). `whole` on a subscription request says the same.
      channel: {link, name, target, audioOnly, backfill, subMaxHeight}
+     playlist: {playlist, target, subMaxHeight, whole}   (#156: subscribe to a playlist)
      feed:    {link, name, episode, subscribe, backfill, all, highPriority}
      magnet:  {link, mediaType, fields, highPriority} */
   function dialogRequests(kind, v) {
@@ -1304,6 +1321,9 @@
         role: "subscribe", path: "/api/subscriptions",
         body: subscribePayload(v.link, v.name, back, v.target, v.audioOnly, v.subMaxHeight),
       }];
+    }
+    if (kind === "playlist") {
+      return [{ role: "subscribe", path: "/api/playlist-subscriptions", body: playlistSubscribePayload(v) }];
     }
     if (kind === "feed") {
       var built = podcastPayloads(v.link, v, v.highPriority);
@@ -1490,6 +1510,7 @@
     dialogFields: dialogFields,
     dialogErrors: dialogErrors,
     dialogRequests: dialogRequests,
+    playlistSubscribePayload: playlistSubscribePayload,
     prefillFromProbe: prefillFromProbe,
     catalogueQuestion: catalogueQuestion,
     MEDIA_TYPES: MEDIA_TYPES,

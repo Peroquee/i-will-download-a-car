@@ -20,6 +20,9 @@ ${CONSOLE_IGNORE}    /api/search/thumb?source=pics&item_id=broken - Failed to lo
 ${DASHBOARD_PRIO_ON}    {"active": [{"id": 9003, "label": "A download with high priority", "status": "queued", "kind": "youtube", "queue_position": 1, "high_priority": true, "can_cancel": true, "shared": false}], "recent": [], "dismissed": 0, "vpn": {"current": {"state": "ok", "since": "2026-11-02T08:00:00Z"}, "history": []}, "disk": null, "deploy": null, "backlogs": []}
 
 ${JOBS_DONE}    {"jobs": [{"id": 9100, "label": "A finished download", "status": "done", "kind": "youtube", "updated_at": "2026-11-02T08:05:00Z", "dismissed": false, "note": null, "can_retry": false, "can_redownload": true, "high_priority": false}], "counts": {"queued": 0, "downloading": 0, "organizing": 0, "done": 1, "failed": 0, "dismissed": 0}}
+${PLAYLIST_SUBS}    {"playlist_subscriptions": [{"kind": "playlist", "id": 9400, "title": "UI test playlist", "target": "video", "audio_only": false, "max_height": null, "enabled": true, "last_checked": "2026-12-04T08:00:00.000Z", "last_error": null, "counts": {"known": 60, "queued": 4, "skipped": 1, "absent": 2}, "follower_count": 1, "following": true, "followers": null, "backcatalog": null}]}
+${PLAYLIST_SUBS_RUN}    {"playlist_subscriptions": [{"kind": "playlist", "id": 9400, "title": "UI test playlist", "target": "music", "audio_only": true, "max_height": null, "enabled": true, "last_checked": "2026-12-04T08:00:00.000Z", "last_error": null, "counts": {"known": 60, "queued": 4, "skipped": 1, "absent": 0}, "follower_count": 1, "following": true, "followers": null, "backcatalog": {"status": "running", "reason": null, "paused_until": null, "total": 56, "done": 12, "failed": 0, "waiting": 3}}]}
+${PLAYLIST_PREVIEW}    {"count": 56, "listed": 60, "known": 4, "skipped": {"live": 0, "premiere": 0, "short": 0}, "missing": 0, "estimate_bytes": 10240000000, "estimate_partial": false, "free_bytes": 900000000000, "rate_limit": 1048576, "paced_from": 50, "run": null}
 ${FOLLOWING_RUN}    {"subscriptions": [{"id": 9200, "channel_id": "UCSMOQeBJ2RAnuFungnQOxLg", "channel_name": "Blender Foundation", "following": true, "backcatalog": {"status": "running", "done": 120, "total": 840, "failed": 0}}]}
 ${PROGRAMME_SUB}    {"mediathek": [{"id": 9300, "kind": "mediathek", "topic": "Die Sendung", "broadcaster": "ARD", "title": "Die Sendung", "enabled": true, "created_at": "2026-11-02T08:00:00Z", "last_checked": "2026-11-02T08:00:00Z", "last_error": null, "min_minutes": 10, "skip_audio_description": true, "skip_sign_language": true, "skip_extras": true, "skip_words": ["Interview"], "quality": "hd", "poll_minutes": null, "poll_at": null, "following": true, "follower_count": 1, "next_check": "2030-01-01T12:00:00Z", "episodes": {"todo": 1, "queued": 1, "skipped": 4, "gone": 1}, "skipped_by": {"audio_description": 3, "short": 1}, "backcatalog": null}]}
 ${PROGRAMME_EPISODES}    {"episodes": [{"title": "Fünfte Folge", "published": 1795500000, "duration_s": 5000, "state": "queued", "season": 2026, "episode": 1105, "job_id": 9301}, {"title": "Vierte Folge", "published": 1795400000, "duration_s": 5000, "state": "todo", "season": 2026, "episode": 1104, "job_id": null}, {"title": "Eine alte Folge", "published": 1795000000, "duration_s": 5000, "state": "gone", "season": null, "episode": null, "job_id": null}], "counts": {"queued": 1, "todo": 1, "skipped": 0, "gone": 1}, "skipped_by": {}}
@@ -173,6 +176,35 @@ Every Download Dialog Follows The Design
     Audit The Screen    ${kind}    playlist-dialog-run-question
     Close The Search Dialog
     Close The Channel Popup
+    # Subscribing to a playlist (#156): the dialog's playlist variant from the popup, and the playlist's row on the
+    # subscriptions page (a staged list: nothing is really subscribed), with the question and the line of its run.
+    Go To    ${BASE_URL}/
+    Wait Until Element Is Visible    id:link    timeout=15s
+    Input Text    id:link    https://www.youtube.com/playlist?list=PLuitestplaylist00000000000000000000
+    Submit The Form
+    Wait Until Element Is Visible    css:dialog#channel-popup[open] #cp-grid li.tile    timeout=20s
+    Wait For The Collapse
+    Click Button    id:cp-subscribe
+    Wait Until Element Is Visible    id:dl-playlist    timeout=10s
+    Audit The Screen    ${kind}    dialog-playlist-subscribe
+    Close The Search Dialog
+    Close The Channel Popup
+    Stage Answer    /api/playlist-subscriptions    200    ${PLAYLIST_SUBS}    method=GET
+    Go To    ${BASE_URL}/#subscriptions
+    Reload Page
+    Wait Until Element Is Visible    id:subs-playlist-group    timeout=15s
+    Audit The Screen    ${kind}    subscriptions-playlist
+    Stage Answer    /api/playlist-subscriptions/9400/backcatalog/preview    200    ${PLAYLIST_PREVIEW}    method=POST
+    Click Button    xpath=//ul[@id='subs-playlist-list']//button[normalize-space(.)='Load whole playlist']
+    Wait Until Element Is Visible    xpath=//ul[@id='subs-playlist-list']//button[normalize-space(.)='Start']    timeout=30s
+    Audit The Screen    ${kind}    subscriptions-playlist-run-question
+    Forget Staged Answers
+    Stage Answer    /api/playlist-subscriptions    200    ${PLAYLIST_SUBS_RUN}    method=GET
+    Reload Page
+    Wait Until Element Is Visible    id:subs-playlist-group    timeout=15s
+    Wait Until Keyword Succeeds    15s    0.5s    Element Should Contain    id:subs-playlist-list    Whole playlist: 12 / 56
+    Audit The Screen    ${kind}    subscriptions-playlist-run
+    Forget Staged Answers
     # The question of a link that is already downloaded (#138): the dialog's notice, "Download again" and "No".
     Stage Answer    /api/youtube/download    200    ${ASKED}    method=POST
     Reload Page

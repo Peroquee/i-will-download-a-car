@@ -46,6 +46,7 @@ ANSWERS = {
     "/api/subscriptions": {"subscriptions": []},
     "/api/podcasts": {"podcasts": []},
     "/api/mediathek": {"mediathek": []},
+    "/api/playlist-subscriptions": {"playlist_subscriptions": []},
     "/api/alerts": {"alerts": [], "unread": 0},
     "/api/version": {"version": PLACEHOLDER},
     "/api/youtube/options": {

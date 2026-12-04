@@ -194,6 +194,10 @@
           <h3 id="subs-podcast-title" class="subs-group-title" data-i18n="subs.group_podcasts"></h3>
           <ul id="subs-podcast-list" class="job-list"></ul>
         </section>
+        <section id="subs-playlist-group" class="subs-group" aria-labelledby="subs-playlist-title" hidden>
+          <h3 id="subs-playlist-title" class="subs-group-title" data-i18n="subs.group_playlists"></h3>
+          <ul id="subs-playlist-list" class="job-list"></ul>
+        </section>
         <section id="subs-mediathek-group" class="subs-group" aria-labelledby="subs-mediathek-title" hidden>
           <h3 id="subs-mediathek-title" class="subs-group-title" data-i18n="subs.group_mediathek"></h3>
           <ul id="subs-mediathek-list" class="job-list"></ul>
@@ -670,6 +674,30 @@
               <span data-i18n="subs.bc_load"></span>
             </label>
             <p class="note" data-i18n="ch.whole_note"></p>
+          </div>
+        </section>
+
+        <section id="dl-playlist" class="panel" data-kind="playlist" hidden>
+          <div class="row" data-dlg="plTarget">
+            <label class="field" for="pl-target" data-i18n="yt.target"></label>
+            <select id="pl-target">
+              <option value="video" data-i18n="pl.target_video"></option>
+              <option value="music" data-i18n="pl.target_music"></option>
+            </select>
+            <p class="note" data-i18n="pl.target_note"></p>
+          </div>
+          <div id="pl-resolution-row" class="row" data-dlg="plResolution">
+            <label class="field" for="pl-resolution" data-i18n="subs.resolution"></label>
+            <!-- the choices come from GET /api/youtube/options (#75) -->
+            <select id="pl-resolution"></select>
+            <p class="note" data-i18n="subs.resolution_note"></p>
+          </div>
+          <div id="pl-whole-row" data-dlg="plWhole">
+            <label class="checkbox" for="pl-whole">
+              <input id="pl-whole" type="checkbox">
+              <span data-i18n="subs.bc_load_playlist"></span>
+            </label>
+            <p class="note" data-i18n="pl.whole_note"></p>
           </div>
         </section>
 
@@ -1450,6 +1478,31 @@
     "search.subscribe_programme": "Sendung abonnieren",
     "search.subscribe_programme_title": "Sendung {title} abonnieren",
     "subs.group_mediathek": "Mediathek",
+    "subs.group_playlists": "Playlists",
+    "subs.target_playlist_video": "Videos pro Kanal",
+    "subs.target_playlist_music": "Musik (nur Audio)",
+    "subs.playlist_counts": "{known} Videos bekannt, {queued} seit dem Abonnieren geladen",
+    "subs.playlist_counts_absent": ", {absent} nicht mehr in der Playlist",
+    "dl.title_playlist": "Playlist abonnieren",
+    "pl.target_video": "Videos (Ordner Youtube, pro Kanal)",
+    "pl.target_music": "Musik (pro Künstler, nur Audio)",
+    "pl.target_note": "Neue Videos der Playlist werden automatisch geladen. Was schon in der Playlist ist, bleibt wie es ist.",
+    "pl.whole_note": "Nach dem Abonnieren siehst du, wie viele Videos das sind, und kannst entscheiden, ob sie langsam nachgeladen werden.",
+    "pl.subscribed": "Abonniert",
+    "pl.subscribe_failed": "Das Abonnieren hat nicht geklappt.",
+    "subs.bc_load_playlist": "Ganze Playlist laden",
+    "subs.bc_counting_playlist": "Die Videos der Playlist werden gezählt … das kann eine Minute dauern.",
+    "subs.bc_nothing_playlist": "Es gibt nichts nachzuladen: alle Videos der Playlist sind schon da oder werden nicht automatisch geladen.",
+    "subs.bc_failed_playlist": "Die Playlist konnte nicht gezählt werden.",
+    "subs.bc_running_playlist": "Ganze Playlist: {done} / {total} · läuft",
+    "subs.bc_paused_manual_playlist": "Ganze Playlist: {done} / {total} · pausiert",
+    "subs.bc_paused_bot_check_playlist": "Ganze Playlist: {done} / {total} · pausiert, YouTube verlangt eine Prüfung; weiter {when}",
+    "subs.bc_paused_network_playlist": "Ganze Playlist: {done} / {total} · pausiert, YouTube ist nicht erreichbar; weiter {when}",
+    "subs.bc_paused_disk_playlist": "Ganze Playlist: {done} / {total} · angehalten, der Speicherplatz wird knapp; mit „Fortsetzen“ weiter, wenn wieder Platz ist",
+    "subs.bc_done_playlist": "Ganze Playlist: {done} / {total} · fertig",
+    "subs.bc_cancelled_playlist": "Ganze Playlist: {done} / {total} · abgebrochen",
+    "subs.bc_cancel_playlist": "Laden abbrechen",
+    "subs.bc_cancel_note_playlist": "Was schon geladen ist, bleibt erhalten; wartende Videos werden entfernt.",
     "subs.mt_any": "alle Sender",
     "subs.mt_next": "nächste Prüfung {when}",
     "subs.mt_paused": "Prüfung pausiert",
@@ -2371,6 +2424,31 @@
     "search.subscribe_programme": "Subscribe to programme",
     "search.subscribe_programme_title": "Subscribe to the programme {title}",
     "subs.group_mediathek": "Mediathek programmes",
+    "subs.group_playlists": "Playlists",
+    "subs.target_playlist_video": "Videos by channel",
+    "subs.target_playlist_music": "Music (audio only)",
+    "subs.playlist_counts": "{known} videos known, {queued} loaded since subscribing",
+    "subs.playlist_counts_absent": ", {absent} no longer in the playlist",
+    "dl.title_playlist": "Subscribe to a playlist",
+    "pl.target_video": "Videos (Youtube folder, per channel)",
+    "pl.target_music": "Music (per artist, audio only)",
+    "pl.target_note": "New videos of the playlist are loaded automatically. What is in the playlist already stays as it is.",
+    "pl.whole_note": "After subscribing you see how many videos that is and can decide whether they are loaded slowly.",
+    "pl.subscribed": "Subscribed",
+    "pl.subscribe_failed": "Subscribing did not work.",
+    "subs.bc_load_playlist": "Load whole playlist",
+    "subs.bc_counting_playlist": "Counting the playlist's videos … this can take a minute.",
+    "subs.bc_nothing_playlist": "Nothing to load: every video of the playlist is already here or is not loaded automatically.",
+    "subs.bc_failed_playlist": "The playlist could not be counted.",
+    "subs.bc_running_playlist": "Whole playlist: {done} / {total} · running",
+    "subs.bc_paused_manual_playlist": "Whole playlist: {done} / {total} · paused",
+    "subs.bc_paused_bot_check_playlist": "Whole playlist: {done} / {total} · paused, YouTube asks for a check; continues {when}",
+    "subs.bc_paused_network_playlist": "Whole playlist: {done} / {total} · paused, YouTube cannot be reached; continues {when}",
+    "subs.bc_paused_disk_playlist": "Whole playlist: {done} / {total} · stopped, the disk is getting full; press Continue when there is room again",
+    "subs.bc_done_playlist": "Whole playlist: {done} / {total} · finished",
+    "subs.bc_cancelled_playlist": "Whole playlist: {done} / {total} · cancelled",
+    "subs.bc_cancel_playlist": "Cancel loading",
+    "subs.bc_cancel_note_playlist": "What is already downloaded stays; waiting videos are removed.",
     "subs.mt_any": "all broadcasters",
     "subs.mt_next": "next check {when}",
     "subs.mt_paused": "checks paused",

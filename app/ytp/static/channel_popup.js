@@ -341,12 +341,18 @@
 
     /* The page of a playlist: the first time the address is probed (the server checks it and says
        which playlist it is), then the tiles are asked by that id. */
+    function playlistTilesUrl(offset, limit) {
+      var query = "/videos?offset=" + offset + "&limit=" + limit;
+      if (state.spec.subscription != null) {   // opened from a subscription's row: asked by its id
+        return "/api/playlist-subscriptions/" + encodeURIComponent(state.spec.subscription) + query;
+      }
+      return "/api/playlists/" + encodeURIComponent(state.playlistId) + query;
+    }
+
     function askPlaylist(tabName) {
       var offset = state.tabs[tabName].hits.length;
-      function tilesOf() {
-        return o.get("/api/playlists/" + encodeURIComponent(state.playlistId) + "/videos?offset=" + offset + "&limit=24");
-      }
-      if (state.playlistId) return tilesOf();
+      function tilesOf() { return o.get(playlistTilesUrl(offset, 24)); }
+      if (state.spec.subscription != null || state.playlistId) return tilesOf();
       if (state.spec.id) { state.playlistId = state.spec.id; return tilesOf(); }
       return o.post("/api/playlists/probe", { link: state.spec.link }).then(function (probe) {
         if (!probe || probe.status !== 200) return probe;
@@ -377,6 +383,8 @@
           tab.failed = errorText(reply);
           if (tabName === "streams") { state.streams = false; }
         } else {
+          /* a subscription's popup learns the playlist's id from the server's answer (#156) */
+          if (isPlaylist() && typeof data.playlist_id === "string" && !state.playlistId) state.playlistId = data.playlist_id;
           var known = {};
           tab.hits.forEach(function (hit) { known[keyOf(hit)] = true; });
           var fresh = (Array.isArray(data.tiles) ? data.tiles : []).filter(function (hit) {
@@ -387,7 +395,8 @@
           tab.hits = tab.hits.concat(fresh);
           tab.more = data.more === true;
           tab.available = data.available !== false;
-          var info = (isPodcast() ? data.podcast : isPlaylist() ? { name: data.title } : data.channel);
+          var info = (isPodcast() ? data.podcast : isPlaylist()
+            ? { name: data.title, subscription_id: data.subscription_id } : data.channel);
           info = info && typeof info === "object" ? info : {};
           var named = typeof info.name === "string" ? info.name : (typeof info.title === "string" ? info.title : "");
           if (!state.name && named) state.name = named;
@@ -480,6 +489,16 @@
       var mine = state;
       if (!mine || !mine.awaitingSubscribe) return;
       mine.awaitingSubscribe = false;
+      if (isPlaylist()) {   // the same page, one tile: its answer names the asker's subscription
+        o.get(playlistTilesUrl(0, 1)).then(function (reply) {
+          var data = reply && reply.status === 200 && reply.data ? reply.data : {};
+          if (state !== mine || !data.subscription_id) return;
+          mine.subscriptionId = data.subscription_id;
+          setTitle();
+          showSubscribe();
+        }).catch(function () { /* the button stays; nothing is lost */ });
+        return;
+      }
       var request = body(isPodcast() ? "videos" : "videos");
       request.offset = 0;
       request.limit = 1;
@@ -554,7 +573,7 @@
     $("cp-subscribe").addEventListener("click", function () {
       if (!state || typeof state.spec.subscribe !== "function") return;
       state.awaitingSubscribe = true;
-      state.spec.subscribe($("cp-subscribe"));
+      state.spec.subscribe($("cp-subscribe"), { playlistId: state.playlistId, title: state.name });
     });
     /* The download dialog opens on top and unlocks the page behind when it closes; the popup is
        still open then. */

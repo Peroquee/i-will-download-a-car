@@ -89,7 +89,7 @@ def test_subscribing_makes_a_subscription_with_the_playlist_as_it_is_now(app_cli
         "playlist", "Mix of 2026", "music", True,
     )  # fmt: skip
     assert sub["counts"] == {"known": 5, "queued": 0, "skipped": 0, "absent": 0}
-    assert sub["followed_by"] == ["alice"]
+    assert (sub["follower_count"], sub["following"], sub["followers"]) == (1, True, None)
     assert sub["playlist_url"] == f"https://www.youtube.com/playlist?list={PLAYLIST}"
     assert sub["backcatalog"] is None
     assert jobs.list_jobs(db_of(app_client)) == [], "nothing that was there is loaded"
@@ -103,7 +103,10 @@ def test_a_second_account_follows_the_same_subscription(app_client, people):
     assert body["created"] is False
     assert body["subscription"]["id"] == first["id"]
     assert body["subscription"]["target"] == "music", "the first subscriber's settings"
-    assert body["subscription"]["followed_by"] == ["alice", "bob"]
+    assert body["subscription"]["follower_count"] == 2
+    assert body["subscription"]["followers"] is None, "the names are the admin's to see"
+    listed = people.admin.get(BASE).json()["playlist_subscriptions"][0]
+    assert (listed["followers"], listed["following"]) == (["alice", "bob"], False)
 
 
 def test_what_is_refused_has_its_own_kind_and_nothing_is_listed(app_client, people):

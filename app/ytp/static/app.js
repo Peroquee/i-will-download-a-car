@@ -12,6 +12,7 @@
   var dlg = null;         // the download dialog (dialog.js, #140)
   var dlKind = "";        // what it is for: "video", "channel", "feed", "magnet", or "catalogue" (the question after a subscription)
   var dlLink = "";        // the address that was pasted
+  var dlPlaylist = null;  // {playlistId, title} while the playlist subscription dialog is open (#156)
   var dlBusy = false;     // a request of the dialog is running
   var dlCatalogue = null; // {id, text}: the subscription just made, while the back-catalogue question is shown
   var dlAgain = null;     // set while the dialog asks "Already downloaded. Download again?" (#138)
@@ -333,6 +334,7 @@
   /* What the open dialog shows follows Logic.dialogFields (the table of which part belongs to
      which kind, target and tick); this only applies it. */
   function fieldState() {
+    if (dlKind === "playlist") return { target: $("pl-target").value, canChoose: ytCanChoose };   // #156
     if (dlKind === "channel") {
       var chTarget = $("ch-target").value;
       return { target: chTarget, audioOnly: chTarget === "podcast" && $("ch-audio").checked, canChoose: ytCanChoose };
@@ -426,6 +428,7 @@
     ensureResolutionOption($("yt-resolution"), ytDefaultMaxHeight);
     fillResolutionSelect($("yt-sub-resolution"), t("subs.resolution_default"));
     fillResolutionSelect($("ch-resolution"), t("subs.resolution_default"));
+    fillResolutionSelect($("pl-resolution"), t("subs.resolution_default"));
   }
 
   /* The account's effective default resolution and the fixed choices the API accepts (#47, #65).
@@ -618,7 +621,10 @@
 
   /* The popup of a playlist address (#156): the server checks the address and names the playlist. */
   function openPlaylistPopup(link, opener) {
-    searchPage.openChannel({ kind: "playlist", link: link }, opener);
+    searchPage.openChannel({
+      kind: "playlist", link: link,
+      subscribe: function (from, info) { openPlaylistSubscribe(info, from); },
+    }, opener);
   }
 
   function openFeedPopup(link, opener) {
@@ -656,6 +662,7 @@
       logo: sub.logo === true,
     };
     if (sub.kind === "podcast") { spec.kind = "podcast"; spec.feed = sub.feed_url; }
+    if (sub.kind === "playlist") spec.kind = "playlist";   // asked by the subscription's id (#156)
     searchPage.openChannel(spec, opener);
   }
 
@@ -677,6 +684,9 @@
     $("ch-backfill").value = "0";
     $("ch-resolution").value = "";
     $("ch-whole").checked = false;
+    $("pl-target").value = "video";
+    $("pl-resolution").value = "";
+    $("pl-whole").checked = false;
     $("sh-backfill").value = "0";
     $("pc-subscribe").checked = false;
     $("pc-backfill").value = "0";
@@ -725,6 +735,7 @@
     probeSerial += 1;
     feedSerial += 1;
     dlKind = "";
+    dlPlaylist = null;
     dlBusy = false;
     dlCatalogue = null;
     dlAgain = null;
@@ -803,6 +814,14 @@
         whole: $("yt-whole").checked, followed: dlFollowed,
       };
     }
+    if (dlKind === "playlist") {
+      var playlistTarget = $("pl-target").value;
+      var playlistHeight = playlistTarget === "video" && ytCanChoose ? String($("pl-resolution").value) : "";
+      return {
+        playlist: dlPlaylist ? dlPlaylist.playlistId : "", target: playlistTarget,
+        subMaxHeight: playlistHeight === "" ? null : Number(playlistHeight), whole: $("pl-whole").checked,
+      };
+    }
     if (dlKind === "channel") {
       var target = $("ch-target").value;
       var height = target === "video" && ytCanChoose ? String($("ch-resolution").value) : "";
@@ -820,6 +839,43 @@
       };
     }
     return { link: dlLink, mediaType: mediaType(), fields: values(), highPriority: highPriority };
+  }
+
+  /* Subscribing to a playlist from its popup (#156): the same dialog, with Video or Music, the
+     resolution where the account may choose, and "Load whole playlist". The page names the playlist
+     by the id the server's probe answered; the server lists it (the baseline) and knows its title. */
+  function openPlaylistSubscribe(info, opener) {
+    if (dlg.isOpen() || !info || !info.playlistId) return;
+    dlKind = "playlist";
+    dlLink = "";
+    dlPlaylist = info;
+    dlBusy = false;
+    probeSerial += 1;
+    feedSerial += 1;
+    resetDialogFields();
+    dlg.showKind("playlist");
+    dlg.setTitle(t("dl.title_playlist"));
+    dlg.setSource(info.title || "");
+    dlg.setNotice("");
+    dlg.setError("");
+    dlg.setLookup("", false);
+    dlg.setCancelLabel(t("btn.cancel"));
+    dlg.setSubmit(t("dl.subscribe"), false);
+    refreshDialog();
+    dlg.open(opener);
+  }
+
+  /* The answer of POST /api/playlist-subscriptions: the dialog closes, the popup behind it asks the
+     server again and says "Subscribed", the subscriptions page has a new row. */
+  function playlistSubscribed(reply) {
+    if (reply.status === 200 || reply.status === 201) {
+      var started = reply.data && reply.data.run;
+      dlg.close();
+      loadSubs();
+      if (started) pollJobs();
+      return;
+    }
+    dlg.setError(failedText(reply));
   }
 
   /* A hit of the search subscribed to in the same dialog (#140 step B): a show (name and older
@@ -915,6 +971,7 @@
     setDialogBusy(true);
     post(requests[0].path, requests[0].body).then(function (reply) {
       setDialogBusy(false);
+      if (dlKind === "playlist") { playlistSubscribed(reply); return; }
       if (reply.status === 201 || reply.status === 200) {
         if (dlKind === "channel") { channelSubscribed(reply, data); return; }
         var vars = { id: reply.data.id, status: statusText(reply.data.status) };
@@ -1337,10 +1394,11 @@
 
   /* Channels and podcasts share one list; the kind says which API a row belongs to. */
   function subKey(sub) { return sub.kind + ":" + sub.id; }
-  var SUB_PATHS = { podcast: "/api/podcasts/", mediathek: "/api/mediathek/" };
+  var SUB_PATHS = { podcast: "/api/podcasts/", mediathek: "/api/mediathek/", playlist: "/api/playlist-subscriptions/" };
   function subPath(sub) { return (SUB_PATHS[sub.kind] || "/api/subscriptions/") + sub.id; }
   function subName(sub) {
     if (sub.kind === "mediathek") return sub.topic + (sub.broadcaster ? " \u00b7 " + sub.broadcaster : "");
+    if (sub.kind === "playlist") return sub.title;   // #156
     return sub.kind === "podcast" ? sub.title : sub.channel_name;
   }
 
@@ -1355,12 +1413,14 @@
   function loadSubs() {
     if (subsLoading) return;
     subsLoading = true;
-    Promise.all([getJson("/api/subscriptions"), getJson("/api/podcasts"), getJson("/api/mediathek"), loadDefaults()])
+    Promise.all([getJson("/api/subscriptions"), getJson("/api/podcasts"), getJson("/api/mediathek"),
+      getJson("/api/playlist-subscriptions"), loadDefaults()])
       .then(function (answers) {
         var channels = answers[0].subscriptions.map(function (sub) { sub.kind = "channel"; return sub; });
         var podcasts = answers[1].podcasts;   // these carry kind: "podcast" already
         var programmes = answers[2].mediathek;   // ... and these kind: "mediathek" (#154)
-        subsData = channels.concat(podcasts, programmes).sort(function (a, b) {
+        var playlists = answers[3].playlist_subscriptions;   // ... and these kind: "playlist" (#156)
+        subsData = channels.concat(podcasts, programmes, playlists).sort(function (a, b) {
           return subName(a).toLowerCase().localeCompare(subName(b).toLowerCase());
         });
         subsLoadFailed = false;
@@ -1475,7 +1535,7 @@
     if (panel.state === "error") return [panel.reply ? failureText(panel.reply, panel.key) : t(panel.key) + " " + t("result.network")];
     var d = panel.data;
     if (kind === "mediathek") return programmePanelText(d);
-    if (!d.count) return [t("subs.bc_nothing")];
+    if (!d.count) return [t(L.catalogueKey("nothing", kind))];
     var size = "";
     if (d.estimate_bytes) {
       size = t(d.estimate_partial ? "subs.bc_size_min" : "subs.bc_size", { size: L.formatBytes(d.estimate_bytes, lang) });
@@ -1684,6 +1744,18 @@
     });
   }
 
+  /* The small line of a playlist's row (#156): Videos or Music, the last check, the resolution of a
+     video subscription, what the poller has seen. */
+  function playlistMeta(sub, checked) {
+    var parts = [t(sub.target === "music" ? "subs.target_playlist_music" : "subs.target_playlist_video"), checked];
+    if (sub.target !== "music") parts.push(t("subs.resolution_meta", { value: resolutionLabel(sub.max_height) }));
+    var counts = sub.counts || {};
+    var seen = t("subs.playlist_counts", { known: counts.known || 0, queued: counts.queued || 0 });
+    if (counts.absent) seen += t("subs.playlist_counts_absent", { absent: counts.absent });
+    parts.push(seen);
+    return parts.join(" \u00b7 ");
+  }
+
   function subRow(sub) {
     var li = document.createElement("li");
     // A Mediathek row grows tall with its episode list: its logo sits at the top, not in the middle.
@@ -1706,6 +1778,8 @@
         : t("subs.never"));
     if (sub.kind === "mediathek") {
       metaText = mediathekMeta(sub);
+    } else if (sub.kind === "playlist") {
+      metaText = playlistMeta(sub, metaText);
     } else if (sub.target === "podcast") {
       metaText = t(sub.audio_only ? "subs.target_audio" : "subs.target_podcast") + " \u00b7 " + metaText;
     }
@@ -1713,7 +1787,7 @@
       metaText += " \u00b7 " + t("subs.resolution_meta", { value: resolutionLabel(sub.max_height) });
       if (sub.sponsorblock) metaText += " \u00b7 " + t("sb.meta", { value: t("sb.mode." + sub.sponsorblock) });
     }
-    if (sub.kind !== "mediathek") metaText += " \u00b7 " + t("subs.schedule_meta", { value: scheduleSummary(sub) });
+    if (sub.kind === "channel" || sub.kind === "podcast") metaText += " \u00b7 " + t("subs.schedule_meta", { value: scheduleSummary(sub) });
     meta.textContent = metaText;
     li.appendChild(meta);
     var others = (sub.follower_count || 0) - (sub.following ? 1 : 0);
@@ -1784,7 +1858,7 @@
     if (sub.kind !== "podcast") {
       catalogueButtons(sub, rowKey, busy).forEach(function (button) { buttons.appendChild(button); });
     }
-    buttons.appendChild(settings);
+    if (sub.kind !== "playlist") buttons.appendChild(settings);   // a playlist has none: remove and subscribe again (#156)
     buttons.appendChild(remove);
     if (auth && auth.isAdmin() && others > 0) {   // ends it for the others too
       var everyone = document.createElement("button");
@@ -1819,21 +1893,25 @@
       $("subs-youtube-group").hidden = true;
       $("subs-podcast-group").hidden = true;
       $("subs-mediathek-group").hidden = true;
+      $("subs-playlist-group").hidden = true;
       return;
     }
     var channels = subsData.filter(function (sub) { return sub.kind === "channel"; });
     var podcasts = subsData.filter(function (sub) { return sub.kind === "podcast"; });
     var programmes = subsData.filter(function (sub) { return sub.kind === "mediathek"; });
+    var playlists = subsData.filter(function (sub) { return sub.kind === "playlist"; });
     // The rows are rebuilt on every refresh: a focused button of the list keeps the focus.
     var focused = document.activeElement && /^subs-/.test(document.activeElement.id || "")
       ? document.activeElement.id : "";
     fillSubs("subs-youtube-list", channels);
     fillSubs("subs-podcast-list", podcasts);
+    fillSubs("subs-playlist-list", playlists);
     fillSubs("subs-mediathek-list", programmes);
     var again = focused ? $(focused) : null;
     if (again && again !== document.activeElement && typeof again.focus === "function") again.focus();
     $("subs-youtube-group").hidden = channels.length === 0;
     $("subs-podcast-group").hidden = podcasts.length === 0;
+    $("subs-playlist-group").hidden = playlists.length === 0;
     $("subs-mediathek-group").hidden = programmes.length === 0;
     $("subs-empty").hidden = subsData.length > 0;
   }
@@ -2570,6 +2648,7 @@
     $("media-type").addEventListener("change", function () { clearErrors(); refreshDialog(); });
     $("ch-target").addEventListener("change", refreshDialog);
     $("ch-audio").addEventListener("change", refreshDialog);
+    $("pl-target").addEventListener("change", refreshDialog);
     $("yt-target").addEventListener("change", applyTarget);
     $("yt-audio").addEventListener("change", applyTarget);
     $("subscribe").addEventListener("change", showBackfill);
