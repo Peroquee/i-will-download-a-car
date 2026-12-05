@@ -96,6 +96,11 @@ STAGE_SCRIPT = """
     }
     return original.apply(this, arguments);
   };
+  window.__ytpRestage = function (match, status, body) {
+    rules.forEach(function (rule) {
+      if (rule.match === match) { rule.status = status; rule.body = body; }
+    });
+  };
   window.__ytpHeld = function () { return held.length; };
   window.__ytpSeen = function () { return seen; };
   window.__ytpRelease = function () {
@@ -510,6 +515,24 @@ class YtpBrowser:
             for item in seen
             if url_part in item["url"]
         ]
+
+    @keyword("Change Staged Answer")
+    def change_staged_answer(self, url_part: str, body: Any, status: int = 200) -> None:
+        """Give the rule staged for `url_part` another answer on the page that is open now (the
+        next polls get it): a download that moves from queued to running to done (#158)."""
+        text = body if isinstance(body, str) else json.dumps(body)
+        for rule in self._rules:
+            if rule["match"] == url_part:
+                rule["body"], rule["status"] = text, int(status)
+        script = "window.__ytpRestage(arguments[0], arguments[1], arguments[2]);"
+        self.sl.driver.execute_script(script, url_part, int(status), text)
+
+    @keyword("Prefer Reduced Motion")
+    def prefer_reduced_motion(self, reduce: bool = True) -> None:
+        """Make the browser report `prefers-reduced-motion: reduce` (or no preference)."""
+        value = "reduce" if reduce else "no-preference"
+        feature = {"name": "prefers-reduced-motion", "value": value}
+        devtools(self.sl.driver, "Emulation.setEmulatedMedia", {"features": [feature]})
 
     @keyword("Release Held Answers")
     def release_held_answers(self) -> int:

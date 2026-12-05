@@ -1015,6 +1015,26 @@ dialog.channel-popup { width: min(1000px, 90vw); }
 }
 .search-hit-result { margin: 0 0 8px 34px; font-size: 13px; }
 .search-hit-result:empty { display: none; }
+/* The status of a downloaded hit (#158): a thin square bar (a line, no frame) and its words. The one
+   new motion: a short segment slides over the track while there is no percent (starting, or a source
+   that gives none); with reduced motion it stands still and the words carry the state. */
+.search-hit-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px;
+  margin: 0 0 8px 34px; font-size: 13px; color: var(--muted); }
+.search-hit-progress[hidden] { display: none; }
+.search-hit-bar { position: relative; flex: 0 0 120px; height: 4px; overflow: hidden; background: var(--line); }
+.search-hit-bar[hidden] { display: none; }
+.search-hit-bar-fill { display: block; height: 100%; width: 0; background: var(--gold); }
+.search-hit-bar.indeterminate .search-hit-bar-fill { position: absolute; top: 0; left: 0; width: 30%; }
+@media (prefers-reduced-motion: no-preference) {
+  .search-hit-bar.indeterminate .search-hit-bar-fill { animation: search-bar-slide 1.2s linear infinite; }
+}
+@keyframes search-bar-slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+.search-hit-progress.is-done .search-hit-progress-text { color: var(--good); }
+.search-hit-progress.is-failed .search-hit-progress-text { color: var(--bad); }
+.search-hit-with-thumb .search-hit-progress, .search-episode .search-hit-progress { margin-left: 0; }
+.search-season-progress { margin-left: 0; padding-top: 2px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .search-bulk { margin: 10px 0 0; padding: 10px 0; border-top: 1px solid var(--line);
   display: grid; gap: 8px; }
 .search-bulk[hidden] { display: none; }
@@ -1029,7 +1049,7 @@ dialog.channel-popup { width: min(1000px, 90vw); }
   .search-hit-select::before { content: none; }
   .search-hit-main { flex-direction: column; align-items: stretch; gap: 0; }
   .search-download-hit::before { content: none; }
-  .search-hit-result { margin-left: 0; }
+  .search-hit-result, .search-hit-progress { margin-left: 0; }
   /* A result with a thumbnail (#135): the 44 px checkbox and the title share a centre line. */
   .search-hit-head { align-items: center; }
   .search-hit-head .search-hit-select { margin-top: 0; }

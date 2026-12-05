@@ -270,6 +270,18 @@ The Download button opens the download dialog with the metadata fields (title/ye
 download address. Changes to `static/search.js` keep the CSP (`script-src 'self'`, no inline
 code) as it is.
 
+## The status of a downloaded hit (#158)
+
+Once the download dialog has queued a job, the hit's row shows its state (a sliding bar while it
+starts, the progress while it runs, "Already downloaded" when it is done, the reason and "Try again" when
+it failed); a season group shows a summary and each episode its own state. There is no tracking path of
+its own: the job comes from the answer the page already polls (`GET /api/jobs`, every 5 s, own jobs only),
+and the dialog tells the row which job id it got. While a hit is queued or running the poll asks for the
+200 newest jobs instead of 50; a job that has dropped out of the answer is shown as nothing, never as
+"queued". The look and the one new motion are in [design.md](design.md#download-status-under-a-search-hit-158).
+The status is not remembered over a new search or a reload (the "already downloaded" mark of #138/#150
+covers a repeated search). The popup's tiles (#150) have no bar.
+
 ## The channel popup (#150)
 
 The channel name of a YouTube hit opens a popup with every video of the channel as tiles (thumbnail,

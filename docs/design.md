@@ -106,6 +106,30 @@ segment is the "Auswahl" look above. The guard counts the switch as a `ghost` bu
   of the content when it is long. It never lies over content or the last row of a list (a fixed
   corner would hide rows while scrolling). The guard checks the position and that it is not over the page.
 
+## Download status under a search hit (#158)
+
+After the download dialog queued a job, the hit shows the job's state in one line under its row
+(`.search-hit-progress`); a season group shows a summary line under its header, and each episode its own.
+
+- **Look:** a thin square bar (4 px, `--line` track, `--gold` fill: a line, not a box) and the state's words.
+  No frame, no rounded corners, no new button variant. "Done" is the same green "Already downloaded"
+  marker words as #138/#150; "failed" is the red `failed: <short reason>` with the existing
+  `Try again` (`ghost small`, only for a job that can be retried).
+- **States:** queued = the sliding bar and "queued"; running with a percent = a filled bar and
+  "downloading · 42 %"; running without one (some torrents, the Mediathek) = the sliding bar and
+  "downloading"; filing = a full bar and "being filed"; done = no bar, the marker; failed = no bar, the
+  reason. A cancelled or unknown job shows nothing.
+- **The one new motion:** while there is no percent, a short segment slides over the track (1.2 s, linear,
+  looping). `prefers-reduced-motion: reduce` turns it off: the segment stands still at the left and the
+  words carry the state. (The 180 ms disclosure motion of #139 is unchanged.)
+- **Data:** the status is read from `GET /api/jobs`, the answer the page already polls every 5 s; the
+  poll asks for the 200 newest jobs (instead of 50) only while a hit is queued or running. A job that is
+  not in the answer (older than every job in it, or gone) is **unknown**: its line goes away and it is
+  not tracked any more; it never stays "queued". Nothing is remembered across a new search or a reload.
+- **Screen readers:** the bar is a `role="progressbar"` (with `aria-valuenow` only when a percent is known)
+  and the line is not a live region. One hidden live region (`#search-download-live`) says "n downloads
+  started" when a batch was queued and "n finished" / "n failed" when the last of them ended.
+
 ## Collapsible sections (the search results, #130)
 
 A section that can be closed (the options of the search, every source of the results) has **one
