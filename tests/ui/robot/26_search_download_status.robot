@@ -13,9 +13,13 @@ Test Teardown     Finish The Case
 
 *** Variables ***
 ${JOB_ID}         9501
-${HIT_LINE}       css:li.search-hit .search-hit-progress
-${HIT_TEXT}       css:li.search-hit .search-hit-progress-text
-${HIT_BAR}        css:li.search-hit .search-hit-bar
+${BUNNY}          xpath=//li[contains(@class,'search-hit')][contains(.,'Big Buck Bunny')]
+${HIT_TEXT}       ${BUNNY}//*[contains(@class,'search-hit-progress-text')]
+${HIT_BAR}        ${BUNNY}//*[contains(@class,'search-hit-bar')]
+${HIT_RETRY}      ${BUNNY}//button[contains(@class,'search-hit-retry')]
+# The several-hits case sends the three real hits of the stand-in sources; the YouTube one is answered 502 there
+# (as in 10_search): its line shows no status, the other two do.
+${CONSOLE_IGNORE}    /api/search/download - Failed to load resource: the server responded with a status of 502
 
 *** Keywords ***
 Forget The Last Case
@@ -111,13 +115,13 @@ A Failed Hit Names The Reason And Try Again Asks For The Job Again
     Stage Answer    /api/jobs/${JOB_ID}/retry    200    {"id": ${JOB_ID}, "status": "queued"}    method=POST
     Download The Bunny Hit
     The Status Says    failed: The source said no
-    Element Should Be Visible    css:li.search-hit .search-hit-retry
+    Element Should Be Visible    ${HIT_RETRY}
     The Line Obeys The Design Guard    desktop    search-download-failed
     ${again}=    Job Answer    queued
     Change Staged Answer    /api/jobs?limit    ${again}
-    Click Button    css:li.search-hit .search-hit-retry
+    Click Button    ${HIT_RETRY}
     The Status Says    queued
-    Element Should Not Be Visible    css:li.search-hit .search-hit-retry
+    Element Should Not Be Visible    ${HIT_RETRY}
 
 Several Selected Hits Each Show Their Own Status
     [Tags]    c158
@@ -126,7 +130,7 @@ Several Selected Hits Each Show Their Own Status
     Click Button    id:search-select-all
     Open The Download Dialog With    id:search-float-download
     Confirm The Search Dialog
-    Wait Until Keyword Succeeds    30s    0.5s    Several Lines Are Shown    3
+    Wait Until Keyword Succeeds    30s    0.5s    Several Lines Are Shown    2
     The Line Obeys The Design Guard    desktop    search-download-several
 
 A Season Group Summarises Its Episodes And Each Episode Shows Its Own
@@ -150,11 +154,11 @@ On A Phone The Status Line Fits And Reduced Motion Stops The Slide
     Page Should Not Scroll Sideways    The status line    360    strict=${TRUE}
     The Line Obeys The Design Guard    phone    search-download-queued
     ${name}=    Execute Javascript
-    ...    return getComputedStyle(document.querySelector('li.search-hit .search-hit-bar-fill')).animationName
+    ...    return getComputedStyle(Array.from(document.querySelectorAll('.search-hit-bar-fill')).filter(function (n) { return n.offsetParent !== null; })[0]).animationName
     Should Not Be Equal    ${name}    none    msg=The bar does not slide although motion is allowed.
     Prefer Reduced Motion
     ${still}=    Execute Javascript
-    ...    return getComputedStyle(document.querySelector('li.search-hit .search-hit-bar-fill')).animationName
+    ...    return getComputedStyle(Array.from(document.querySelectorAll('.search-hit-bar-fill')).filter(function (n) { return n.offsetParent !== null; })[0]).animationName
     Should Be Equal    ${still}    none    msg=The bar slides although the user asked for reduced motion.
     Capture Page Screenshot    screenshots/phone-search-download-reduced-motion.png
     [Teardown]    Run Keywords    Prefer Reduced Motion    ${FALSE}    AND    Close The Phone
