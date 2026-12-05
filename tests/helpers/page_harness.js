@@ -5,7 +5,7 @@
 // Usage: node page_harness.js <static dir> <pathname> <hash> <language> <answers json> [steps json]
 // Steps (run after the scripts): {set: sel, value}, {check: sel, value}, {fire: sel, type},
 // (check/fire take an optional `nth`: the n-th match of the selector, 0-based)
-// {submit: sel}, {click: sel}, {cancel: sel (the Esc key of a dialog)}, {tick}, {wait}, {read: sel}, {count: sel}, {release: key, answer}.
+// {submit: sel}, {click: sel}, {cancel: sel (the Esc key of a dialog)}, {tick}, {wait}, {read: sel}, {count: sel}, {release: key, answer}, {restage: key, body} (change what a request gets from now on), {poll} (run every interval once: the 5 s polls).
 // `read` reports text, hidden, value, checked, children, disabled, cls, open, active and attrs (all
 // attributes); `count` reports how many elements match (reads["#sel"] is overwritten by the next one
 // with the same selector; counts are in `counts`). Answers:
@@ -250,6 +250,8 @@ const pause = (ms = 15) => new Promise((resolve) => setTimeout(resolve, ms));
       else if ("cancel" in step) { const dialog = select(step.cancel); if (!fireEvent(dialog, "cancel").defaultPrevented) dialog.close(); }   // Esc: the page may take its own way out
       else if ("close" in step) { select(step.close).close(); }   // what Esc does: closes, then "close"
       else if ("tick" in step) { const due = timers.filter((t) => t.once).splice(0); timers.splice(0, timers.length, ...timers.filter((t) => !t.once)); due.forEach((t) => { try { t.f(); } catch (e) { errors.push({ file: "timer", message: String(e && e.message), stack: String(e && e.stack).split("\n").slice(0, 5).join("\n") }); } }); }
+      else if ("restage" in step) { answers[step.restage] = step.body; }   // from now on this request gets another answer
+      else if ("poll" in step) { timers.filter((t) => !t.once).forEach((t) => { try { t.f(); } catch (e) { errors.push({ file: "interval", message: String(e && e.message), stack: "" }); } }); }   // every setInterval fires once (the 5 s polls)
       else if ("read" in step) { const el = select(step.read); reads[step.read] = { text: el.textContent, hidden: el.hidden, value: el.value, checked: el.checked, children: el.children.length, disabled: el.disabled, cls: el.className, open: el.open, attrs: { ...el.attrs }, active: document.activeElement ? document.activeElement.id : null, bodyCls: tree.className }; }
       else if ("count" in step) { counts[step.count] = queryAll(tree, step.count).length; }
       else if ("release" in step) { const release = held[step.release]; if (!release) throw new Error("nothing held for " + step.release); delete held[step.release]; release(step.answer); }

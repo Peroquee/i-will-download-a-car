@@ -53,6 +53,8 @@
     var popup = null;          // the channel popup (channel_popup.js, #150)
     var hitRuntime = {};       // selection key -> the DOM nodes of one hit
     var seasonRuntime = {};    // source|season id -> the DOM nodes of one season group (#149)
+    var tracked = {};          // selection key -> {id, state, misses, settled, fresh}: the job under a hit (#158)
+    var batch = { started: 0, done: 0, failed: 0 };   // the jobs of the latest download, for the announcement
 
     function el(tag, className, text) {
       var node = document.createElement(tag);
@@ -66,12 +68,170 @@
     }
 
     /* The result line under a hit's row, written by the download dialog for each hit it sends. */
-    function onHitResult(hit, text, kind) {
+    function onHitResult(hit, text, kind, jobId, fresh) {
       if (popup) popup.onResult(hit, text, kind);   // the channel popup's tile of the same hit (#150)
+      if (typeof jobId === "number") trackHit(hit, jobId, fresh === true);
       var runtime = hitRuntime[hitKey(hit)];
       if (!runtime) return;
       runtime.resultNode.textContent = text;
       runtime.resultNode.className = "result search-hit-result" + (kind ? " " + kind : "");
+    }
+
+    /* ---- the status of a downloaded hit (#158) ----
+       The jobs are the ones GET /api/jobs already lists (app.js polls it and hands every answer to
+       `onJobs`); nothing is asked for here. A hit is tracked from the moment the dialog queued its job
+       until the job is done, failed or unknown; then nothing is polled for it. */
+
+    function liveSay(text) {
+      var node = $("search-download-live");
+      if (!node) return;
+      node.textContent = "";
+      root.setTimeout(function () { node.textContent = text; }, 30);
+    }
+
+    function trackHit(hit, jobId, fresh) {
+      var key = hitKey(hit);
+      tracked[key] = {
+        id: jobId, state: fresh ? { state: "queued", percent: null } : { state: "none" },
+        misses: 0, settled: false, fresh: fresh,
+      };
+      if (fresh) batch.started += 1;
+      paintHit(key);
+      paintSeasons();
+    }
+
+    function tracking() {
+      return Object.keys(tracked).some(function (key) { return !tracked[key].settled; });
+    }
+
+    /* The nodes of a status line: a thin bar (no frame), the words, and "Try again" for a failed job. */
+    function makeStatus(withRetry, extraClass) {
+      var base = "search-hit-progress" + (extraClass ? " " + extraClass : "");
+      var box = el("div", base);
+      box.hidden = true;
+      var bar = el("span", "search-hit-bar");
+      bar.setAttribute("role", "progressbar");
+      bar.setAttribute("aria-valuemin", "0");
+      bar.setAttribute("aria-valuemax", "100");
+      var fill = el("span", "search-hit-bar-fill");
+      bar.appendChild(fill);
+      var text = el("span", "search-hit-progress-text");
+      box.appendChild(bar);
+      box.appendChild(text);
+      var retry = null;
+      if (withRetry) {
+        retry = el("button", "ghost small search-hit-retry", t("jobs.retry"));
+        retry.type = "button";
+        retry.hidden = true;
+        box.appendChild(retry);
+      }
+      return { box: box, base: base, bar: bar, fill: fill, text: text, retry: retry };
+    }
+
+    function stateText(state) {
+      if (state.state === "queued") return t("status.queued");
+      if (state.state === "done") return t("popup.state_done");
+      if (state.state === "failed") return t("status.failed") + (state.reason ? ": " + state.reason : "");
+      if (state.filing) return t("status.organizing");
+      return t("status.downloading") + (typeof state.percent === "number" ? " \u00b7 " + state.percent + " %" : "");
+    }
+
+    /* `percent`: a number for a determinate bar, null for the sliding one; `show`: is there a bar at all. */
+    function paintParts(parts, kind, text, show, percent) {
+      parts.box.hidden = false;
+      parts.box.className = parts.base + " is-" + kind;
+      parts.text.textContent = text;
+      parts.bar.hidden = !show;
+      parts.bar.classList.toggle("indeterminate", show && percent === null);
+      if (show && percent !== null) {
+        parts.bar.setAttribute("aria-valuenow", String(percent));
+        parts.fill.style.width = percent + "%";
+      } else {
+        parts.bar.removeAttribute("aria-valuenow");
+        parts.fill.style.width = "";
+      }
+      parts.bar.setAttribute("aria-label", text);
+    }
+
+    function paintHit(key) {
+      var runtime = hitRuntime[key];
+      if (!runtime || !runtime.status) return;
+      var entry = tracked[key];
+      var parts = runtime.status;
+      if (!entry || entry.state.state === "none") { parts.box.hidden = true; return; }
+      var state = entry.state;
+      var active = state.state === "queued" || state.state === "running";
+      paintParts(parts, state.state, stateText(state), active, state.state === "running" ? state.percent : null);
+      parts.retry.hidden = !(state.state === "failed" && state.canRetry);
+    }
+
+    function retryHit(key) {
+      var entry = tracked[key];
+      if (!entry || entry.state.state !== "failed") return;
+      ctx.post("/api/jobs/" + entry.id + "/retry", {}).then(function (reply) {
+        if (!reply || (reply.status !== 200 && reply.status !== 201 && reply.status !== 202)) return;
+        entry.state = { state: "queued", percent: null };
+        entry.misses = 0;
+        entry.settled = false;
+        entry.fresh = true;
+        batch.started += 1;
+        paintHit(key);
+        paintSeasons();
+        if (typeof ctx.refreshJobs === "function") ctx.refreshJobs();
+      }).catch(function () { /* the line stays: the job list has the same button */ });
+    }
+
+    /* A season group says how its episodes are doing (the episodes show their own state). */
+    function paintSeason(rt) {
+      if (!rt.status) return;
+      var states = rt.entry.hits.map(function (hit) {
+        var entry = tracked[hitKey(hit)];
+        return entry ? entry.state : null;
+      });
+      var sum = L.groupDownloadSummary(states);
+      if (sum.total === 0) { rt.status.box.hidden = true; return; }
+      var parts = [t("search.dl_group_done", { n: sum.done, total: sum.total })];
+      if (sum.running) parts.push(sum.running + " " + t("status.downloading"));
+      if (sum.queued) parts.push(sum.queued + " " + t("status.queued"));
+      if (sum.failed) parts.push(sum.failed + " " + t("status.failed"));
+      var active = sum.running + sum.queued > 0;
+      paintParts(rt.status, sum.failed && !active ? "failed" : (active ? "running" : "done"),
+        parts.join(" \u00b7 "), active, active ? sum.percent : null);
+    }
+
+    function paintSeasons() {
+      Object.keys(seasonRuntime).forEach(function (id) { paintSeason(seasonRuntime[id]); });
+    }
+
+    /* One answer of GET /api/jobs (app.js, every 5 s): move every tracked hit on, and say when the
+       latest download is over. */
+    function onJobs(jobs) {
+      var was = tracking();
+      Object.keys(tracked).forEach(function (key) {
+        var entry = tracked[key];
+        if (entry.settled) return;
+        var round = L.downloadRound(entry, jobs);
+        entry.misses = round.misses;
+        if (round.drop) {
+          delete tracked[key];   // unknown (older than the answer, or gone): no status, no tracking
+        } else {
+          entry.state = round.state;
+          if (L.downloadSettled(round.state)) {
+            entry.settled = true;
+            if (entry.fresh && round.state.state === "done") batch.done += 1;
+            if (entry.fresh && round.state.state === "failed") batch.failed += 1;
+          }
+        }
+        paintHit(key);
+      });
+      paintSeasons();
+      if (was && !tracking() && (batch.done || batch.failed)) {
+        var said = [];
+        if (batch.done) said.push(t("search.dl_live_done", { n: batch.done }));
+        if (batch.failed) said.push(t("search.dl_live_failed", { n: batch.failed }));
+        liveSay(said.join(". "));
+        batch = { started: 0, done: 0, failed: 0 };
+      }
     }
 
     /* A channel was followed from the video's download dialog (#144): the row's own action says so too. */
@@ -266,6 +426,7 @@
       },
       onBatchDone: function (counts, total) {
         bulkRunning = false;
+        if (batch.started > 0) liveSay(t("search.dl_live_started", { n: batch.started }));
         if (popup) popup.setBusy(false);
         updateGroupControls();
         updateBulk();
@@ -795,6 +956,9 @@
       /* The download of one hit is the same dialog as the selection's (#140). */
       button.addEventListener("click", function () { openDownload([hit], button); });
       item.appendChild(resultNode);
+      var status = makeStatus(true);
+      item.appendChild(status.box);
+      status.retry.addEventListener("click", function () { retryHit(key); });
       var markFollowed = channelHost ? attachSubscribe(hit, hitId, item, channelHost) : null;
       hitRuntime[key] = {
         item: item,
@@ -803,7 +967,9 @@
         resultNode: resultNode,
         markFollowed: markFollowed,
         titleNode: title,
+        status: status,
       };
+      paintHit(key);
       return item;
     }
 
@@ -1006,6 +1172,8 @@
       title.appendChild(toggle);
       head.appendChild(title);
       item.appendChild(head);
+      var seasonStatus = makeStatus(false, "search-season-progress");
+      item.appendChild(seasonStatus.box);
       var body = el("div", "search-season-body");
       body.id = domId + "-body";
       var packHead = el("p", "search-season-pack-head", t("search.season_pack"));
@@ -1019,6 +1187,7 @@
       var rt = {
         group: group, id: id, item: item, check: check, label: label, toggle: toggle, body: body,
         packHead: packHead, packList: packList, list: list, entry: entry, collapsed: false,
+        status: seasonStatus,
       };
       toggle.addEventListener("click", function () {
         rt.collapsed = !rt.collapsed;
@@ -1043,6 +1212,7 @@
         series: entry.series || "?", season: entry.season,
       }));
       syncSeason(rt);
+      paintSeason(rt);
     }
 
     /* One release per episode is selected, or nothing is: the box is ticked when every episode
@@ -1541,6 +1711,8 @@
       groupRuntime = {};
       serial = 0;
       hitRuntime = {};
+      tracked = {};   // the hits are new: no status carries over (#158)
+      batch = { started: 0, done: 0, failed: 0 };
       resetSelection();
       lastQuery = query;
       renderResults();
@@ -1592,7 +1764,7 @@
     });
 
     return {
-      start: start, render: render, refreshSources: loadSources, view: function () { return view; },
+      start: start, render: render, refreshSources: loadSources, onJobs: onJobs, tracking: tracking, view: function () { return view; },
       /* the one download dialog asks the search page for these (app.js) */
       dialogSubmit: function () { if (sd) sd.submit(); },
       dialogClosed: function () { if (sd) sd.closed(); },

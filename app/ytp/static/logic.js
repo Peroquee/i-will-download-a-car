@@ -776,6 +776,78 @@
     return more ? t("search.group_counter_more", { n: n }) : n;
   }
 
+  /* ---- the status of a downloaded hit in the result list (#158) ---- */
+
+  var TRACK_MISSES = 3;   // rounds a job may be absent from the answer before it is given up
+  var REASON_MAX = 120;
+
+  /* What the row shows for one job of GET /api/jobs: `queued` (starting), `running` with a percent
+     or `null` (indeterminate: some torrents and the Mediathek give none), `done`, `failed` with a
+     short reason, or `none` (cancelled or unknown: no indicator). */
+  function hitDownloadState(job) {
+    if (!job || typeof job !== "object") return { state: "none" };
+    if (job.status === "queued") return { state: "queued", percent: null };
+    if (job.status === "downloading") {
+      var p = typeof job.progress === "number" && isFinite(job.progress) ? job.progress : null;
+      return { state: "running", percent: p === null ? null : Math.max(0, Math.min(100, Math.round(p))) };
+    }
+    if (job.status === "organizing") return { state: "running", percent: 100, filing: true };
+    if (job.status === "done") return { state: "done" };
+    if (job.status === "failed") {
+      var reason = String(job.error || job.note || "").replace(/\s+/g, " ").trim();
+      if (reason.length > REASON_MAX) reason = reason.slice(0, REASON_MAX - 1) + "\u2026";
+      return { state: "failed", reason: reason, canRetry: job.can_retry === true };
+    }
+    return { state: "none" };
+  }
+
+  /* A state that no longer changes by itself (nothing to poll for). */
+  function downloadSettled(state) {
+    return !state || state.state === "done" || state.state === "failed" || state.state === "none";
+  }
+
+  /* One poll answer for one tracked job `{id, state, misses}`: its new state, and whether to stop
+     tracking it. A job that is not in the answer is UNKNOWN, never "still queued": it fell off the
+     newest jobs the poll asks for (older than every job in the answer) or is gone, so it is dropped at once; a
+     job newer than the answer (the poll started before it was queued) gets TRACK_MISSES rounds. */
+  function downloadRound(entry, jobs) {
+    var found = null;
+    var oldest = Infinity;
+    (jobs || []).forEach(function (job) {
+      if (job.id === entry.id) found = job;
+      if (job.id < oldest) oldest = job.id;
+    });
+    if (found) return { state: hitDownloadState(found), misses: 0, drop: false };
+    var misses = (entry.misses || 0) + 1;
+    var fellOff = (jobs || []).length > 0 && entry.id < oldest;
+    if (fellOff || misses >= TRACK_MISSES) {
+      return { state: { state: "none" }, misses: misses, drop: true };
+    }
+    return { state: entry.state, misses: misses, drop: false };
+  }
+
+  /* The summary of a season group from its episodes' states (those that have none are left out). */
+  function groupDownloadSummary(states) {
+    var sum = { total: 0, done: 0, running: 0, queued: 0, failed: 0, percent: null };
+    var parts = [];
+    var determinate = true;
+    (states || []).forEach(function (state) {
+      if (!state || state.state === "none") return;
+      sum.total += 1;
+      if (state.state === "done") { sum.done += 1; parts.push(100); }
+      else if (state.state === "failed") { sum.failed += 1; }
+      else if (state.state === "queued") { sum.queued += 1; parts.push(0); }
+      else {
+        sum.running += 1;
+        if (typeof state.percent === "number") parts.push(state.percent); else determinate = false;
+      }
+    });
+    if (sum.total > 0 && determinate && parts.length > 0) {
+      sum.percent = Math.round(parts.reduce(function (a, b) { return a + b; }, 0) / parts.length);
+    }
+    return sum;
+  }
+
   /* A selection key for a hit: a source and item id are unique in one result list. */
   function searchSelectionKey(hit) {
     return String(hit && hit.source != null ? hit.source : "") + "\u0000" +
@@ -1533,6 +1605,11 @@
     detectMode: detectMode,
     looksLikeVideoUrl: looksLikeVideoUrl,
     looksLikeFeedUrl: looksLikeFeedUrl,
+    hitDownloadState: hitDownloadState,
+    downloadSettled: downloadSettled,
+    downloadRound: downloadRound,
+    groupDownloadSummary: groupDownloadSummary,
+    TRACK_MISSES: TRACK_MISSES,
     podcastPayloads: podcastPayloads,
     MAX_PODCAST_BACKFILL: MAX_PODCAST_BACKFILL,
     MAX_CHANNEL_BACKFILL: MAX_CHANNEL_BACKFILL,

@@ -523,9 +523,11 @@
 
     /* ------------------------------------------------------------ sending */
 
-    function showResult(hit, text, kind) {
+    /* `jobId` (a number) and `fresh` (the job was just queued, not an existing one) let the page show the
+       job's status under the hit (#158). */
+    function showResult(hit, text, kind, jobId, fresh) {
       if (state) state.lead = text;   // the video's own line: the subscription's is added after it (#144)
-      if (typeof ctx.onHitResult === "function") ctx.onHitResult(hit, text, kind);
+      if (typeof ctx.onHitResult === "function") ctx.onHitResult(hit, text, kind, jobId, fresh === true);
     }
 
     function unmountBlock() {
@@ -702,19 +704,19 @@
               // not skipped silently: asked about once, after the whole run
               counts.duplicate += 1;
               asked.push(request);
-              showResult(request.hit, t("redownload.already", { id: id }), "ok");
+              showResult(request.hit, t("redownload.already", { id: id }), "ok", reply.data.id, false);
             } else if (reply.data && reply.data.duplicate === true) {
               counts.duplicate += 1;
               var stored = reply.data.target ? t(targetKey(reply.data.target)) : "?";
               var status = reply.data.status ? t("status." + reply.data.status) : "?";
-              showResult(request.hit, t("search.duplicate", { id: id, target: stored, status: status }), "ok");
+              showResult(request.hit, t("search.duplicate", { id: id, target: stored, status: status }), "ok", reply.data.id, false);
             } else if (again) {
               counts.queued += 1;
               counts.duplicate = Math.max(0, counts.duplicate - 1);
-              showResult(request.hit, t("redownload.queued", { id: id }), "ok");
+              showResult(request.hit, t("redownload.queued", { id: id }), "ok", reply.data.id, true);
             } else {
               counts.queued += 1;
-              showResult(request.hit, t("search.queued", { id: id }), "ok");
+              showResult(request.hit, t("search.queued", { id: id }), "ok", reply.data.id, true);
             }
           } else {
             counts.failed += 1;

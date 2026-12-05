@@ -1327,15 +1327,27 @@
   var jobsLoading = false;
   var jobsLoadFailed = false;
 
+  /* The jobs the poll asks for: the 50 newest, or the most the route gives (200) while the search page
+     shows the status of the hits it downloaded (#158), so a big selection is all in the answer. */
+  var JOBS_LIMIT = 50;
+  var JOBS_LIMIT_TRACKING = 200;
+
   function pollJobs() {
     if (jobsLoading) return;
     jobsLoading = true;
-    api("/api/jobs?limit=50", { credentials: "same-origin", headers: { "Accept": "application/json" } })
+    var tracking = !!(searchPage && searchPage.tracking && searchPage.tracking());
+    var limit = tracking ? JOBS_LIMIT_TRACKING : JOBS_LIMIT;
+    api("/api/jobs?limit=" + limit, { credentials: "same-origin", headers: { "Accept": "application/json" } })
       .then(function (response) {
         if (!response.ok) throw new Error("status " + response.status);
         return response.json();
       })
-      .then(function (data) { jobsData = data; jobsLoadFailed = false; })
+      .then(function (data) {
+        jobsData = data;
+        jobsLoadFailed = false;
+        // only an answer to the poll that asked for enough jobs may end the tracking of a hit
+        if (tracking && searchPage && searchPage.onJobs && data && Array.isArray(data.jobs)) searchPage.onJobs(data.jobs);
+      })
       .catch(function () { jobsLoadFailed = true; })
       .then(function () { jobsLoading = false; renderJobsMini(); });
   }
