@@ -476,7 +476,7 @@
        is downloaded through the podcast flow; the page names it by {source, item_id} only. */
     function attachEpisodes(hit, hitId, item, host) {
       var panelId = "search-episodes-" + hitId;
-      var toggle = el("button", "ghost small search-episodes-toggle");
+      var toggle = el("button", "search-group-toggle search-episodes-toggle");
       toggle.type = "button";
       toggle.id = "search-episodes-toggle-" + hitId;
       toggle.setAttribute("aria-expanded", "false");

@@ -194,7 +194,7 @@ Stage The Search Answers
     Stage Answer    /api/search/download    200    ${first}    method=POST
     Reload Page
     Wait Until Element Is Visible    id:search    timeout=15s
-    Wait Until Keyword Succeeds    10s    0.5s    Element Should Contain    id:search-options-summary    sources
+    Wait For The Search Sources
     Use English
 
 Select The Four Pictures And Download
@@ -208,7 +208,7 @@ Select The Four Pictures And Download
     Stage Answer    /api/search/download    201    ${NEW_PIC}    method=POST
     Reload Page
     Wait Until Element Is Visible    id:search    timeout=15s
-    Wait Until Keyword Succeeds    10s    0.5s    Element Should Contain    id:search-options-summary    sources
+    Wait For The Search Sources
     Use English
     Search For Pictures
     Click Button    id:search-group-pics-select

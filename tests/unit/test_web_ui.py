@@ -3010,7 +3010,7 @@ def test_the_csp_still_allows_only_the_apps_own_pictures(client):
 def test_the_podcast_actions_are_existing_row_buttons_and_no_new_size_or_frame():
     for classes in (
         '"ghost small search-subscribe-button"',
-        '"ghost small search-episodes-toggle"',
+        '"search-group-toggle search-episodes-toggle"',
         '"ghost small search-episodes-more"',
     ):
         assert classes in SEARCH_JS, classes

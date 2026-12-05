@@ -73,8 +73,8 @@ On A Phone The Menu Button Is At The Top Left And The Language Corner At The Bot
         ${violations}=    Design Violations    phone    corners-${path}
         ${corners}=    Evaluate    [v for v in $violations if v.startswith("corners:")]
         Should Be Empty    ${corners}    msg=${path}: ${corners}
-        ${lang}=    Bounding Box    id:lang
-        Should Be True    ${lang}[x] <= 24    msg=The language picker is ${lang}[x] px from the left on ${path}.
+        ${foot}=    Bounding Box    css:.sidebar-foot
+        Should Be True    ${foot}[x] <= 24    msg=The language corner is ${foot}[x] px from the left on ${path}.
     END
     Go To    ${BASE_URL}/search
     Wait Until Element Is Visible    id:search-options-toggle

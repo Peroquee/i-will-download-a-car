@@ -420,7 +420,7 @@ number of episodes, last update, the link to the source), a description, and a l
   is replaced by the plain text "Subscribed" (`.search-subscribed`, a tick and a semibold 12 px text,
   as high as the button it replaces). The result line under the row says what happened, with the
   texts of the subscription pages.
-- **Episodes** (`ghost small`, the arrow of the search toggles) opens the list of the newest 5
+- **Episodes** (the plain `search-group-toggle` text with the arrow, #157) opens the list of the newest 5
   episodes under the show, indented and separated by spacing (no line, #139); **+20 more** (`ghost small`) adds 20 per
   click until the list ends. An episode is a picture row like a hit's: its own picture or the show's,
   the duration badge, the **download icon** (the `search-thumb-download` variant, no new one) and a
