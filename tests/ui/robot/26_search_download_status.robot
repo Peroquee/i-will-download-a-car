@@ -69,6 +69,13 @@ The Status Says
     [Arguments]    ${text}
     Wait Until Keyword Succeeds    20s    0.5s    Element Should Contain    ${HIT_TEXT}    ${text}
 
+The Line Is Red With Try Again
+    [Documentation]    A failed capture must show the red line and its button, not the screen of an earlier step.
+    ${class}=    Get Element Attribute    ${BUNNY}//*[contains(@class,'search-hit-progress')]    class
+    Should Contain    ${class}    is-failed
+    Element Should Be Visible    ${HIT_RETRY}
+    Element Should Not Contain    ${HIT_TEXT}    Already downloaded
+
 The Bar Is Sliding
     ${class}=    Get Element Attribute    ${HIT_BAR}    class
     Should Contain    ${class}    indeterminate
@@ -117,7 +124,7 @@ A Failed Hit Names The Reason And Try Again Asks For The Job Again
     Stage Answer    /api/jobs/${JOB_ID}/retry    200    {"id": ${JOB_ID}, "status": "queued"}    method=POST
     Download The Bunny Hit
     The Status Says    failed: The source said no
-    Element Should Be Visible    ${HIT_RETRY}
+    The Line Is Red With Try Again
     The Line Obeys The Design Guard    desktop    search-download-failed
     ${again}=    Job Answer    queued
     Change Staged Answer    /api/jobs?limit    ${again}
@@ -163,6 +170,11 @@ On A Phone The Status Line Fits And Reduced Motion Stops The Slide
     ...    return getComputedStyle(Array.from(document.querySelectorAll('.search-hit-bar-fill')).filter(function (n) { return n.offsetParent !== null; })[0]).animationName
     Should Be Equal    ${still}    none    msg=The bar slides although the user asked for reduced motion.
     Capture Page Screenshot    screenshots/phone-search-download-reduced-motion.png
+    ${failed}=    Job Answer    failed    error=The source said no
+    Change Staged Answer    /api/jobs?limit    ${failed}
+    The Status Says    failed: The source said no
+    The Line Is Red With Try Again
+    The Line Obeys The Design Guard    phone    search-download-failed
     [Teardown]    Run Keywords    Prefer Reduced Motion    ${FALSE}    AND    Close The Phone
 
 *** Keywords ***
