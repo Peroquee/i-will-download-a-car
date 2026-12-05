@@ -572,6 +572,8 @@ class YtpBrowser:
             "noSeparators": rules.get("noSeparators", []),
             "dialogs": rules.get("dialogs"),
             "thumbs": rules.get("thumbs"),
+            "plain": rules.get("plain"),
+            "corners": rules.get("corners"),
             "variants": rules["variants"][kind],
         }
         script = (

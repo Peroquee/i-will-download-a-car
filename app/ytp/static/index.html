@@ -147,15 +147,13 @@
                  autocomplete="off" data-i18n-placeholder="search.placeholder">
         </div>
         <div id="search-options" class="search-options">
-          <button type="button" id="search-options-toggle" class="ghost search-options-toggle"
+          <button type="button" id="search-options-toggle" class="search-group-toggle search-options-toggle"
                   aria-expanded="false" aria-controls="search-options-panel">
             <span class="search-options-arrow" aria-hidden="true"></span>
-            <span class="search-options-label" data-i18n="search.options"></span>
-            <span id="search-options-summary" class="search-options-summary"></span>
+            <span class="search-options-label" data-i18n="search.sources"></span>
           </button>
           <p id="search-sources-error" class="error" role="status"></p>
-          <fieldset id="search-options-panel" class="panel search-sources-panel" hidden>
-            <legend class="field" data-i18n="search.sources"></legend>
+          <fieldset id="search-options-panel" class="search-sources-panel" aria-labelledby="search-options-toggle" hidden>
             <div id="search-sources" class="search-sources"></div>
           </fieldset>
         </div>
@@ -1588,10 +1586,6 @@
     "search.label": "Suchbegriff",
     "search.placeholder": "Titel eingeben",
     "search.sources": "Quellen",
-    "search.options": "Suchoptionen",
-    "search.options_summary": "{n} Quellen",
-    "search.options_summary_one": "{n} Quelle",
-    "search.options_summary_none": "Keine Quelle",
     "search.source_off": "Von der Verwaltung ausgeschaltet",
     "search.submit": "Suchen",
     "search.query_length": "Bitte 2 bis 120 Zeichen eingeben.",
@@ -2534,10 +2528,6 @@
     "search.label": "Search text",
     "search.placeholder": "Enter a title",
     "search.sources": "Sources",
-    "search.options": "Search options",
-    "search.options_summary": "{n} sources",
-    "search.options_summary_one": "{n} source",
-    "search.options_summary_none": "No source",
     "search.source_off": "Switched off by an admin",
     "search.submit": "Search",
     "search.query_length": "Please enter 2 to 120 characters.",

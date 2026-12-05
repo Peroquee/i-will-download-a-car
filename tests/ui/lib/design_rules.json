@@ -200,5 +200,22 @@
   "icon": ".search-thumb-download",
   "cornerTolerance": 2,
   "why": "the bigger centred icon (#139) and the duration badge must not meet, on a phone either (#140)"
+ },
+ "plain": {
+  "selectors": [
+   "#search [aria-expanded]",
+   "#search-options",
+   "#search-options-panel"
+  ],
+  "why": "disclosure toggles and panels of the search page are plain text with an arrow: no border, no fill (#157)"
+ },
+ "corners": {
+  "menu": "#menu-open",
+  "foot": ".sidebar-foot",
+  "page": ".wrap",
+  "phoneBelow": 800,
+  "edge": 24,
+  "why": "on a phone the menu button is at the top left, and the language picker and the VPN dot are in the bottom left corner on every page, not over the content (#157)",
+  "layout": ".layout"
  }
 }

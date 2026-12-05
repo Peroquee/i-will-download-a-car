@@ -1888,8 +1888,7 @@ def test_every_key_the_search_uses_exists_in_both_languages():
         "search.kind_torrent", "search.kind_torrent_one", "search.kind_direct",
         "search.kind_direct_one", "search.kind_youtube", "search.kind_youtube_one",
         "field.title", "field.year", "field.show", "field.season", "field.episode",
-        "search.group_counter", "search.group_counter_more", "search.options",
-        "search.options_summary", "search.options_summary_one", "search.options_summary_none",
+        "search.group_counter", "search.group_counter_more", "search.sources",
         "search.group_select", "search.group_more", "search.group_all",
         "search.group_cancel", "search.group_loading", "search.group_progress",
         "search.group_loaded", "search.group_done", "search.group_stopped",
@@ -2724,8 +2723,10 @@ def test_the_sources_sit_in_a_closed_collapsible_panel_with_a_labelled_button():
     assert re.search(r"\bhidden\b", panel), "the panel starts hidden"
     inside = section[section.index(panel) :]
     assert 'id="search-sources"' in inside.split("</fieldset>")[0], "the checkboxes are in it"
-    assert 'data-i18n="search.options"' in section
-    assert 'id="search-options-summary"' in section
+    assert 'data-i18n="search.sources"' in section, "the button says only 'Sources' (#157)"
+    assert "search-options-summary" not in section, "no count or hint next to it (#157)"
+    assert 'class="search-group-toggle ' in button, "plain text with a chevron, not a framed button"
+    assert "<legend" not in section, "no divider line over the panel (#157)"
 
 
 def test_the_source_error_stays_visible_while_the_panel_is_closed():
@@ -2736,16 +2737,18 @@ def test_the_source_error_stays_visible_while_the_panel_is_closed():
 
 def test_the_options_texts_exist_in_both_languages():
     t = translations(HTML)
-    keys = ("search.options", "search.options_summary", "search.options_summary_one",
-            "search.options_summary_none", "search.group_counter", "search.group_counter_more")  # fmt: skip
+    keys = ("search.sources", "search.group_counter", "search.group_counter_more")
     for key in keys:
         assert key in t["de"], key
         assert key in t["en"], key
         assert sorted(re.findall(r"\{(\w+)\}", t["de"][key])) == sorted(
             re.findall(r"\{(\w+)\}", t["en"][key])
         ), key
-    assert t["de"]["search.options"] == "Suchoptionen"
-    assert t["en"]["search.options"] == "Search options"
+    assert t["de"]["search.sources"] == "Quellen"
+    assert t["en"]["search.sources"] == "Sources"
+    assert not [k for k in t["de"] if k.startswith("search.options")], (
+        "the count and its texts are gone (#157)"
+    )
     assert t["de"]["search.group_counter"] == "{n} von {total}"
     assert t["en"]["search.group_counter"] == "{n} of {total}"
     assert t["de"]["search.group_counter_more"] == "{n} · weitere verfügbar"

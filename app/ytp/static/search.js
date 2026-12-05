@@ -20,7 +20,7 @@
    those slices (the server paces the source) up to the cap it reports, and the user can stop it.
    The licence is not shown: the app is private.
 
-   Since #104 the page is compact: the sources sit in a collapsible "Search options" panel, a hit
+   Since #104 the page is compact: the sources sit in a collapsible "Sources" panel, a hit
    is one line (checkbox, title, small meta, Download), the target and the metadata fields appear
    under the row only after "Download", and each source is a card with a counter ("50 of 1,234")
    and its "load more" buttons at the end of the card. */
@@ -38,7 +38,7 @@
     var sources = null;        // the last /api/search/sources answer
     var sourcesFailed = false;
     var renderedSources = false;
-    var optionsOpen = false;   // the "Search options" panel (closed by default)
+    var optionsOpen = false;   // the "Sources" panel (closed by default)
     var groups = null;         // null = no search yet; else one entry per source with hits or a warning
     var lastQuery = "";        // the query the groups came from (the input may have been edited since)
     var groupRuntime = {};     // source name -> the DOM nodes of its group
@@ -151,7 +151,8 @@
     function renderOptions() {
       Collapse.set($("search-options-toggle"), $("search-options-panel"), optionsOpen);
       $("search-options").className = "search-options" + (optionsOpen ? " open" : "");
-      $("search-options-summary").textContent = L.searchOptionsSummary(checkedNames().length, t);
+      /* No visible count (#157); tests and scripts read how many sources are ticked from here. */
+      $("search-options-toggle").setAttribute("data-count", String(checkedNames().length));
     }
 
     function setOptionsOpen(open) {

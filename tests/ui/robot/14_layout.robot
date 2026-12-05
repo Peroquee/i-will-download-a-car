@@ -58,6 +58,38 @@ On A Phone The Navigation Is Touchable And The Page Does Not Scroll Sideways
         Page Should Not Scroll Sideways    ${path}    360
     END
 
+On A Phone The Menu Button Is At The Top Left And The Language Corner At The Bottom Left Of Every Page
+    [Documentation]    #157: the menu button sits at the top left (as on most websites), the language picker and the
+    ...    VPN dot at the bottom left, on every page and not over its last row; the audit's `corners` rule says
+    ...    it, and a picture of the search page's bottom is kept. The menu opens with Enter and closes with Esc.
+    [Tags]    c43
+    [Teardown]    Close The Phone
+    Open A Phone    360    740
+    FOR    ${path}    IN    /    /#subscriptions    /search    /dashboard    /settings
+        Go To    ${BASE_URL}${path}
+        Wait Until Element Is Visible    id:menu-open
+        Wait Until Element Is Not Visible    id:js-warning
+        Execute Javascript    window.scrollTo(0, document.body.scrollHeight)
+        ${violations}=    Design Violations    phone    corners-${path}
+        ${corners}=    Evaluate    [v for v in $violations if v.startswith("corners:")]
+        Should Be Empty    ${corners}    msg=${path}: ${corners}
+        ${lang}=    Bounding Box    id:lang
+        Should Be True    ${lang}[x] <= 24    msg=The language picker is ${lang}[x] px from the left on ${path}.
+    END
+    Go To    ${BASE_URL}/search
+    Wait Until Element Is Visible    id:search-options-toggle
+    Execute Javascript    window.scrollTo(0, document.body.scrollHeight)
+    Capture Page Screenshot    screenshots/phone-corner-bottom-left.png
+    Execute Javascript    window.scrollTo(0, 0)
+    Set Focus To Element    id:menu-open
+    Press Keys    None    ENTER
+    Wait Until Keyword Succeeds    5s    0.2s    Element Attribute Value Should Be    id:menu-open    aria-expanded    true
+    Wait Until Element Is Visible    id:topnav
+    Capture Page Screenshot    screenshots/phone-menu-top-left.png
+    Press Keys    None    ESCAPE
+    Wait Until Keyword Succeeds    5s    0.2s    Element Attribute Value Should Be    id:menu-open    aria-expanded    false
+    Element Should Not Be Visible    id:topnav
+
 The Storage Bar Draws Its Segments In A Real Browser
     [Documentation]    The CSP (`style-src 'self'`) blocks inline style attributes: a width written with
     ...    setAttribute("style") would be ignored and every segment would stay empty, which jsdom cannot

@@ -108,24 +108,11 @@ def test_the_counter_says_n_of_total_or_n_with_more_or_just_n(loaded, total, mor
     assert run_node(script) == expected
 
 
-@needs_node
-def test_the_options_summary_counts_the_ticked_sources():
-    script = (
-        "(function(){function t(k,v){return k+(v?':'+v.n:'');}"
-        "return [0,1,2,5].map(function(n){return L.searchOptionsSummary(n,t);});})()"
-    )
-    assert run_node(script) == [
-        "search.options_summary_none", "search.options_summary_one:1",
-        "search.options_summary:2", "search.options_summary:5",
-    ]  # fmt: skip
-
-
 # --- the options panel --------------------------------------------------------------------------
 
 PANEL = [
     {"read": "#search-options-toggle"},
     {"read": "#search-options-panel"},
-    {"read": "#search-options-summary"},
     {"read": "#search-options"},
 ]
 
@@ -135,7 +122,7 @@ def panel_read(out, key):
 
 
 @needs_node
-def test_the_options_panel_is_closed_at_first_and_says_how_many_sources_are_on():
+def test_the_options_panel_is_closed_at_first_and_the_toggle_counts_the_sources_without_showing_a_number():
     out = page(
         "/search",
         answers={"/api/search/sources": sources_of("alpha", "beta", "gamma")},
@@ -146,7 +133,8 @@ def test_the_options_panel_is_closed_at_first_and_says_how_many_sources_are_on()
     assert toggle["attrs"]["aria-expanded"] == "false"
     assert toggle["attrs"]["aria-controls"] == "search-options-panel"
     assert out["reads"]["#search-options-panel"]["hidden"] is True
-    assert out["reads"]["#search-options-summary"]["text"] == "3 sources"
+    assert toggle["attrs"]["data-count"] == "3"
+    assert toggle["text"].strip() == "Sources"  # only the word: no count, no hint (#157)
     assert "open" not in out["reads"]["#search-options"]["cls"].split()
 
 
@@ -174,16 +162,9 @@ def test_the_toggle_opens_and_closes_the_panel_and_keeps_aria_expanded_in_step()
 
 
 @needs_node
-@pytest.mark.parametrize(
-    ("language", "two", "one", "none"),
-    [
-        ("en-GB", "2 sources", "1 source", "No source"),
-        ("de-DE", "2 Quellen", "1 Quelle", "Keine Quelle"),
-    ],
-)
-def test_the_summary_follows_the_ticks_and_the_language(language, two, one, none):
+def test_the_count_on_the_toggle_follows_the_ticks_and_shows_nothing():
     answers = {"/api/search/sources": sources_of("alpha", "beta")}
-    sums = []
+    counts = []
     for steps in (
         [],
         [{"check": "#search-sources input", "nth": 1, "value": False},
@@ -195,15 +176,12 @@ def test_the_summary_follows_the_ticks_and_the_language(language, two, one, none
             {"fire": "#search-sources input", "nth": 0, "type": "change"},
         ],
     ):  # fmt: skip
-        out = page(
-            "/search",
-            language=language,
-            answers=answers,
-            steps=[*steps, {"read": "#search-options-summary"}],
-        )
+        out = page("/search", answers=answers, steps=[*steps, {"read": "#search-options-toggle"}])
         assert out["errors"] == [], out["errors"]
-        sums.append(out["reads"]["#search-options-summary"]["text"])
-    assert sums == [two, one, none]
+        read = out["reads"]["#search-options-toggle"]
+        assert read["text"].strip() == "Sources"
+        counts.append(read["attrs"]["data-count"])
+    assert counts == ["2", "1", "0"]
 
 
 @needs_node

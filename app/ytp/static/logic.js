@@ -776,12 +776,6 @@
     return more ? t("search.group_counter_more", { n: n }) : n;
   }
 
-  /* The line next to "Search options" while the panel is closed: how many sources are ticked. */
-  function searchOptionsSummary(count, t) {
-    if (!count) return t("search.options_summary_none");
-    return t(count === 1 ? "search.options_summary_one" : "search.options_summary", { n: count });
-  }
-
   /* A selection key for a hit: a source and item id are unique in one result list. */
   function searchSelectionKey(hit) {
     return String(hit && hit.source != null ? hit.source : "") + "\u0000" +
@@ -1577,7 +1571,6 @@
     searchDate: searchDate,
     searchMeta: searchMeta,
     searchCounter: searchCounter,
-    searchOptionsSummary: searchOptionsSummary,
     searchSelectionKey: searchSelectionKey,
     relativeDate: relativeDate,
     compactCount: compactCount,

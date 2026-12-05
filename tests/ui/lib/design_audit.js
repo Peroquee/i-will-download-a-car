@@ -17,6 +17,9 @@
  *   separator a hit (`allowed.noSeparators`) still draws a separator line of its own (#139);
  *   wrap     the buttons of a `.row-actions` line are not in one line;
  *   thumb    a picture's duration badge is not in its bottom right corner or covers its download icon;
+ *   plain    a disclosure toggle or panel of the search page (`allowed.plain`) has a border or a fill (#157);
+ *   corners  on a phone the menu button is not at the top left, or the language picker and VPN dot (the
+ *            sidebar's foot) are not in the bottom left corner, or they lie over the page (#157);
  *   dialog   an open dialog (`allowed.dialogs`) is not centred, not 10 vh from the top, not rounded,
  *            has no close button in its header, a footer whose buttons are not on the right, or
  *            sits on the bottom edge (#140).
@@ -230,6 +233,64 @@
       }
     });
   });
+
+  /* The search page's disclosure toggles and panels are plain text with an arrow, never a box (#157). */
+  if (allowed.plain) {
+    allowed.plain.selectors.forEach(function (selector) {
+      Array.prototype.forEach.call(document.querySelectorAll(selector), function (item) {
+        if (!visible(item)) return;
+        var style = getComputedStyle(item);
+        var drawn = ["Top", "Right", "Bottom", "Left"].filter(function (side) {
+          return px(style["border" + side + "Width"]) > 0 && style["border" + side + "Style"] !== "none";
+        });
+        var filled = style.backgroundColor !== "rgba(0, 0, 0, 0)" && style.backgroundColor !== "transparent";
+        if (drawn.length || filled) {
+          found.push("plain: " + describe(item) + " is drawn as a box or line (" +
+            (drawn.length ? "border " + drawn.join("/") : "") + (filled ? " fill " + style.backgroundColor : "") +
+            "), it must be plain text with an arrow");
+        }
+      });
+    });
+  }
+
+  /* The corners (#157): the menu button top left on a phone; the language picker and VPN dot bottom left
+     on every page, and never over the page's content. */
+  var corners = allowed.corners;
+  if (corners) {
+    var vwidth = document.documentElement.clientWidth;
+    var vheight = window.innerHeight;
+    var phoneView = vwidth < corners.phoneBelow;
+    var menu = document.querySelector(corners.menu);
+    if (phoneView && menu && visible(menu)) {
+      var m = menu.getBoundingClientRect();
+      var layout = document.querySelector(corners.layout);
+      var layoutTop = layout ? layout.getBoundingClientRect().top : 0; /* the alert and update strips sit above it */
+      if (m.left > corners.edge || m.top - layoutTop > corners.edge * 2) {
+        found.push("corners: the menu button is " + Math.round(m.left) + " px from the left and " + Math.round(m.top - layoutTop) +
+          " px from the top of the page, not at the top left");
+      }
+    }
+    var foot = document.querySelector(corners.foot);
+    if (foot && visible(foot)) {
+      var f = foot.getBoundingClientRect();
+      var pageBox = document.querySelector(corners.page);
+      var pageBottom = pageBox ? pageBox.getBoundingClientRect().bottom : 0;
+      if (f.left > corners.edge * 2) {
+        found.push("corners: the language picker and VPN dot start " + Math.round(f.left) + " px from the left, not in the left corner");
+      }
+      if (phoneView) {
+        var docBottom = document.documentElement.scrollHeight;
+        if (docBottom - (f.bottom + window.scrollY) > corners.edge) {
+          found.push("corners: the language picker and VPN dot are not the last row at the bottom of the page");
+        }
+        if (f.top < pageBottom - 1) {
+          found.push("corners: the language picker and VPN dot lie over the page's content");
+        }
+      } else if (vheight - f.bottom > corners.edge * 2 || f.bottom > vheight) {
+        found.push("corners: the language picker and VPN dot are not in the bottom left corner of the screen");
+      }
+    }
+  }
 
   /* The focus the script moved to a text (a status line) shows no ring: only real controls do. */
   var focused = document.activeElement;

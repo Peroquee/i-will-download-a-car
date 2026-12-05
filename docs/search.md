@@ -38,9 +38,9 @@ direct-download worker through the VPN proxy. The result lands in the normal Jel
 The page is the fourth view of the app (`GET /search`, the *Suche*/*Search* item in the
 navigation) and needs the same login as everything else.
 
-1. Tick the sources to ask. They sit in the collapsible *Suchoptionen* panel (closed at first; a
-   button with `aria-expanded`, the arrow turns when it is open, and while it is closed it says
-   how many sources are on, e.g. "3 Quellen"). On a computer the sources are a wrapping row.
+1. Tick the sources to ask. They sit in the collapsible *Quellen* panel (closed at first; the toggle
+   is only the word and an arrow, with `aria-expanded`; the arrow turns when it is open; no box, no
+   line and no count). On a computer the sources are a wrapping row.
    Every source that is on by default is pre-ticked; YouTube and The Pirate Bay are off until an
    admin enables them. A source an admin switched off stays visible but disabled, with "Von der
    Verwaltung ausgeschaltet" next to it.
