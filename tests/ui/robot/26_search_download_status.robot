@@ -12,7 +12,7 @@ Test Setup        Forget The Last Case
 Test Teardown     Finish The Case
 
 *** Variables ***
-${JOB_ID}         9501
+${JOB_ID}         ${9501}
 ${BUNNY}          xpath=//li[contains(@class,'search-hit')][contains(.,'Big Buck Bunny')]
 ${HIT_TEXT}       ${BUNNY}//*[contains(@class,'search-hit-progress-text')]
 ${HIT_BAR}        ${BUNNY}//*[contains(@class,'search-hit-bar')]
