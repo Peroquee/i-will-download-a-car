@@ -44,6 +44,8 @@ Stage One Job
 
 Job Answer
     [Arguments]    ${status}    ${progress}=${None}    ${error}=${None}
+    # the job list sends the percent as a number
+    ${progress}=    Evaluate    None if $progress is None else int($progress)
     ${job}=    Create Dictionary    id=${JOB_ID}    type=youtube    kind=youtube    label=Big Buck Bunny    status=${status}
     ...    progress=${progress}    error=${error}    note=${None}    can_retry=${{ $status == 'failed' }}
     ...    can_redownload=${{ $status == 'done' }}    can_cancel=${{ $status == 'queued' }}    shared=${FALSE}    dismissed=${FALSE}
