@@ -24,7 +24,7 @@ Open The Search Page
     Wait Until Element Is Not Visible    id:js-warning
     Use English
     Wait Until Element Is Visible    id:search-options-toggle
-    Wait Until Keyword Succeeds    10s    0.5s    Element Should Contain    id:search-options-summary    sources
+    Wait For The Search Sources
 
 Search For A Programme
     Input Text    id:search-query    sendungsuche

@@ -92,12 +92,28 @@ The switch of the input page (YouTube / Magnet / Podcast) is **exactly as high a
 segment is the "Auswahl" look above. The guard counts the switch as a `ghost` button in the
 `sameheight` check (`heightLike` in `design_rules.json`).
 
+## Where things sit on every page (#157)
+
+- **No boxes around content.** Rule 2 holds for the search page without exception: no rounded
+  border or box around an option, a panel, a hint or a result group. Form controls (buttons, fields)
+  keep their look; everything that only opens or closes something is plain text with an arrow.
+- **The menu button is at the top left on a phone**, before the logo, as on most websites, and in
+  the same place on every page (`.nav-menu`, grid area `menu`). The open panel hangs under it. The
+  guard's `corners` rule checks it on every phone screen.
+- **The language picker and the VPN dot are in the bottom left corner on every page**, on a computer
+  as the foot of the fixed sidebar, on a phone as the last row of the page: the page is at least
+  one screen high, so the corner is at the bottom of the screen when the page is short and at the end
+  of the content when it is long. It never lies over content or the last row of a list (a fixed
+  corner would hide rows while scrolling). The guard checks the position and that it is not over the page.
+
 ## Collapsible sections (the search results, #130)
 
 A section that can be closed (the options of the search, every source of the results) has **one
-toggle**: a real button with the drawn arrow of "Search options" (`.search-options-arrow`, pointing
-right when closed, down when open), `aria-expanded` and `aria-controls`. "Search options" is a
-`ghost` button; a source's name is the plain `search-group-toggle` text variant below (#139). The
+toggle**: a real button with the drawn arrow (`.search-options-arrow`, pointing right when
+closed, down when open), `aria-expanded` and `aria-controls`. Every toggle on the search page is the
+plain `search-group-toggle` text variant below (#139, #157): the options toggle is only the word
+"Sources" (Quellen) with the arrow, no box, no fill, no divider line over the panel, and no count
+or hint next to it. The
 name of the section is the button's label (in a source it sits inside the heading), so a click on
 the name or the arrow toggles. Rules:
 
@@ -112,7 +128,9 @@ the name or the arrow toggles. Rules:
 - A source header's name is **clickable text, not a button-looking control (#139)**: no border and
   no fill, just the chevron and the name. It is still a real `<button>` with `aria-expanded`, the
   normal focus ring and Enter/Space. This is the `search-group-toggle` variant above, only for this
-  button. The "Search options" toggle is not a source header and stays a `ghost` button.
+  button. The options toggle ("Sources") uses the same variant (#157). The guard's `plain` rule fails
+a disclosure toggle or panel of the search page (`#search [aria-expanded]`, `#search-options`,
+`#search-options-panel`) that has a border or a fill.
 - The hidden part is `hidden` (and `inert` after the closing animation) and nothing is removed: a
   selection inside stays and counts. A new search opens everything again; the state is not
   remembered.
@@ -127,7 +145,7 @@ border, no card. The group's text wraps on a phone (the header is a 44 px touch 
 stay inside 360 px, and Tab / Enter / Space work as on any section. The guard screens are
 `search-season-group`, `-selected` and `-collapsed`.
 
-**Every disclosure animates the same way (#139).** "Search options", a source section, the
+**Every disclosure animates the same way (#139).** the search page's "Sources", a source section, the
 episodes of a podcast and the navigation's sub-menu all use
 one helper (`app/ytp/static/collapse.js`): the panel's height and opacity change over 180 ms
 ease-out, and its chevron rotates over the same time. While it runs the panel carries
@@ -402,7 +420,7 @@ number of episodes, last update, the link to the source), a description, and a l
   is replaced by the plain text "Subscribed" (`.search-subscribed`, a tick and a semibold 12 px text,
   as high as the button it replaces). The result line under the row says what happened, with the
   texts of the subscription pages.
-- **Episodes** (`ghost small`, the arrow of "Search options") opens the list of the newest 5
+- **Episodes** (the plain `search-group-toggle` text with the arrow, #157) opens the list of the newest 5
   episodes under the show, indented and separated by spacing (no line, #139); **+20 more** (`ghost small`) adds 20 per
   click until the list ends. An episode is a picture row like a hit's: its own picture or the show's,
   the duration badge, the **download icon** (the `search-thumb-download` variant, no new one) and a
@@ -547,6 +565,9 @@ and the question "download again" in the dialog and in the job list (#138):
 - **focusring**: the focused element is no control but shows a focus ring;
 - **surface**: a visible navigation surface (`.sidebar`, the phone's open `.topnav`) is not lighter
   than the page's background;
+- **plain**: a disclosure toggle or panel of the search page has a border or a fill (#157);
+- **corners**: on a phone the menu button is not at the top left, or the language picker and VPN dot
+  are not in the bottom left corner or lie over the page (#157);
 - **sticky**: a source header (`.search-group-head`) is not `position: sticky` at `top: 0`, or has
   no opaque background of its own (#139);
 - **separator**: a hit (`#search-results .search-hit`, `.search-episode`) still draws a border of

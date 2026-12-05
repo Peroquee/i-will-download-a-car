@@ -11,9 +11,9 @@ Open Search Page
     Wait Until Element Is Visible    id:search
     Wait Until Element Is Not Visible    id:js-warning
     Use English
-    # The sources sit in a panel that is closed at first (#104); the summary says when they are loaded.
+    # The sources sit in a panel that is closed at first (#104); `data-count` of the toggle says when they are loaded.
     Wait Until Element Is Visible    id:search-options-toggle
-    Wait Until Keyword Succeeds    10s    0.5s    Element Should Contain    id:search-options-summary    sources
+    Wait For The Search Sources
 
 Group Should Hold Hits
     [Arguments]    ${source}    ${count}
@@ -108,7 +108,9 @@ The Search Shows Three Hits And Warns About The Failing Source
     Should Be Equal As Integers    ${boxes}    9
     Element Attribute Value Should Be    id:search-options-toggle    aria-expanded    false
     Element Should Not Be Visible    id:search-options-panel
-    Element Text Should Be    id:search-options-summary    7 sources
+    Element Attribute Value Should Be    id:search-options-toggle    data-count    7
+    Page Should Not Contain Element    css:.search-options-summary
+    Element Text Should Be    css:#search-options-toggle .search-options-label    Sources
     Open The Search Options
     ${disabled}=    Get Element Count    css:#search-sources input:disabled
     Should Be Equal As Integers    ${disabled}    2
@@ -321,11 +323,10 @@ Load All Gets Every Hit Of A Source And Select All Takes Them
     [Tags]    c43
     Input Text    id:search-query    viele
     Open The Search Options
-    Element Should Not Be Visible    id:search-options-summary
     Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='archive']
     Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='slow']
     Click Button    id:search-options-toggle
-    Element Text Should Be    id:search-options-summary    5 sources
+    Element Attribute Value Should Be    id:search-options-toggle    data-count    5
     Press Key    id:search-query    \\13
     Wait Until Keyword Succeeds    20s    0.5s    Group Should Hold Hits    many    10
     Wait For The Search To Finish
@@ -352,11 +353,10 @@ The Options Panel Opens And Closes
     [Tags]    c43
     Element Attribute Value Should Be    id:search-options-toggle    aria-expanded    false
     Element Should Not Be Visible    id:search-options-panel
-    Element Should Be Visible    id:search-options-summary
+    Element Should Be Visible    id:search-options-toggle
     Click Button    id:search-options-toggle
     Element Attribute Value Should Be    id:search-options-toggle    aria-expanded    true
     Wait Until Element Is Visible    id:search-options-panel
-    Element Should Not Be Visible    id:search-options-summary
     Click Button    id:search-options-toggle
     Element Attribute Value Should Be    id:search-options-toggle    aria-expanded    false
     Wait Until Element Is Not Visible    id:search-options-panel
@@ -382,6 +382,24 @@ The Options Panel Works With The Keyboard And Lays The Sources Out In A Row
     Click Button    id:search-options-toggle
     # The arrow turns with a short transition: wait for the end value, not the first frame.
     Wait Until Keyword Succeeds    5s    0.1s    Arrow Should Differ From    ${closed}
+
+# #157: the toggle is only the word "Sources" with an arrow, no box and no divider line; Tab reaches it.
+The Options Toggle Is Plain Text Reached With Tab
+    [Tags]    c43
+    Element Text Should Be    css:#search-options-toggle .search-options-label    Sources
+    ${style}=    Execute Javascript
+    ...    var s = getComputedStyle(document.getElementById('search-options-toggle')); return [s.borderTopWidth, s.backgroundColor].join('|')
+    Should Be Equal    ${style}    0px|rgba(0, 0, 0, 0)
+    Set Focus To Element    id:search-query
+    Press Keys    None    TAB
+    ${active}=    Execute Javascript    return document.activeElement.id
+    Should Be Equal    ${active}    search-options-toggle
+    Press Keys    None    ENTER
+    Wait Until Keyword Succeeds    5s    0.2s    Element Attribute Value Should Be    id:search-options-toggle    aria-expanded    true
+    ${line}=    Execute Javascript    return getComputedStyle(document.getElementById('search-options-panel')).borderTopWidth
+    Should Be Equal    ${line}    0px    msg=A divider line is drawn over the options.
+    Press Keys    None    ENTER
+    Wait Until Keyword Succeeds    5s    0.2s    Element Attribute Value Should Be    id:search-options-toggle    aria-expanded    false
 
 # A hit is one compact line: the target list and the fields appear only after "Download" (#104).
 The Target List Appears Only After Download Is Clicked
@@ -466,7 +484,7 @@ A User Without Admin Rights Can Search And Download
     Go To    ${BASE_URL}/search
     Wait Until Element Is Visible    id:search
     Element Should Be Visible    id:nav-settings
-    Wait Until Keyword Succeeds    10s    0.5s    Element Should Contain    id:search-options-summary    sources
+    Wait For The Search Sources
     Search For Bunny
     ${row}=    The Row Of A Hit    Big Buck Bunny
     Open The Download Dialog With    ${row}//button[contains(@class,'search-download')]

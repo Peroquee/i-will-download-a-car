@@ -332,6 +332,12 @@ Open Every Question And Window
     Audit The Screen    ${kind}    subscription-catalogue-paused
     Click Button    ${catalogue}//button[normalize-space(.)='Really cancel?']
     Wait Until Keyword Succeeds    20s    0.5s    Element Should Contain    ${catalogue}    · cancelled
+    # The search with its options closed (the word "Sources" and an arrow, nothing else, #157) and open.
+    Go To    ${BASE_URL}/search
+    Reload Page
+    Wait Until Element Is Visible    id:search-options-toggle    timeout=15s
+    Settle The Page
+    Audit The Screen    ${kind}    search-options-closed
     # The search with its options open.
     Go To    ${BASE_URL}/search
     Reload Page

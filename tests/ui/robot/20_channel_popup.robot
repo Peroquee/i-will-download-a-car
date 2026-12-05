@@ -22,7 +22,7 @@ Open The Search Page And The Popup
     Wait Until Element Is Not Visible    id:js-warning
     Use English
     Wait Until Element Is Visible    id:search-options-toggle
-    Wait Until Keyword Succeeds    10s    0.5s    Element Should Contain    id:search-options-summary    sources
+    Wait For The Search Sources
     Search For Bunny
     Scroll Element Into The Middle    css:.search-channel-link
     Click Button    css:.search-channel-link

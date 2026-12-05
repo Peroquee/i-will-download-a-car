@@ -82,10 +82,13 @@ html, body {
    the content sits to its right (#56, #57). */
 .layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas: "logo menu" "page page" "lang lang";
-  gap: 14px;
-  padding: 24px 16px 40px;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas: "menu logo" "page page" "lang lang";
+  grid-template-rows: auto 1fr auto;
+  min-height: 100vh;
+  min-height: 100dvh;
+  gap: 14px 0;
+  padding: 24px 16px 16px;
 }
 .sidebar { display: contents; }
 .wrap { grid-area: page; padding: 0; }
@@ -108,7 +111,11 @@ html, body {
 h1, h2, h3, h4 { font-family: inherit; }
 .page { min-width: 0; }
 .page-head { display: flex; justify-content: flex-end; margin-bottom: 12px; }
-.sidebar-foot { grid-area: lang; display: flex; align-items: center; gap: 12px; justify-self: start; align-self: end; }
+/* The language picker and the VPN dot sit in the bottom left corner on every page (#157). On a
+   phone they are the last row of the page, pushed to the bottom of the screen when the page is
+   short, so they never cover content; on a computer they are the foot of the fixed sidebar. */
+.sidebar-foot { grid-area: lang; display: flex; align-items: center; gap: 12px; justify-self: start;
+  align-self: end; }
 form { display: grid; gap: 14px; }
 .row { display: block; }
 label.field, legend.field { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; padding: 0; }
@@ -516,7 +523,8 @@ body:not([data-role="admin"]) .dash-status + .dash-summary + .dash-summary { bor
    on a computer the tree sits in the sidebar under the logo. Groups expand into sub-pages. */
 .nav-menu {
   grid-area: menu;
-  justify-self: end;
+  margin-right: 14px;   /* not a grid gap: the button is hidden while signed out */
+  justify-self: start;
   align-self: start;
   width: 44px;
   height: 44px;
@@ -651,7 +659,7 @@ body.nav-open { overflow: hidden; }
   .nav-chevron { transition: none; }
 }
 @media (min-width: 800px) {
-  .layout { display: block; padding: 0; }
+  .layout { display: block; min-height: 0; padding: 0; }
   /* Glued to the top-left corner of the screen, independent of how far the page scrolls (#57). */
   .sidebar {
     position: fixed;
@@ -786,8 +794,6 @@ body:not([data-auth="in"]) .page-head { display: none; }
 @media (prefers-reduced-motion: no-preference) {
   .search-options-arrow::before { transition: transform 180ms ease-out; }
 }
-.search-options-summary { font-size: 13px; color: var(--muted); }
-.search-options.open .search-options-summary { display: none; }
 .search-sources-panel { margin: 0; padding-top: 8px; }
 .search-sources { display: flex; flex-wrap: wrap; gap: 0 20px; }
 .search-source { align-items: center; }

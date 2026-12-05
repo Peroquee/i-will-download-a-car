@@ -694,8 +694,8 @@ builds a path from.
   screen's top-left corner, with a small icon per item and the language switch at its bottom; the
   status bars and the content sit to its right. The signed-in account is a circle with the first
   letter of the name at the top right. Each page has a large headline with its name (#58); there
-  is no page description above the content. On a phone the sidebar is a logo and a menu button
-  (☰); the button opens the same navigation tree as a panel, and the panel closes after a choice.
+  is no page description above the content. On a phone the sidebar is a menu button at the top left (☰) and the logo
+  next to it, and the language switch and VPN dot are the last row at the bottom left; the button opens the same navigation tree as a panel, and the panel closes after a choice.
 * **Navigation:** *Eingabe | Suche | Dashboard | Abonnements | Einstellungen | Anleitung* (Input |
   Search | Dashboard | Subscriptions | Settings | How to), 44 px high. *Dashboard* and *Settings*
   are expandable groups: the chevron toggles the indented sub-entries, the label opens the group's

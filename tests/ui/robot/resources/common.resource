@@ -454,6 +454,15 @@ The Visible Tile Pictures Have Arrived
     ${done}=    Execute Javascript
     ...    var n = Array.from(document.querySelectorAll('#cp-grid img')).slice(0, 4); return n.length > 0 && n.every(function (i) { return i.complete; });
     Should Be True    ${done}
+Wait For The Search Sources
+    [Documentation]    The sources have loaded: the toggle says how many are ticked (it shows no count, #157).
+    Wait Until Keyword Succeeds    10s    0.5s    Element Should Be Loaded With Sources
+
+Element Should Be Loaded With Sources
+    ${count}=    Get Element Attribute    id:search-options-toggle    data-count
+    Should Not Be Equal    ${count}    ${None}
+    Should Not Be Equal As Integers    ${count}    0
+
 Open The Search Options
     ${state}=    Get Element Attribute    id:search-options-toggle    aria-expanded
     IF    '${state}' != 'true'
