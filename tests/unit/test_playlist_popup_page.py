@@ -64,7 +64,7 @@ ANSWERS = {"POST /api/playlists/probe": probe(), VIDEOS: tiles(1, 5)}
 
 
 def run(steps, answers=None, language="en-US"):
-    out = page("/", "", language, steps=steps, answers={**ANSWERS, **(answers or {})})
+    out = page("/input", "", language, steps=steps, answers={**ANSWERS, **(answers or {})})
     assert out["errors"] == [], out["errors"]
     return out
 

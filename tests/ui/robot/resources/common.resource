@@ -60,7 +60,8 @@ Sign In As
     Input Text    id:login-user    ${name}
     Input Password    id:login-password    ${password}
     Click Button    id:login-submit
-    Wait Until Reloaded Page Shows    id:form
+    # After the sign-in `/` is the search (#160); a test that needs the input page calls `Open Input Page`.
+    Wait Until Reloaded Page Shows    id:search-form
     Wait Until Element Is Not Visible    id:js-warning
     Use English
 
@@ -79,8 +80,11 @@ Ensure Signed In As Admin
     END
 
 Open Input Page
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     Ensure Signed In As Admin
+    # (a sign-in on the way lands on the search: go to the input page again)
+    ${here}=    Run Keyword And Return Status    Element Should Be Visible    id:form
+    IF    not ${here}    Go To    ${BASE_URL}/input
     Wait Until Element Is Visible    id:form
 
 Log Out
@@ -378,7 +382,7 @@ Open A Phone
     IF    ${signed_in} and '${session}' != ''
         Give This Browser The Session    ${BASE_URL}/    ${session}
     END
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     ${lent}=    Set Variable    ${FALSE}
     IF    ${signed_in}
         ${lent}=    Run Keyword And Return Status    Wait Until Element Is Visible    id:form    timeout=8s

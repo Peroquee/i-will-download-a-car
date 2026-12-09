@@ -37,7 +37,7 @@ The Vpn Bar Opens The Vpn Part From The Dashboard
 
 The Vpn Bar Works From The Input Page Too
     [Tags]    c43
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     Wait Until Element Is Visible    id:form
     Click Element    id:vpn-indicator
     Wait Until Element Is Visible    id:dash-vpn

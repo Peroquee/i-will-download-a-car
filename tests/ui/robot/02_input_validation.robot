@@ -156,7 +156,7 @@ The Continue Arrow Stays Inside The Field On A Phone
     [Tags]    c160
     [Teardown]    Close The Phone
     Open A Phone    360    740
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     Wait Until Element Is Visible    id:form
     The Button Is Inside The Field    id:link    id:submit
     ${button}=    Bounding Box    id:submit

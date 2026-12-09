@@ -514,7 +514,7 @@ A YouTube Hit Can Be Downloaded
     # job #N, ...". Both prove the download reached the queue.
     ...    Element Should Contain    ${row}//p[contains(@class,'search-hit-result')]    job #
     The Result Names A Job Of Type    ${row}    youtube
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     Wait Until Element Is Visible    id:form
     Wait Until Keyword Succeeds    15s    0.5s    Jobs Mini Says Something
 

@@ -952,7 +952,7 @@ def test_choosing_the_media_type_shows_its_fields_and_enables_the_button(media, 
         {"read": "#dl-submit"},
         *[{"read": f'[data-dlg="type:{other}"]'} for other in sorted(others)],
     ]
-    out = page("/", steps=steps)
+    out = page("/input", steps=steps)
     assert out["errors"] == [], out["errors"]
     assert hidden(out, f'[data-dlg="type:{media}"]') is False
     assert hidden(out, '[data-dlg="priority"]') is False

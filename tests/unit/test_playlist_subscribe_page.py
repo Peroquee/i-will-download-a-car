@@ -65,7 +65,7 @@ SUB_VIDEOS = "GET /api/playlist-subscriptions/5/videos"
 
 
 def run(steps, answers=None, language="en-US"):
-    out = page("/", "", language, steps=steps, answers={**ANSWERS, **(answers or {})})
+    out = page("/input", "", language, steps=steps, answers={**ANSWERS, **(answers or {})})
     assert out["errors"] == [], out["errors"]
     return out
 

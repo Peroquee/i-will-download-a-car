@@ -28,7 +28,7 @@ On A Phone The Navigation Is Touchable And The Page Does Not Scroll Sideways
     Page Should Not Scroll Sideways    The sign-in    360
     Close Browser
     Open A Phone    360    740
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     Wait Until Element Is Visible    id:menu-open
     Element Should Not Be Visible    id:topnav
     ${menu}=    Bounding Box    id:menu-open
@@ -150,7 +150,7 @@ Separator Lines Only Sit Between Sections
     # Input page: the visible field panel of the download dialog (#140) is its first section, so it starts without
     # a line; separators are borders only, never an <hr>.
     Forget Staged Answers
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     Wait Until Element Is Visible    id:link    timeout=15s
     Open The Dialog    https://www.youtube.com/watch?v=aqz-KE-bpKQ    video
     Border Should Be None    id:dl-video    top

@@ -445,14 +445,18 @@
 
   /* Which view of the one page is wanted: "dashboard" for /dashboard, "settings" for /settings
      (and the old /accounts, which opens its Users tab), "search" for /search (#95),
-     "subscriptions" for /#subscriptions (the list of subscriptions, a view of its own), else the
-     form. */
+     "subscriptions" for /#subscriptions (the list of subscriptions, a view of its own), "input"
+     (the form for a pasted link) for /input and for the old input deep links on `/` (#download,
+     #input), else the search: it is the start page (#160). */
   function pageView(pathname, hash) {
     var path = String(pathname || "");
     if (/^\/dashboard\/?$/.test(path)) return "dashboard";
     if (/^\/(?:settings|accounts)\/?$/.test(path)) return "settings";
     if (/^\/search\/?$/.test(path)) return "search";
-    return String(hash || "") === "#subscriptions" ? "subscriptions" : "input";
+    if (/^\/input\/?$/.test(path)) return "input";
+    var anchor = String(hash || "");
+    if (anchor === "#subscriptions") return "subscriptions";
+    return anchor === "#download" || anchor === "#input" ? "input" : "search";
   }
 
   /* The settings tab the address asks for. A non-admin always gets the account tab; `/accounts`

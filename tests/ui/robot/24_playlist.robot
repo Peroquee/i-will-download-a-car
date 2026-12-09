@@ -24,7 +24,7 @@ ${CONSOLE_IGNORE}    /run/cancel - Failed to load resource: the server responded
 
 *** Keywords ***
 Open The Input Page
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     Wait Until Element Is Visible    id:link    timeout=15s
     Use English
 
@@ -204,7 +204,7 @@ On A Phone The Tiles Are Two Columns And The Toolbar And Footer Fit
     [Documentation]    360 px: two tiles per row, "Select all" and "Download (n)" inside the screen, no sideways scroll.
     [Teardown]    Close The Phone
     Open A Phone    360    740
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     Wait Until Element Is Visible    id:link    timeout=15s
     Use English
     Paste And Continue    ${PLAYLIST_LINK}

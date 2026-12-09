@@ -32,7 +32,8 @@ ${ASKED}    {"id": 9100, "type": "youtube", "kind": "youtube", "target": "youtub
 Every Page Follows The Design On A Computer
     [Documentation]    Each page and tab as the admin sees it.
     [Template]    Screen Follows The Design
-    desktop    input                /                    id:link
+    desktop    start-search         /                    id:search-query
+    desktop    input                /input               id:link
     desktop    search               /search              id:search-query
     desktop    dashboard-overview   /dashboard#overview  id:dash-overview
     desktop    dashboard-jobs       /dashboard#jobs      id:dash-jobs-view
@@ -48,7 +49,8 @@ Every Page Follows The Design On A Phone
     [Template]    Screen Follows The Design
     [Setup]       Open A Phone    360    740
     [Teardown]    Close The Phone
-    phone    input                /                    id:link
+    phone    start-search         /                    id:search-query
+    phone    input                /input               id:link
     phone    search               /search              id:search-query
     phone    dashboard-overview   /dashboard#overview  id:dash-overview
     phone    dashboard-jobs       /dashboard#jobs      id:dash-jobs-view
@@ -103,7 +105,7 @@ Every Select Is Compact And Has Only Our Own Chevron
         Settle The Page
         The Selects Follow The Rule    settings ${tab}
     END
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     Reload Page
     Open The Dialog    https://www.youtube.com/watch?v=aqz-KE-bpKQ    video
     Wait Until Keyword Succeeds    20s    0.5s    Textfield Value Should Be    id:f-yt-title    Big Buck Bunny
@@ -131,7 +133,7 @@ Every Download Dialog Follows The Design
     # No channel is followed for this part (the shared app may follow the video's already): the dialog then offers
     # the checkbox. The followed state has its own screen further down, with a staged list.
     Stage Answer    /api/subscriptions    200    {"subscriptions": []}    method=GET
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     Reload Page
     Wait Until Element Is Visible    id:link    timeout=15s
     Open The Dialog    magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa    magnet
@@ -201,7 +203,7 @@ Every Download Dialog Follows The Design
     Close The Channel Popup
     # Subscribing to a playlist (#156): the dialog's playlist variant from the popup, and the playlist's row on the
     # subscriptions page (a staged list: nothing is really subscribed), with the question and the line of its run.
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     Wait Until Element Is Visible    id:link    timeout=15s
     Input Text    id:link    https://www.youtube.com/playlist?list=PLuitestplaylist00000000000000000000
     Submit The Form
@@ -540,7 +542,7 @@ Open Every Question And Window
     Audit The Screen    ${kind}    search-channel-subscribe-dialog
     Close The Search Dialog
     # The how-to guide.
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     Reload Page
     IF    '${kind}' == 'phone'    Click Element    id:menu-open
     # The phone menu's lighter surface is checked and pictured in 14_layout (#134).
@@ -555,7 +557,7 @@ Sign In Again
     [Documentation]    Teardown of the sign-in page case: the signed-out page asked the API without a session
     ...    (401), which is what that page does, so only the sign-in itself is checked afterwards.
     Sign In As Admin
-    Wait Until Element Is Visible    id:link    timeout=15s
+    Wait Until Element Is Visible    id:search-query    timeout=15s
 
 Settle The Page
     [Documentation]    Let the page's own refresh and the fonts finish so the picture and the sizes are final.

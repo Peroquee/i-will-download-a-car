@@ -22,7 +22,7 @@ ${CONSOLE_IGNORE}    /run/cancel - Failed to load resource: the server responded
 
 *** Keywords ***
 Open The Input Page
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     Wait Until Element Is Visible    id:link    timeout=15s
     Use English
 
@@ -166,7 +166,7 @@ The Subscription Dialog And The Row Fit A Phone
     ...    sideways scroll.
     [Teardown]    Run Keywords    End The Subscription    AND    Close The Phone
     Open A Phone    360    740
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     Wait Until Element Is Visible    id:link    timeout=15s
     Paste And Continue    ${PLAYLIST_LINK}
     Wait For The Popup With Tiles

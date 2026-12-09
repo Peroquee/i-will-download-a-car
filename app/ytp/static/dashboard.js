@@ -1158,6 +1158,9 @@
         /* Input and subscriptions are one address with two hashes: switch without a reload. */
         var next = L.pageView(root.location.pathname, root.location.hash);
         if (next !== view) {
+          /* The search starts its scripts only when the page is loaded as the search (`/` is
+             both the search and, with #subscriptions, the list): load the page again. */
+          if (next === "search" || view === "search") { root.location.reload(); return; }
           view = next;
           applyView();
           if (root.scrollTo) root.scrollTo(0, 0);

@@ -246,7 +246,7 @@ ${LATE_OPTIONS}    {"max_height": 1080, "choices": [0, 2160, 1440, 1080, 720, 48
 *** Keywords ***
 Start From The Defaults
     Reset The Server Defaults And The Settings Channel
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     Ensure Signed In As Admin
     Wait Until Element Is Visible    id:form
     Open Subscriptions Page

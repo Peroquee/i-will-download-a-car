@@ -191,6 +191,7 @@ def test_the_app_exposes_only_the_known_routes(tmp_path):
         "/settings",  # the same page, in its settings view (#103)
         "/accounts",  # old link: the same page, opening the settings Users tab (#103)
         "/search",  # the same page, in its search view (#95)
+        "/input",  # the same page, in its input view (#160; `/` is the search)
         "/static",  # the form's files (#25)
     }
 

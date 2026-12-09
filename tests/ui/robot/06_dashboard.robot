@@ -189,7 +189,7 @@ The Dashboard Entry Opens The Overview And The Jobs Tab Lists Downloads
     ...    the current one and open, the internet state is filled in; the Jobs tab sets #jobs and lists
     ...    downloads.
     [Tags]    c43
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     Wait Until Element Is Visible    id:form
     Click Element    id:nav-dashboard
     Wait Until Element Is Visible    id:dashboard

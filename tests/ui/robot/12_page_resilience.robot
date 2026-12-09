@@ -19,7 +19,7 @@ Without Its Scripts The Form Warns And Ends On The Reload Page
     ${before}=    Device Asks    ${admin}    GET    /api/jobs
     Delete All Cookies
     Block Requests    *static/app.js*
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     Wait Until Element Is Visible    id:js-warning
     Element Should Not Be Visible    id:form
     Execute Javascript    document.getElementById('form').requestSubmit()
@@ -41,14 +41,14 @@ A New Server Version Makes The Open Page Offer A Reload
     ...    while the page is open) the banner with the reload button appears. The answer is staged.
     [Tags]    c43
     Stage Answer    /api/version    200    {"version": "000000000000"}
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     Wait Until Element Is Visible    id:update-banner    timeout=15s
     Element Should Be Visible    id:update-banner-reload
 
 The Banner Stays Away While The Version Is The Same
     [Documentation]    The control of the case above: without the staged answer there is no banner.
     [Tags]    c43
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     Wait Until Element Is Visible    id:form
     Sleep    5s    reason=The page asks for the version 3 seconds after it loaded.
     Element Should Not Be Visible    id:update-banner
@@ -58,6 +58,6 @@ Sign Back In After Blocking
     [Documentation]    Expected here: the blocked script, and the reload page's own 400 (its status on purpose).
     ...    Nothing else: no refused style, no /favicon.ico.
     Stop Arranging
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     Ensure Signed In As Admin
     The Browser Console Is Clean    ERR_BLOCKED_BY_CLIENT,/reload-needed - Failed to load resource: the server responded with a status of 400

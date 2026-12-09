@@ -61,7 +61,7 @@ A YouTube Link Becomes A Job
     Wait Until Keyword Succeeds    15s    0.5s    The Element Has Text    id:jobs-mini-text
     ${url}=    Get Location
     Should Not Contain    ${url}    link=    msg=The link went into the address: ${url}
-    Should Be Equal    ${url.rstrip('/')}    ${BASE_URL}    msg=The address changed: ${url}
+    Should Be Equal    ${url.rstrip('/')}    ${BASE_URL}/input    msg=The address changed: ${url}
 
 A Failed YouTube Lookup Says Why And Channel And Title Can Be Typed
     [Documentation]    When YouTube asks for proof of being human the dialog says so, keeps its fields usable and
@@ -70,7 +70,7 @@ A Failed YouTube Lookup Says Why And Channel And Title Can Be Typed
     [Teardown]    Finish The Case
     Stage Answer    /api/youtube/probe    502    {"detail": "YouTube wants proof", "kind": "bot_check"}    method=POST
     ${before}=    Jobs Of The Browser Session
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     Wait Until Element Is Visible    id:form
     Open The Dialog    https://www.youtube.com/watch?v=dQw4w9WgXcQ    video
     Wait Until Keyword Succeeds    15s    0.5s    Element Should Contain    id:probe-status    not a bot

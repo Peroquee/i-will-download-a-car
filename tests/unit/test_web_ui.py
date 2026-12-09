@@ -96,7 +96,7 @@ def test_there_is_no_api_documentation_page(client):
 
 
 @pytest.mark.security
-@pytest.mark.parametrize("path", ["/", "/static/app.js", "/health", "/api/vpn", "/nope"])
+@pytest.mark.parametrize("path", ["/", "/input", "/static/app.js", "/health", "/api/vpn", "/nope"])
 def test_every_answer_carries_the_security_headers(client, path):
     headers = client.get(path).headers
     csp = headers["content-security-policy"]
@@ -1671,11 +1671,12 @@ def test_speed_is_empty_when_nothing_moves():
 @needs_node
 @pytest.mark.parametrize(
     ("path", "view"),
-    [("/dashboard", "dashboard"), ("/dashboard/", "dashboard"), ("/", "input"),
-     ("/settings", "settings"), ("/settings/", "settings"),
-     ("/accounts", "settings"), ("/accounts/", "settings"), ("/accountsx", "input"),
-     ("/search", "search"), ("/search/", "search"), ("/searchx", "input"),
-     ("/settingsx", "input"), ("/dashboardx", "input"), ("", "input"), (None, "input")],
+    [("/dashboard", "dashboard"), ("/dashboard/", "dashboard"), ("/", "search"),
+     ("/input", "input"), ("/input/", "input"), ("/settings", "settings"), ("/settings/", "settings"),
+     ("/accounts", "settings"), ("/accounts/", "settings"), ("/accountsx", "search"),
+     ("/search", "search"), ("/search/", "search"), ("/searchx", "search"),
+     ("/settingsx", "search"), ("/dashboardx", "search"), ("/inputx", "search"), ("", "search"),
+     (None, "search")],
 )  # fmt: skip
 def test_the_path_decides_the_view(path, view):
     assert run_node(f"L.pageView({json.dumps(path)})") == view
@@ -1684,7 +1685,8 @@ def test_the_path_decides_the_view(path, view):
 @needs_node
 @pytest.mark.parametrize(
     ("path", "hash_", "view"),
-    [("/", "#subscriptions", "subscriptions"), ("/", "", "input"), ("/", "#other", "input"),
+    [("/", "#subscriptions", "subscriptions"), ("/", "", "search"), ("/", "#other", "search"),
+     ("/", "#download", "input"), ("/", "#input", "input"), ("/input", "#subscriptions", "input"),
      ("/dashboard", "#subscriptions", "dashboard"), ("/accounts", "#subscriptions", "settings"),
      ("/settings", "#subscriptions", "settings"), ("/search", "#subscriptions", "search")],
 )  # fmt: skip
@@ -1798,8 +1800,10 @@ def test_the_navigation_has_a_search_entry():
     nav = re.search(r'<nav id="topnav".*?</nav>', HTML, re.S).group(0)
     tag = re.search(r'<a id="nav-search"[^>]*>.*?</a>', nav, re.S)
     assert tag, "no search entry in the navigation"
-    assert 'href="/search"' in tag.group(0)
+    assert 'href="/"' in tag.group(0), "the search is the start page (#160)"
     assert 'data-i18n="nav.search"' in tag.group(0)
+    assert nav.index('id="nav-search"') < nav.index('id="nav-input"'), "Search first, Input second"
+    assert 'id="nav-input" class="nav-item" href="/input"' in nav
 
 
 def test_the_search_section_is_a_view_with_the_required_parts():
@@ -2375,7 +2379,7 @@ ANSWERS = {
 
 @needs_node
 def test_the_strip_lists_unread_alerts_with_links_to_their_detail_on_the_dashboard():
-    out = smoke("/", "", ANSWERS)
+    out = smoke("/input", "", ANSWERS)
     assert dict(out["views"]) == {"input": False, "dashboard": True}
     chips = out["strip"]
     assert len(chips) == 2, "the acknowledged one is not in the strip"
