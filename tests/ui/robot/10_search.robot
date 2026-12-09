@@ -432,10 +432,18 @@ The Options Toggle Is Plain Text Reached With Tab
     ${style}=    Execute Javascript
     ...    var s = getComputedStyle(document.getElementById('search-options-toggle')); return [s.borderTopWidth, s.backgroundColor].join('|')
     Should Be Equal    ${style}    0px|rgba(0, 0, 0, 0)
+    # Tab order (#160): the field, its Search button (inside the field), the word "Sources", then "Select all".
     Set Focus To Element    id:search-query
     Press Keys    None    TAB
     ${active}=    Execute Javascript    return document.activeElement.id
+    Should Be Equal    ${active}    search-submit
+    Press Keys    None    TAB
+    ${active}=    Execute Javascript    return document.activeElement.id
     Should Be Equal    ${active}    search-options-toggle
+    Press Keys    None    TAB
+    ${active}=    Execute Javascript    return document.activeElement.id
+    Should Be Equal    ${active}    search-sources-all
+    Press Keys    None    SHIFT+TAB
     Press Keys    None    ENTER
     Wait Until Keyword Succeeds    5s    0.2s    Element Attribute Value Should Be    id:search-options-toggle    aria-expanded    true
     ${line}=    Execute Javascript    return getComputedStyle(document.getElementById('search-options-panel')).borderTopWidth
