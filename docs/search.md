@@ -41,9 +41,17 @@ navigation) and needs the same login as everything else.
 1. Tick the sources to ask. They sit in the collapsible *Quellen* panel (closed at first; the toggle
    is only the word and an arrow, with `aria-expanded`; the arrow turns when it is open; no box, no
    line and no count). On a computer the sources are a wrapping row.
-   Every source that is on by default is pre-ticked; YouTube and The Pirate Bay are off until an
-   admin enables them. A source an admin switched off stays visible but disabled, with "Von der
-   Verwaltung ausgeschaltet" next to it.
+   **Nothing is ticked** for an account that has not searched yet; a search needs at least one
+   source: with none ticked the *Suchen* button is off and a line says "Bitte mindestens eine Quelle
+   wählen." (#159). A *Alle auswählen* box above the sources ticks every source that can be used
+   and unticks them again; it is half-ticked (indeterminate) while only some are ticked and follows
+   the single boxes. YouTube and The Pirate Bay are off until an admin enables them. A source an
+   admin switched off stays visible but disabled, with "Von der Verwaltung ausgeschaltet" next to
+   it; *Alle auswählen* never touches it.
+   **The last choice is remembered per account, on the server** (so it follows the user to another
+   browser or device): the ticked sources of the last *submitted* search (ticking alone saves
+   nothing) are ticked again the next time. A source that was removed or is switched off now is
+   dropped from it; a source that is added later starts unticked.
 2. Enter a query of 2 to 120 printable characters and submit. The page asks all ticked sources
    at once and **shows each source's hits as soon as that source answers** (#142); the sections
    keep the registry order. While a source is still being asked, its section shows a quiet
@@ -259,7 +267,7 @@ switch under *Settings > Experimental* (`PATCH /api/settings/search`).
 
 `GET /search` is a view of the one page (like `/dashboard`). It shows the query field, the
 sources from `GET /api/search/sources` (a source an admin switched off stays visible but greyed
-out with the reason) and the hits of every switched-on source. A hit is rendered with
+out with the reason; the ones in `last_selected` are ticked, #159) and the hits of every switched-on source. A hit is rendered with
 `textContent` only; its source link is shown only when the address is `https` on one of the
 source's `allowed_hosts` (and then with `rel="noopener noreferrer"`). A failing source is a
 visible warning in its own group, next to the other sources' hits.
@@ -431,7 +439,12 @@ compact rows.
    once. A client that does not ask for NDJSON gets the older one-answer JSON with 50 hits per
    page and `page` (`{"mediathekview": 2}`; whole numbers 1 to 10); that path is kept for
    non-page clients. The query is 2 to 120 printable characters; a bad query, source, page,
-   offset or limit is a `422`.
+   offset or limit is a `422`. An empty `sources` list is a `400` ("pick at least one source"; leave
+   `sources` out for every switched-on source). The sources of an accepted search (not of a slice)
+   are saved as the account's last choice (#159): `accounts.search_sources`, a JSON list of
+   registry names, read back as `last_selected` (only names that are still switched on, in the
+   registry's order; `[]` before the first search) in `GET /api/search/sources`. No separate
+   endpoint: it is the search's own same-origin POST.
 2. **More hits are slices of the same search.** `POST /api/search/slice {query, sources?,
    offset, limit}` (`limit` 1 to 50) answers the JSON shape with `results`, `warnings`,
    `sources`, `more`, `capped` and `total` for that slice. The page asks for 25 after its 10.

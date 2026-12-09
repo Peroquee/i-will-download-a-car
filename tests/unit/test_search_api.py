@@ -49,6 +49,7 @@ def test_the_sources_list_has_what_the_page_needs_and_nothing_internal(client):
     answer = client.get("/api/search/sources")
     assert answer.status_code == 200
     assert answer.json() == {
+        "last_selected": [],
         "sources": [
             {
                 "name": "archive",
@@ -70,7 +71,7 @@ def test_the_sources_list_has_what_the_page_needs_and_nothing_internal(client):
                 "allowed_hosts": ["tube.example", "cdn.example"],
                 "default_target": "movies",
             },
-        ]
+        ],
     }
     assert "user_agent" not in answer.text
     assert "legal_basis" not in answer.text
@@ -100,7 +101,7 @@ def test_the_real_app_starts_with_its_registered_sources(client):
 
     # A fake registry with nothing in it lists no source and refuses a search too.
     install(client)
-    assert client.get("/api/search/sources").json() == {"sources": []}
+    assert client.get("/api/search/sources").json() == {"sources": [], "last_selected": []}
     answer = client.post("/api/search", json={"query": "anything"})
     assert answer.status_code == 503
     assert "switched on" in answer.json()["detail"]

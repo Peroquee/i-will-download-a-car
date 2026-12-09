@@ -177,6 +177,7 @@ def test_the_search_page_asks_for_its_sources_only_there():
 def test_a_running_batch_survives_a_new_search_and_counts_the_server_answers():
     """#100 review: the batch snapshots its hits; a new search neither stops nor changes it."""
     sources = {
+        "last_selected": ["archive"],
         "sources": [
             {
                 "name": "archive",
@@ -186,7 +187,7 @@ def test_a_running_batch_survives_a_new_search_and_counts_the_server_answers():
                 "allowed_hosts": ["archive.example"],
                 "default_target": "movies",
             }
-        ]
+        ],
     }
     first = {
         "results": [
@@ -309,6 +310,7 @@ def test_a_running_batch_survives_a_new_search_and_counts_the_server_answers():
 
 
 MEDIATHEK_SOURCES = {
+    "last_selected": ["mediathekview"],
     "sources": [
         {
             "name": "mediathekview",
@@ -318,7 +320,7 @@ MEDIATHEK_SOURCES = {
             "allowed_hosts": ["zdf.de"],
             "default_target": "movies",
         }
-    ]
+    ],
 }
 
 
@@ -541,7 +543,10 @@ def test_the_search_page_shows_the_episode_label_for_direct_series_in_both_langu
 
 
 def sources_of(*names):
+    """The answer of GET /api/search/sources for an account whose last search used all of them
+    (`last_selected`, #159: without it nothing would be ticked)."""
     return {
+        "last_selected": list(names),
         "sources": [
             {
                 "name": name,
@@ -552,7 +557,7 @@ def sources_of(*names):
                 "default_target": "movies",
             }
             for name in names
-        ]
+        ],
     }
 
 

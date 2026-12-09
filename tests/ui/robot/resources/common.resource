@@ -427,6 +427,7 @@ The Pictures Of The Results Have Arrived
 Search For Pictures
     [Documentation]    The query that the pictures source (tests/helpers/fake_search.py) answers; the Archive answers it too, so the
     ...    results mix a source with thumbnails and one without (#135).
+    Tick Every Source
     Input Text    id:search-query    bilder
     Press Key    id:search-query    \\13
     Wait Until Keyword Succeeds    20s    0.5s    Element Should Be Visible    css:#search-group-pics-hits li.search-hit
@@ -442,6 +443,7 @@ Element Count Should Be
 Search For Posters
     [Documentation]    The query the pictures source answers with one 2:3 poster hit (#145). The Archive answers every
     ...    query too, but without pictures; the source count stays unchanged.
+    Tick Every Source
     Input Text    id:search-query    poster
     Press Key    id:search-query    \\13
     Wait Until Keyword Succeeds    20s    0.5s    Element Should Be Visible    css:#search-group-pics-hits li.search-hit
@@ -455,13 +457,24 @@ The Visible Tile Pictures Have Arrived
     ...    var n = Array.from(document.querySelectorAll('#cp-grid img')).slice(0, 4); return n.length > 0 && n.every(function (i) { return i.complete; });
     Should Be True    ${done}
 Wait For The Search Sources
-    [Documentation]    The sources have loaded: the toggle says how many are ticked (it shows no count, #157).
+    [Documentation]    The sources have loaded and every usable one is ticked. Nothing is ticked for an account without a stored
+    ...    choice, and the server keeps the last choice of an account (#159), so a case that is not about that starts from "all".
+    Wait For The Sources To Load
+    Tick Every Source
+
+Wait For The Sources To Load
+    [Documentation]    The source boxes are drawn; what is ticked is whatever the account's last choice says.
     Wait Until Keyword Succeeds    10s    0.5s    Element Should Be Loaded With Sources
 
 Element Should Be Loaded With Sources
-    ${count}=    Get Element Attribute    id:search-options-toggle    data-count
-    Should Not Be Equal    ${count}    ${None}
-    Should Not Be Equal As Integers    ${count}    0
+    ${count}=    Get Element Count    css:#search-sources input[type=checkbox]
+    Should Be True    ${count} > 0    msg=The source boxes are not drawn yet.
+
+Tick Every Source
+    [Documentation]    The "Select all" box of the sources (#159), set the way a click does it, without opening the panel.
+    Wait For The Sources To Load
+    Execute Javascript
+    ...    var all = document.getElementById('search-sources-all'); if (!all.checked) { all.checked = true; all.dispatchEvent(new Event('change', {bubbles: true})); }
 
 Open The Search Options
     ${state}=    Get Element Attribute    id:search-options-toggle    aria-expanded
@@ -477,6 +490,7 @@ Open The Search Options
 Search For A Season
     [Documentation]    The query the Mediathek stand-in answers with one season (#149): four episodes of "Die Serie" (one of
     ...    them in two releases), a pack and a film. The other sources are switched off so only that section is there.
+    Tick Every Source
     Open The Search Options
     Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='archive']
     Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='slow']
@@ -489,6 +503,7 @@ Search For A Season
 Search For Podcasts
     [Documentation]    The query the podcast source answers ("podcasts"); the Archive answers it too, so its YouTube-like hit is
     ...    on the page as well (#136).
+    Tick Every Source
     Input Text    id:search-query    podcasts
     Press Key    id:search-query    \\13
     Wait Until Keyword Succeeds    20s    0.5s    Element Should Be Visible    css:#search-group-podcastindex-hits li.search-hit
@@ -518,6 +533,7 @@ Unsubscribe And Check The Console
     The Browser Console Is Clean
 
 Search For Bunny
+    Tick Every Source
     Input Text    id:search-query    bunny
     # Sent to the field itself: `Press Keys` clicks it first and sends the key to the page, so a
     # layout shift between the click and the key (an alert strip appearing, #127) loses the Enter.
