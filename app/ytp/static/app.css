@@ -144,6 +144,27 @@ input[type="time"]:focus, select:focus, button:focus-visible, .segmented input:f
   border-color: rgba(201, 162, 39, 0.55);
 }
 input[aria-invalid="true"] { border-color: var(--bad); }
+/* A field with its button inside at the right end, like YouTube's search box (#160): the search
+   field's magnifier and the link field's arrow. The frame, the rounding and the gold ring stay the
+   input's own; the button is a bare icon on top of the field's right end (its own variant in
+   design_rules.json). The ring is the field's, so it covers the field and the button together. */
+.field-box { position: relative; }
+.field-box input { padding-right: 52px; }
+button.field-button {
+  position: absolute; top: 50%; right: 4px; transform: translateY(-50%);
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 36px; min-height: 36px; padding: 0;
+  background: transparent; color: var(--ink); border: 0; border-radius: 10px; cursor: pointer;
+}
+button.field-button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2;
+  stroke-linecap: round; stroke-linejoin: round; }
+/* An inset shadow, not a fill: the computed look the design guard compares stays the same under the pointer. */
+button.field-button:hover { box-shadow: inset 0 0 0 40px rgba(233, 228, 216, 0.12); }
+button.field-button:disabled { opacity: 0.55; cursor: wait; background: transparent; }
+button.field-button:focus-visible { box-shadow: none; }
+.field-box:has(button.field-button:focus-visible) input {
+  outline: none; box-shadow: 0 0 0 3px var(--gold); border-color: rgba(201, 162, 39, 0.55);
+}
 /* Sections are separated by a line, not framed with a rounded outline (#53). The field panels
    of the input form are the first section there: nothing above them needs a line (#83). */
 .panel { display: grid; gap: 12px; padding: 14px 0 0; border-top: 1px solid var(--line); }
@@ -215,6 +236,9 @@ button.queue-handle { cursor: grab; touch-action: none; }
 @media (pointer: coarse) {
   button.small { min-height: 44px; }
   button.queue-handle, button.priority-toggle, button.alert-dismiss, button.modal-close { min-width: 44px; }
+  /* The icon inside a field is a 44 px target like every touch button (#160): the field's right end. */
+  button.field-button { min-width: 44px; min-height: 44px; right: 0; }
+  .field-box input { padding-right: 52px; }
 }
 .result { margin: 0; font-size: 14px; min-height: 0; }
 .result:empty { display: none; }
@@ -780,7 +804,7 @@ body:not([data-auth="in"]) .page-head { display: none; }
 .search form { margin-top: 4px; }
 /* The hit count and the "Search" button share one line: no row of its own (#139). On a phone the
    line may wrap, but neither part runs past the screen. */
-.search-submit-line { align-items: center; justify-content: flex-end; }
+.search-submit-line { align-items: center; justify-content: flex-start; }
 .search-submit-line .search-status { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .search-options { display: grid; gap: 6px; margin: 0; }
 .search-options-toggle { display: inline-flex; align-items: center; gap: 8px; justify-self: start; }
@@ -797,7 +821,10 @@ body:not([data-auth="in"]) .page-head { display: none; }
 .search-sources-panel { margin: 0; padding-top: 8px; }
 .search-sources { display: flex; flex-wrap: wrap; gap: 0 20px; }
 .search-source { align-items: center; }
-.search-sources-all { margin-bottom: 4px; }
+/* "Select all" sits on the line of the "Sources" toggle, right next to the word (#160); on a narrow
+   phone the line may wrap. */
+.search-options-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; }
+.search-options-head .search-sources-all { margin: 0; }
 .search-source-off { margin-left: 6px; font-size: 12px; color: var(--muted); }
 .search-source-disabled, .search-source-disabled .search-source-label { opacity: 0.6; }
 .search-results { margin: 14px 0 0; display: grid; gap: 16px; }
@@ -827,9 +854,8 @@ body:not([data-auth="in"]) .page-head { display: none; }
   /* The header's text button is a real touch target, like every other button (#139). */
   .search-group-toggle { min-height: 44px; }
   /* The hit count may wrap on a phone; it stays left of Search and nothing runs past the screen (#139). */
-  .search-submit-line { flex-wrap: wrap; justify-content: flex-end; }
+  .search-submit-line { flex-wrap: wrap; justify-content: flex-start; }
   .search-submit-line .search-status { flex: 0 1 auto; }
-  .search-submit-line button { flex: 0 0 auto; }
 }
 .search-group-body[hidden] { display: none; }
 .search-group-progress { width: 72px; height: 5px; accent-color: var(--gold); }

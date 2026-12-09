@@ -567,3 +567,15 @@ Button Is On The Screen
     ${box}=    Bounding Box    ${locator}
     Should Be True    ${box}[x] >= 0 and ${box}[x] + ${box}[width] <= ${screen}
     ...    msg=${locator} runs past the screen: ${box}
+
+The Button Is Inside The Field
+    [Documentation]    #160: the button's box lies inside the field's box (the icon at its right end).
+    [Arguments]    ${field_locator}    ${button_locator}
+    ${field}=    Bounding Box    ${field_locator}
+    ${button}=    Bounding Box    ${button_locator}
+    Should Be True    ${button}[x] >= ${field}[x] and ${button}[x] + ${button}[width] <= ${field}[x] + ${field}[width]
+    ...    msg=The button is not inside the field horizontally: ${button} ${field}
+    Should Be True    ${button}[y] >= ${field}[y] and ${button}[y] + ${button}[height] <= ${field}[y] + ${field}[height]
+    ...    msg=The button is not inside the field vertically: ${button} ${field}
+    Should Be True    ${field}[x] + ${field}[width] - (${button}[x] + ${button}[width]) <= 12
+    ...    msg=The button is not at the right end of the field: ${button} ${field}

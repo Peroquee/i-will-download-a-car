@@ -74,6 +74,11 @@
     "name": "channel name link",
     "look": "minh0 minw0 pad0/0 font12/400 radius4 bg rgba(0, 0, 0, 0) ink rgb(201, 162, 39) border0",
     "only": "button.search-channel-link"
+   },
+   {
+    "name": "field icon (inside the input)",
+    "look": "minh36 minw36 pad0/0 font14/400 radius10 bg rgba(0, 0, 0, 0) ink rgb(233, 228, 216) border0",
+    "only": "button.field-button"
    }
   ],
   "phone": [
@@ -137,6 +142,11 @@
     "name": "channel name link",
     "look": "minh0 minw0 pad0/0 font12/400 radius4 bg rgba(0, 0, 0, 0) ink rgb(201, 162, 39) border0",
     "only": "button.search-channel-link"
+   },
+   {
+    "name": "field icon (inside the input)",
+    "look": "minh44 minw44 pad0/0 font16/400 radius10 bg rgba(0, 0, 0, 0) ink rgb(233, 228, 216) border0",
+    "only": "button.field-button"
    }
   ]
  },

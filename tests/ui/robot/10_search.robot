@@ -123,6 +123,18 @@ Arrow Should Differ From
     ${now}=    Arrow Transform
     Should Not Be Equal    ${now}    ${old}
 
+The Select All Box Is Next To Sources
+    [Documentation]    #160: the same line as the toggle, to its right, close to it, inside the screen.
+    [Arguments]    ${width}
+    ${toggle}=    Bounding Box    id:search-options-toggle
+    ${all}=    Bounding Box    css:label[for=search-sources-all]
+    ${toggle_mid}=    Evaluate    ${toggle}[y] + ${toggle}[height] / 2
+    ${all_mid}=    Evaluate    ${all}[y] + ${all}[height] / 2
+    Should Be True    abs(${toggle_mid} - ${all_mid}) < 6    msg=Select all is not on the line of "Sources": ${toggle} ${all}
+    Should Be True    ${all}[x] >= ${toggle}[x] + ${toggle}[width]    msg=Select all is not right of "Sources": ${toggle} ${all}
+    Should Be True    ${all}[x] - (${toggle}[x] + ${toggle}[width]) <= 40    msg=Select all is not next to "Sources": ${toggle} ${all}
+    Should Be True    ${all}[x] + ${all}[width] <= ${width}    msg=Select all runs past the screen: ${all}
+
 *** Variables ***
 # Provoked on purpose: the download case with one failing hit, the one picture of the pictures source that never
 # arrives (#135, the placeholder case) and the episode that only the directory knows (#136, "not in the feed any
@@ -159,19 +171,17 @@ The Search Shows Three Hits And Warns About The Failing Source
     ${images}=    Get Element Count    xpath=//*[@id='search-results']//img
     Should Be Equal As Integers    ${images}    0
 
-# #139: the hit count is not a row of its own: it sits on the Search button's line, left of it.
-The Hit Count Shares The Search Button's Line
+# #139, #160: the hit count is one line under the search field and the options (the button is inside the field now).
+The Hit Count Sits Under The Search Field
     [Tags]    c43
     Search For Bunny
     Element Should Contain    id:search-status    hits
+    ${field}=    Bounding Box    id:search-query
     ${status}=    Bounding Box    id:search-status
-    ${button}=    Bounding Box    id:search-submit
-    ${status_mid}=    Evaluate    ${status}[y] + ${status}[height] / 2
-    ${button_mid}=    Evaluate    ${button}[y] + ${button}[height] / 2
-    Should Be True    abs(${status_mid} - ${button_mid}) < 4
-    ...    msg=The hit count is not on the Search button's line: ${status} ${button}
-    Should Be True    ${status}[x] + ${status}[width] <= ${button}[x] + 1
-    ...    msg=The hit count does not sit left of Search: ${status} ${button}
+    Should Be True    ${status}[y] >= ${field}[y] + ${field}[height]
+    ...    msg=The hit count is not under the search field: ${status} ${field}
+    Should Be True    ${status}[x] + ${status}[width] <= ${field}[x] + ${field}[width] + 1
+    ...    msg=The hit count runs past the field: ${status} ${field}
 
 # #142: the fast source's section is already there while the slow source still says "loading …".
 The Fast Section Appears While The Slow Source Is Still Loading
@@ -1243,11 +1253,10 @@ Nothing Is Ticked At First And Select All Follows The Single Boxes
     ${n}=    Checked Sources
     Should Be Equal As Integers    ${n}    0
     Element Attribute Value Should Be    id:search-options-toggle    data-count    0
-    Element Should Be Visible    id:search-sources-hint
-    Element Should Contain    id:search-sources-hint    Please choose at least one source.
-    Element Should Be Disabled    id:search-submit
+    Element Should Not Be Visible    id:search-sources-hint
+    Element Should Be Enabled    id:search-submit
     Open The Search Options
-    Element Should Contain    id:search-options-panel    Select all
+    Element Should Contain    id:search-options-head    Select all
     ${state}=    The All Box Says
     Should Be Equal    ${state}    none
     Click Element    id:search-sources-all
@@ -1269,8 +1278,9 @@ Nothing Is Ticked At First And Select All Follows The Single Boxes
     Click Element    id:search-sources-all
     ${n}=    Checked Sources
     Should Be Equal As Integers    ${n}    0
-    Element Should Be Visible    id:search-sources-hint
-    Element Should Be Disabled    id:search-submit
+    # Nothing ticked is no error by itself (#160): the hint waits for a search attempt, the button stays on.
+    Element Should Not Be Visible    id:search-sources-hint
+    Element Should Be Enabled    id:search-submit
 
 The Last Submitted Choice Comes Back After A Reload And In A Fresh Session But Not For Another User
     [Tags]    c159
@@ -1300,4 +1310,98 @@ The Last Submitted Choice Comes Back After A Reload And In A Fresh Session But N
     Open The Search Page Of The Signed In User
     ${n}=    Checked Sources
     Should Be Equal As Integers    ${n}    0
-    Element Should Be Disabled    id:search-submit
+    Element Should Be Enabled    id:search-submit
+
+# #160: "Select all" is on the line of the word "Sources", right next to it (a computer and a phone), also while the
+# panel is closed; it is still a real checkbox with its label.
+Select All Sits On The Line Of The Word Sources
+    [Tags]    c160
+    Element Should Be Visible    id:search-sources-all
+    Element Attribute Value Should Be    id:search-options-toggle    aria-expanded    false
+    The Select All Box Is Next To Sources    1280
+    Element Should Be Visible    css:label[for=search-sources-all]
+    Element Should Contain    css:label[for=search-sources-all]    Select all
+
+Select All Sits On The Line Of The Word Sources On A Phone
+    [Tags]    c160
+    [Teardown]    Close The Phone
+    Open A Phone    360    740
+    Open Search Page
+    The Select All Box Is Next To Sources    360
+
+The Hint Waits For A Search Without A Source
+    [Documentation]    #160: not shown at first or while ticking; shown (and the sources opened, "Select all" focused) after
+    ...    a search is tried with nothing ticked; gone when one is ticked. The button stays on, nothing is sent.
+    [Tags]    c160
+    Wait For The Sources To Load
+    Execute Javascript
+    ...    document.querySelectorAll('#search-sources input').forEach(function (b) { b.checked = false; }); document.querySelector('#search-sources input').dispatchEvent(new Event('change', {bubbles: true}));
+    ${n}=    Checked Sources
+    Should Be Equal As Integers    ${n}    0
+    Element Should Not Be Visible    id:search-sources-hint
+    Element Should Be Enabled    id:search-submit
+    Input Text    id:search-query    bunny
+    Click Button    id:search-submit
+    Wait Until Element Is Visible    id:search-sources-hint
+    Element Should Contain    id:search-sources-hint    Please choose at least one source.
+    Element Attribute Value Should Be    id:search-sources-hint    role    status
+    Element Attribute Value Should Be    id:search-options-toggle    aria-expanded    true
+    Element Should Be Focused    id:search-sources-all
+    Wait For The Collapse
+    Element Should Be Enabled    id:search-submit
+    ${hits}=    Get Element Count    css:li.search-hit
+    Should Be Equal As Integers    ${hits}    0    msg=A search without a source must send nothing.
+    Element Attribute Value Should Be    id:search-results    aria-busy    false
+    Select Checkbox    xpath=//div[@id='search-sources']//input[@value='archive']
+    Element Should Not Be Visible    id:search-sources-hint
+    # Unticking it again is no new attempt: the hint stays away until the next search.
+    Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='archive']
+    Element Should Not Be Visible    id:search-sources-hint
+    # Enter in the field is an attempt too.
+    Press Key    id:search-query    \\13
+    Wait Until Element Is Visible    id:search-sources-hint
+    Click Element    id:search-sources-all
+    Element Should Not Be Visible    id:search-sources-hint
+
+The Search Button Is Inside The Field And Enter Still Searches
+    [Documentation]    #160: a magnifier icon button at the right end of the field, an accessible name in both languages,
+    ...    Enter searches too; the field keeps its rounding.
+    [Tags]    c160
+    The Button Is Inside The Field    id:search-query    id:search-submit
+    Element Attribute Value Should Be    id:search-submit    aria-label    Search
+    Element Should Not Contain    id:search-submit    Search
+    ${radius}=    Execute Javascript    return getComputedStyle(document.getElementById('search-query')).borderTopLeftRadius
+    Should Be Equal    ${radius}    10px
+    Tick Every Source
+    Input Text    id:search-query    bunny
+    Press Key    id:search-query    \\13
+    Wait Until Keyword Succeeds    20s    0.5s    Search Shows Three Hits
+    Wait For The Search To Finish
+    Input Text    id:search-query    bunny
+    Click Button    id:search-submit
+    Wait Until Keyword Succeeds    20s    0.5s    Search Shows Three Hits
+    Wait For The Search To Finish
+    [Teardown]    Run Keywords    Use English    AND    The Browser Console Is Clean
+
+The Search Button Has A German Name
+    [Tags]    c160
+    Click Element    id:lang
+    Wait Until Keyword Succeeds    5s    0.2s    Element Attribute Value Should Be    id:search-submit    aria-label    Suchen
+    [Teardown]    Run Keywords    Use English    AND    The Browser Console Is Clean
+
+The Search Button Stays Inside The Field On A Phone
+    [Tags]    c160
+    [Teardown]    Close The Phone
+    Open A Phone    360    740
+    Open Search Page
+    The Button Is Inside The Field    id:search-query    id:search-submit
+    ${button}=    Bounding Box    id:search-submit
+    Should Be True    ${button}[width] >= 44 and ${button}[height] >= 44    msg=The search button is no touch target: ${button}
+    ${field}=    Bounding Box    id:search-query
+    Should Be True    ${field}[x] + ${field}[width] <= 360    msg=The field runs past the screen: ${field}
+    Page Should Not Scroll Sideways    The search page    360    strict=${TRUE}
+    Tick Every Source
+    Input Text    id:search-query    bunny
+    Click Button    id:search-submit
+    Wait Until Keyword Succeeds    20s    0.5s    Search Shows Three Hits
+    Wait For The Search To Finish

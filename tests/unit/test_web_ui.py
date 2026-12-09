@@ -1802,9 +1802,16 @@ def test_the_search_section_is_a_view_with_the_required_parts():
     assert 'id="search-status"' in section
     assert 'aria-live="polite"' in section
     line = re.search(r'<div class="actions search-submit-line">(.*?)</div>', section, re.S)
-    assert line, "the hit count and Search share a line (#139)"
+    assert line, "the hit count has its line (#139)"
     assert 'id="search-status"' in line.group(1)
-    assert 'id="search-submit"' in line.group(1)
+    # The Search button is inside the field, at its right end (#160): an icon with an accessible name.
+    box = re.search(r'<div class="field-box">(.*?)</div>', section, re.S)
+    assert box, "the field and its button share a .field-box (#160)"
+    assert 'id="search-query"' in box.group(1)
+    assert re.search(
+        r'<button type="submit" class="field-button" id="search-submit" data-i18n-label="search.submit">',
+        box.group(1),
+    )
     assert re.search(r'<div id="search-results"[^>]*aria-busy="false"', section), "results list"
     assert 'id="search-warnings"' not in section, "a source's warning is shown in its group (#102)"
     assert 'id="search-sources"' in section
