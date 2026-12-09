@@ -245,8 +245,8 @@ def test_there_is_a_real_navigation_with_its_places_in_order():
     nav = nav_html()
     items = re.findall(r'id="(nav-[a-z]+|howto-open)"', nav)
     assert items == [
-        "nav-input",
         "nav-search",
+        "nav-input",
         "nav-dashboard",
         "nav-subs",
         "nav-settings",
@@ -534,3 +534,4 @@ def test_the_subscriptions_tab_is_the_current_one_when_its_anchor_is_open():
     out = smoke("/", "#subscriptions")
     assert out["nodes"]["nav-subs"]["attrs"].get("aria-current") == "page"
     assert "aria-current" not in out["nodes"]["nav-input"]["attrs"]
+    assert "aria-current" not in out["nodes"]["nav-search"]["attrs"]

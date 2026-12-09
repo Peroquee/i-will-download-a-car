@@ -100,7 +100,7 @@ Scripts Start And Their Addresses Are Versioned
     ...    `?v=` and twelve hex characters, so an update is never served from a stale cache.
     [Tags]    c43
     Sign In As Admin
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     Wait Until Element Is Visible    id:form
     Element Should Not Be Visible    id:js-warning
     ${sources}=    Script Sources Of The Page

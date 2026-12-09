@@ -56,6 +56,7 @@ TRUSTED_PROXY_SECONDS = 300.0  # how long the proxy's resolved address is kept
 POLICY: dict[tuple[str, str], str] = {
     # the page, its files and the questions a page without a login must be able to ask
     ("GET", "/"): PUBLIC,
+    ("GET", "/input"): PUBLIC,  # the page only (the form for a pasted link; `/` is the search)
     ("GET", "/dashboard"): PUBLIC,
     ("GET", "/settings"): PUBLIC,  # the page only; the data behind it is /api/*
     ("GET", "/accounts"): PUBLIC,  # old link; its Users tab is backed by /api/accounts (admin)

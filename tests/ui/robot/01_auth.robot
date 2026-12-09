@@ -23,11 +23,13 @@ A Wrong Password Is Refused
     Assert Field Error    login-error    Wrong name or password.
     Element Should Be Visible    id:login-form
 
-The Admin Signs In And Sees The Input Page
+The Admin Signs In And Lands On The Search
     Go To Login
     Sign In As Admin
-    Wait Until Element Is Visible    id:form
-    Assert Page Headline    input-title    Input
+    Wait Until Element Is Visible    id:search-form
+    Assert Page Headline    search-title    Search
+    Element Attribute Value Should Be    id:nav-search    aria-current    page
+    Element Should Not Be Visible    id:form
     Element Should Contain    id:account-open    B
     Element Should Be Visible    id:topnav
 

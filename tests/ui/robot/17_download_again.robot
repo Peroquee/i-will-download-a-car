@@ -175,7 +175,7 @@ Open The Video Dialog And Submit It
     [Documentation]    The video dialog of the input page, filled by the (fake) probe, submitted with the first answer
     ...    of the server staged as `${first}` and the second (the request with `redownload`) as "queued".
     [Arguments]    ${first}
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     Wait Until Element Is Visible    id:link    timeout=15s
     Stage Answer    /api/youtube/download    201    ${QUEUED_AGAIN}    method=POST    body_has="redownload":true
     Stage Answer    /api/youtube/download    200    ${first}    method=POST

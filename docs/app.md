@@ -696,12 +696,16 @@ builds a path from.
   letter of the name at the top right. Each page has a large headline with its name (#58); there
   is no page description above the content. On a phone the sidebar is a menu button at the top left (☰) and the logo
   next to it, and the language switch and VPN dot are the last row at the bottom left; the button opens the same navigation tree as a panel, and the panel closes after a choice.
-* **Navigation:** *Eingabe | Suche | Dashboard | Abonnements | Einstellungen | Anleitung* (Input |
-  Search | Dashboard | Subscriptions | Settings | How to), 44 px high. *Dashboard* and *Settings*
+* **Navigation:** *Suche | Eingabe | Dashboard | Abonnements | Einstellungen | Anleitung* (Search |
+  Input | Dashboard | Subscriptions | Settings | How to), 44 px high. *Dashboard* and *Settings*
   are expandable groups: the chevron toggles the indented sub-entries, the label opens the group's
   first page and expands it, and the group of the current page is expanded automatically. The
   current sub-entry is marked with `aria-current`; admin-only sub-entries are hidden for other
-  accounts. *Subscriptions* is the section of the input page (`/#subscriptions`).
+  accounts. *Subscriptions* is `/#subscriptions`.
+  **Routes (#160):** `/` is the search (the start page, also after the sign-in); the input page (paste a
+  link) is `/input`; `/#subscriptions` is the list; the old input deep links on `/` (`#download`,
+  `#input`) still open the input page; `/search` still works. All of them serve the same page, the
+  script picks the view (`Logic.pageView`).
 * **The VPN indicator is a link** (the dot, and the problem banner) to `/dashboard#vpn`: the VPN
   sub-page with the state and the history of changes, scrolled into view.
 * **"The watchdog does not answer" in the first minute** after the app started is reported as

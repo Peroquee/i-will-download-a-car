@@ -172,9 +172,9 @@ class VersionedStatic(StaticFiles):
 
 
 def register_ui(app: FastAPI) -> None:
-    """Add `GET /`, `/dashboard`, `/settings` (and the old `/accounts`) and `/search` (the page),
-    `/static/` (its files), `GET /api/version` and `POST /reload-needed` (where a form goes that
-    the scripts did not take over)."""
+    """Add `GET /` (the search), `/input`, `/dashboard`, `/settings` (and the old `/accounts`) and
+    `/search` (the page), `/static/` (its files), `GET /api/version` and `POST /reload-needed`
+    (where a form goes that the scripts did not take over)."""
     version = static_version()
     page = render_page((STATIC_DIR / "index.html").read_text(encoding="utf-8"), version)
     app.state.static_version = version
@@ -192,7 +192,10 @@ def register_ui(app: FastAPI) -> None:
         # Nothing of the request is read or shown (the body holds the pasted link).
         return HTMLResponse(reload_page, status_code=400, headers={"Cache-Control": "no-store"})
 
+    # `/` is the search (#160); the form for a pasted link lives at `/input`. Old hash routes on
+    # `/` (#subscriptions, #download) are decided by the script.
     app.add_api_route("/", index, methods=["GET"], include_in_schema=False)
+    app.add_api_route("/input", index, methods=["GET"], include_in_schema=False)
     # The dashboard (#38) is the same page: the script shows the dashboard view for this address.
     app.add_api_route("/dashboard", index, methods=["GET"], include_in_schema=False)
     # The settings page (#103) is a fifth view; `/accounts` stays for old links and opens its

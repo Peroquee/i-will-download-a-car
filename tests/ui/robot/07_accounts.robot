@@ -23,7 +23,7 @@ The Admin Makes An Account On The Settings Page
     ...    and open); the Users tab lists the accounts and the form makes one more, with the result
     ...    named in the page.
     [Tags]    c43
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     Wait Until Element Is Visible    id:form
     Click Element    id:nav-settings
     Wait Until Element Is Visible    id:settings

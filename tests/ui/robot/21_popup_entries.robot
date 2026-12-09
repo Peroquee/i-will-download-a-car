@@ -19,7 +19,7 @@ ${TILE}           css:#cp-grid li.tile
 
 *** Keywords ***
 Open The Input Page
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     Wait Until Element Is Visible    id:link    timeout=15s
     Use English
 
@@ -149,7 +149,7 @@ The Entry Points Work With The Keyboard
 On A Phone The Subscribe Button And The Tiles Fit
     [Teardown]    Close The Phone
     Open A Phone    360    740
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     Wait Until Element Is Visible    id:link    timeout=15s
     Use English
     Paste And Continue    ${CHANNEL_LINK}

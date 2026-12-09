@@ -24,13 +24,41 @@ The Navigation Opens Every Page
     Wait Until Element Is Visible    id:form
 
 The Navigation Reads In Order
-    [Documentation]    The sidebar lists Input, Search, Dashboard, Subscriptions, Settings and How to, in this
+    [Documentation]    The sidebar lists Search, Input, Dashboard, Subscriptions, Settings and How to, in this
     ...    order, and the current page is marked for assistive technology.
     [Tags]    c43
     ${texts}=    Texts Of Visible Elements
     ...    css:#topnav > a, #topnav > .nav-group > .nav-group-head > a, #topnav > button
-    Should Be Equal    ${texts}    ${{ ["Input", "Search", "Dashboard", "Subscriptions", "Settings", "How to"] }}
+    Should Be Equal    ${texts}    ${{ ["Search", "Input", "Dashboard", "Subscriptions", "Settings", "How to"] }}
     Element Attribute Value Should Be    id:nav-input    aria-current    page
+    Go To    ${BASE_URL}/
+    Wait Until Element Is Visible    id:search-form
+    Element Attribute Value Should Be    id:nav-search    aria-current    page
+    ${current}=    Get Element Attribute    id:nav-input    aria-current
+    Should Be Equal As Strings    ${current}    None
+
+The Start Page Is The Search And The Input Lives At /input
+    [Documentation]    `/` opens the search, `/input` the form for a pasted link, `/#subscriptions` the list; the
+    ...    old input links on `/` (#download) still open the form (#160).
+    [Tags]    c43
+    Go To    ${BASE_URL}/
+    Wait Until Element Is Visible    id:search-form
+    Element Should Not Be Visible    id:form
+    Go To    ${BASE_URL}/input
+    Wait Until Element Is Visible    id:form
+    Element Should Not Be Visible    id:search-form
+    Location Should Contain    /input
+    Go To    ${BASE_URL}/#subscriptions
+    Reload Page
+    Wait Until Element Is Visible    id:subscriptions
+    Element Attribute Value Should Be    id:nav-subs    aria-current    page
+    Go To    ${BASE_URL}/#download
+    Reload Page
+    Wait Until Element Is Visible    id:form
+    Click Element    id:nav-search
+    Wait Until Element Is Visible    id:search-form
+    ${where}=    Get Location
+    Should Not Contain    ${where}    /input
 
 The Navigation Groups Expand And Collapse
     [Documentation]    A group starts collapsed on the input page, the toggle opens and closes it and says so in
@@ -143,7 +171,7 @@ The Old Accounts Link Opens The Users Tab
 
 
 The Interval Inputs Match The Text Inputs
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     Wait Until Element Is Visible    id:link
     ${text}=    Execute JavaScript    return getComputedStyle(document.getElementById('link')).height + '|' + getComputedStyle(document.getElementById('link')).backgroundColor
     Click Element    id:nav-settings
@@ -160,7 +188,7 @@ The Desktop Sidebar Stays At The Left Edge
 
 A Phone Layout Does Not Scroll Sideways
     Set Window Size    390    900
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     Wait Until Element Is Visible    id:form
     Element Should Be Visible    id:menu-open
     ${menu}=    Get Element Size    id:menu-open

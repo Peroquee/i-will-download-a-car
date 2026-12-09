@@ -131,7 +131,7 @@ Every Download Dialog Follows The Design
     # No channel is followed for this part (the shared app may follow the video's already): the dialog then offers
     # the checkbox. The followed state has its own screen further down, with a staged list.
     Stage Answer    /api/subscriptions    200    {"subscriptions": []}    method=GET
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     Reload Page
     Wait Until Element Is Visible    id:link    timeout=15s
     Open The Dialog    magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa    magnet
@@ -201,7 +201,7 @@ Every Download Dialog Follows The Design
     Close The Channel Popup
     # Subscribing to a playlist (#156): the dialog's playlist variant from the popup, and the playlist's row on the
     # subscriptions page (a staged list: nothing is really subscribed), with the question and the line of its run.
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     Wait Until Element Is Visible    id:link    timeout=15s
     Input Text    id:link    https://www.youtube.com/playlist?list=PLuitestplaylist00000000000000000000
     Submit The Form
@@ -540,7 +540,7 @@ Open Every Question And Window
     Audit The Screen    ${kind}    search-channel-subscribe-dialog
     Close The Search Dialog
     # The how-to guide.
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     Reload Page
     IF    '${kind}' == 'phone'    Click Element    id:menu-open
     # The phone menu's lighter surface is checked and pictured in 14_layout (#134).

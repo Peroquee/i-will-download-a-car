@@ -115,7 +115,7 @@ The Download Dialog Offers The Choice And Sends It
     [Documentation]    The video dialog has the choice with the server default first; "nothing chosen" sends no mode, a
     ...    choice sends it. (The download itself is answered by the page's stand-in: nothing is queued.)
     Stage Answer    /api/youtube/download    201    ${QUEUED}    method=POST
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     Reload Page
     Wait Until Element Is Visible    id:link    timeout=15s
     Open The Dialog    ${VIDEO}    video
@@ -158,7 +158,7 @@ The Settings Page And The Dialog Fit A Phone
     END
     Scroll Element Into The Middle    id:sd-sb-details
     Capture Page Screenshot    screenshots/phone-settings-sponsorblock.png
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     Wait Until Element Is Visible    id:link    timeout=15s
     Open The Dialog    ${VIDEO}    video
     Wait Until Keyword Succeeds    20s    0.5s    Textfield Value Should Be    id:f-yt-title    Big Buck Bunny
