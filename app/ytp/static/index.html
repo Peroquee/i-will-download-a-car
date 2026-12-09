@@ -119,14 +119,14 @@
     <form id="form" data-view="input" data-auth-only method="post" action="/reload-needed" autocomplete="off" novalidate>
       <div class="row">
         <label class="field" for="link" data-i18n="link.label"></label>
-        <input id="link" name="link" type="text" inputmode="url" spellcheck="false"
-               autocapitalize="off" autocorrect="off" data-i18n-placeholder="link.placeholder"
-               aria-describedby="link-note link-error">
+        <div class="field-box">
+          <input id="link" name="link" type="text" inputmode="url" spellcheck="false"
+                 autocapitalize="off" autocorrect="off" data-i18n-placeholder="link.placeholder"
+                 aria-describedby="link-note link-error">
+          <button type="submit" class="field-button" id="submit" data-i18n-label="btn.next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></button>
+        </div>
         <p id="link-note" class="note" data-i18n="link.note"></p>
         <p id="link-error" class="error" role="alert"></p>
-      </div>
-      <div class="actions">
-        <button type="submit" class="primary" id="submit" data-i18n="btn.next"></button>
       </div>
       <p id="result" class="result" role="status" aria-live="polite"></p>
     </form>
@@ -143,28 +143,32 @@
       <form id="search-form" method="post" action="/reload-needed" novalidate autocomplete="off">
         <div class="row">
           <label class="field" for="search-query" data-i18n="search.label"></label>
-          <input id="search-query" type="text" minlength="2" maxlength="120" required
-                 autocomplete="off" data-i18n-placeholder="search.placeholder">
+          <div class="field-box">
+            <input id="search-query" type="text" minlength="2" maxlength="120" required
+                   autocomplete="off" data-i18n-placeholder="search.placeholder">
+            <button type="submit" class="field-button" id="search-submit" data-i18n-label="search.submit"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg></button>
+          </div>
         </div>
         <div id="search-options" class="search-options">
-          <button type="button" id="search-options-toggle" class="search-group-toggle search-options-toggle"
-                  aria-expanded="false" aria-controls="search-options-panel">
-            <span class="search-options-arrow" aria-hidden="true"></span>
-            <span class="search-options-label" data-i18n="search.sources"></span>
-          </button>
-          <p id="search-sources-error" class="error" role="status"></p>
-          <p id="search-sources-hint" class="note" role="status" data-i18n="search.no_source" hidden></p>
-          <fieldset id="search-options-panel" class="search-sources-panel" aria-labelledby="search-options-toggle" hidden>
+          <div id="search-options-head" class="search-options-head">
+            <button type="button" id="search-options-toggle" class="search-group-toggle search-options-toggle"
+                    aria-expanded="false" aria-controls="search-options-panel">
+              <span class="search-options-arrow" aria-hidden="true"></span>
+              <span class="search-options-label" data-i18n="search.sources"></span>
+            </button>
             <label class="checkbox search-source search-sources-all" for="search-sources-all">
               <input type="checkbox" id="search-sources-all">
               <span class="search-source-label" data-i18n="search.sources_all"></span>
             </label>
+          </div>
+          <p id="search-sources-error" class="error" role="status"></p>
+          <p id="search-sources-hint" class="note" role="status" data-i18n="search.no_source" hidden></p>
+          <fieldset id="search-options-panel" class="search-sources-panel" aria-labelledby="search-options-toggle" hidden>
             <div id="search-sources" class="search-sources"></div>
           </fieldset>
         </div>
         <div class="actions search-submit-line">
           <p id="search-status" class="result search-status" role="status" aria-live="polite" tabindex="-1"></p>
-          <button type="submit" class="primary" id="search-submit" data-i18n="search.submit"></button>
         </div>
         <div id="search-bulk" class="search-bulk" hidden>
           <div class="search-bulk-head">

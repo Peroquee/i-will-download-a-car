@@ -125,3 +125,42 @@ A Valid Magnet Link Becomes A Job
     Submit The Dialog
     Wait For Job Result
     Wait Until Element Is Not Visible    id:download-dialog
+
+# #160: "Continue" is an arrow icon button inside the link field, at its right end, with an accessible name; Enter in the
+# field does the same as a click; the field keeps its rounding.
+The Continue Arrow Is Inside The Link Field And Enter Works Too
+    [Tags]    c160
+    The Button Is Inside The Field    id:link    id:submit
+    Element Attribute Value Should Be    id:submit    aria-label    Continue
+    Element Should Not Contain    id:submit    Continue
+    ${radius}=    Execute Javascript    return getComputedStyle(document.getElementById('link')).borderTopLeftRadius
+    Should Be Equal    ${radius}    10px
+    Press Key    id:link    \\13
+    Assert Field Error    link-error    Please fill this in.
+    Assert Field Invalid    link
+    Input Text    id:link    https://www.youtube.com/feed/history
+    Press Key    id:link    \\13
+    Assert Field Error    link-error    neither a video nor a channel
+    Input Text    id:link    ${MAGNET}
+    Click Button    id:submit
+    Wait Until Element Is Visible    id:download-dialog    timeout=15s
+    Close The Dialog
+
+The Continue Arrow Has A German Name
+    [Tags]    c160
+    Click Element    id:lang
+    Wait Until Keyword Succeeds    5s    0.2s    Element Attribute Value Should Be    id:submit    aria-label    Weiter
+    [Teardown]    Run Keywords    Use English    AND    The Browser Console Is Clean
+
+The Continue Arrow Stays Inside The Field On A Phone
+    [Tags]    c160
+    [Teardown]    Close The Phone
+    Open A Phone    360    740
+    Go To    ${BASE_URL}/
+    Wait Until Element Is Visible    id:form
+    The Button Is Inside The Field    id:link    id:submit
+    ${button}=    Bounding Box    id:submit
+    Should Be True    ${button}[width] >= 44 and ${button}[height] >= 44    msg=Continue is no touch target: ${button}
+    ${field}=    Bounding Box    id:link
+    Should Be True    ${field}[x] + ${field}[width] <= 360    msg=The link field runs past the screen: ${field}
+    Page Should Not Scroll Sideways    The input page    360    strict=${TRUE}

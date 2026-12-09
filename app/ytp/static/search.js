@@ -41,6 +41,7 @@
     var sourcesFailed = false;
     var renderedSources = false;
     var optionsOpen = false;   // the "Sources" panel (closed by default)
+    var triedWithoutSource = false;  // searched with nothing ticked: the hint shows until something is (#160)
     var groups = null;         // null = no search yet; else one entry per source with hits or a warning
     var lastQuery = "";        // the query the groups came from (the input may have been edited since)
     var groupRuntime = {};     // source name -> the DOM nodes of its group
@@ -399,7 +400,7 @@
     /* "Select all" of the sources (#159): ticked when every switched-on source is, half-ticked
        (indeterminate) when only some are, off when none is. Sources that are switched off or
        unavailable are not counted and never touched. With nothing ticked there is nothing to
-       search: the hint shows and the button is off. */
+       search; the hint says so only after the user tried (#160), and goes as soon as a box is ticked. */
     function syncSourceChoice() {
       var all = $("search-sources-all");
       var boxes = $("search-sources").querySelectorAll("input");
@@ -414,7 +415,8 @@
       all.disabled = usable === 0;
       all.checked = usable > 0 && ticked === usable;
       all.indeterminate = ticked > 0 && ticked < usable;
-      $("search-sources-hint").hidden = usable === 0 || ticked > 0;
+      if (ticked > 0) triedWithoutSource = false;
+      $("search-sources-hint").hidden = !(triedWithoutSource && usable > 0 && ticked === 0);
       updateSubmit();
     }
 
@@ -428,10 +430,20 @@
       updateAttribution();
     }
 
-    /* The search button is off while a search runs and while no usable source is ticked. */
+    /* The search button is off only while a search runs. With no source ticked it stays on, so the
+       attempt is possible and answers with the hint (#160); the server still rejects an empty list. */
     function updateSubmit() {
-      var none = renderedSources && usableSources > 0 && checkedNames().length === 0;
-      $("search-submit").disabled = busy || none;
+      $("search-submit").disabled = busy;
+    }
+
+    /* A search without a source: show the hint, open the sources and put the focus on "Select all". */
+    function askForASource() {
+      triedWithoutSource = true;
+      syncSourceChoice();
+      setOptionsOpen(true);
+      var all = $("search-sources-all");
+      if (typeof all.focus === "function") all.focus();
+      if (typeof all.scrollIntoView === "function") all.scrollIntoView({ block: "nearest" });
     }
 
     function loadSources() {
@@ -1744,6 +1756,10 @@
         return;
       }
       var names = checkedNames();
+      if (!names.length && usableSources > 0) {
+        askForASource();
+        return;
+      }
       if (!names.length) {
         setStatus(
           sources && sources.length === 0 ? "search.no_sources" : "search.no_source", null, "bad"

@@ -48,7 +48,7 @@ def run(answer, steps):
 
 
 @needs_node
-def test_nothing_is_ticked_for_an_account_without_a_choice_and_the_search_is_off():
+def test_nothing_is_ticked_without_a_choice_and_the_hint_waits_for_a_search_attempt():
     out = page(
         "/search",
         answers={"/api/search/sources": with_off(), "POST /api/search": {"__hold": True}},
@@ -56,14 +56,17 @@ def test_nothing_is_ticked_for_an_account_without_a_choice_and_the_search_is_off
             *reads(ALL, HINT, SUBMIT, "#search-options-toggle"),
             {"set": "#search-query", "value": "sendung"},
             {"submit": "#search-form"},
+            {"read": HINT},
+            {"read": SUBMIT},
         ],
     )
     assert out["errors"] == []
     r = out["reads"]
     assert r["#search-options-toggle"]["attrs"]["data-count"] == "0"
     assert (r[ALL]["checked"], r[ALL]["indeterminate"], r[ALL]["disabled"]) == (False, False, False)
-    assert r[HINT]["hidden"] is False
-    assert r[SUBMIT]["disabled"] is True
+    # (#160) The second reads of HINT and SUBMIT replace the first: the state after the attempt.
+    assert r[HINT]["hidden"] is False, "the attempt shows the hint"
+    assert r[SUBMIT]["disabled"] is False
     assert search_posts(out) == [], "nothing is searched with no source"
 
 
@@ -127,8 +130,8 @@ def test_select_all_ticks_the_usable_sources_only_and_untick_clears_them():
     r = cleared["reads"]
     assert r["#search-options-toggle"]["attrs"]["data-count"] == "0"
     assert (r[ALL]["checked"], r[ALL]["indeterminate"]) == (False, False)
-    assert r[HINT]["hidden"] is False
-    assert r[SUBMIT]["disabled"] is True
+    assert r[HINT]["hidden"] is True, "unticking is no attempt: the hint waits (#160)"
+    assert r[SUBMIT]["disabled"] is False, "the button stays on for the attempt (#160)"
 
 
 @needs_node
@@ -175,3 +178,46 @@ def test_with_no_usable_source_the_all_box_is_off_and_there_is_no_hint():
     r = out["reads"]
     assert r[ALL]["disabled"] is True
     assert r[HINT]["hidden"] is True, "the 'no source' text of the page says it already"
+
+
+@needs_node
+def test_the_hint_shows_after_an_attempt_and_goes_when_one_is_ticked():
+    attempt = [{"set": "#search-query", "value": "sendung"}, {"submit": "#search-form"}]
+    out = page(
+        "/search",
+        answers={"/api/search/sources": with_off(), "POST /api/search": {"__hold": True}},
+        steps=[*attempt, {"read": HINT}, {"read": "#search-options-toggle"}, {"read": ALL}],
+    )
+    assert out["errors"] == [], out["errors"]
+    r = out["reads"]
+    assert r[HINT]["hidden"] is False
+    assert r["#search-options-toggle"]["attrs"]["aria-expanded"] == "true", (
+        "the sources open for the attempt"
+    )
+    assert r[ALL]["active"] == "search-sources-all", "the focus goes to Select all"
+    assert search_posts(out) == []
+
+    ticked = run(with_off(), [*attempt, *tick(0), {"read": HINT}])
+    assert ticked["reads"][HINT]["hidden"] is True
+
+    again = run(with_off(), [*attempt, *tick(0), *tick(0, False), {"read": HINT}])
+    assert again["reads"][HINT]["hidden"] is True, "unticking again is no new attempt"
+
+    second = run(with_off(), [*attempt, *tick(0), *tick(0, False), *attempt, {"read": HINT}])
+    assert second["reads"][HINT]["hidden"] is False, "the next attempt shows it again"
+
+
+@needs_node
+def test_a_search_with_a_ticked_source_is_not_stopped():
+    out = page(
+        "/search",
+        answers={"/api/search/sources": with_off(), "POST /api/search": {"__hold": True}},
+        steps=[
+            *tick(0),
+            {"set": "#search-query", "value": "sendung"},
+            {"submit": "#search-form"},
+            {"read": HINT},
+        ],
+    )
+    assert search_posts(out)[0]["sources"] == ["alpha"]
+    assert out["reads"][HINT]["hidden"] is True

@@ -786,7 +786,9 @@ def test_the_input_page_is_one_field_and_one_button_and_the_dialog_starts_closed
     )
     assert out["errors"] == [], out["errors"]
     assert out["reads"]["#download-dialog"]["open"] is False
-    assert out["reads"]["#submit"]["text"] == "Continue"
+    # An icon button inside the link field (#160): its name is the accessible label, not text.
+    assert out["reads"]["#submit"]["text"] == ""
+    assert out["reads"]["#submit"]["attrs"]["aria-label"] == "Continue"
     assert out["counts"] == {
         "#form input": 1,
         "#form select": 0,
@@ -808,7 +810,7 @@ def test_the_button_says_weiter_in_german_and_the_dialog_titles_too():
             {"read": "#dl-cancel"},
         ],
     )
-    assert out["reads"]["#submit"]["text"] == "Weiter"
+    assert out["reads"]["#submit"]["attrs"]["aria-label"] == "Weiter"
     assert out["reads"]["#dl-title"]["text"] == "Magnet-Link hinzufügen"
     assert out["reads"]["#dl-submit"]["text"] == "Hinzufügen"
     assert out["reads"]["#dl-cancel"]["text"] == "Abbrechen"

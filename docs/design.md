@@ -47,6 +47,7 @@ A button gets exactly one of these class sets. The guard computes the look of ev
 | `search-thumb-download` | the download icon in the middle of the picture of a search result with a thumbnail (#135, #139) | a round icon on `--scrim`, 48 px on a computer, 54 px on a phone and on touch; only that button |
 | `search-group-toggle` | the name of a source in its sticky search header (#139) | plain clickable text with a chevron: no frame, no fill, ink; 32 px high on a computer, 44 px on a phone; only that button |
 | `search-channel-link` | the channel name of a YouTube hit in a search row, which opens the channel's popup with all its videos (#150) | plain text in the link colour (gold, like the "Source" link): no frame, no fill, 12 px, as high as its line (its touch reach is a pseudo-element around the text, like the "Source" link's, so the row does not grow); only that button |
+| `field-button` | the button **inside** a text field, at its right end, like YouTube's search (#160): the magnifier of the search field (`#search-submit`) and the arrow of the link field (`#submit`) | a bare icon: no fill, no frame, 20 px icon, radius 10, ink; 36 px square on a computer, 44 px on a touch screen; only that button, only inside `.field-box` (see Inputs) |
 | `nav-toggle`, `nav-howto`, `nav-menu` | the navigation's own buttons (sub-menu toggle, how-to entry, the phone's menu button) | as in `app.css`; only the navigation uses them |
 
 Rules for buttons:
@@ -84,6 +85,19 @@ phone does not zoom into 16 px), a 1 px `var(--line)` border, radius 10 px, labe
 `var(--muted)` (`label.field`). An invalid field gets `aria-invalid="true"` (red border), its message
 sits below it in `.error`. Checkboxes use `.checkbox`; a choice of two to four short options uses
 `.segmented`.
+
+### A field with its button inside (`.field-box`, #160)
+
+The search field and the link field carry their main action inside, at the right end, as YouTube's
+search box does: `<div class="field-box">` holds the `input` and a `button.field-button` (an icon
+with an accessible name, "Suchen" / "Search", "Weiter" / "Continue"; `type="submit"`, so Enter in the
+field does the same). The frame, the rounding (10 px) and the gold focus ring stay the **input's**
+(it is the only framed element; the box itself has no border), the input reserves room on the right
+so text never runs under the icon, and the ring also shows when the keyboard focus is on the button,
+so it covers field and button together. While a search runs the button is disabled and dimmed. It is
+**not** a new framed element: the icon has no fill and no border. The guard knows it as the variant
+`field icon (inside the input)` in `design_rules.json`. On a phone the field stays full width and the
+button is a 44 px target at its right end.
 
 ### The mode switch (`.segmented`)
 
@@ -155,12 +169,15 @@ the name or the arrow toggles. Rules:
   button. The options toggle ("Sources") uses the same variant (#157). The guard's `plain` rule fails
 a disclosure toggle or panel of the search page (`#search [aria-expanded]`, `#search-options`,
 `#search-options-panel`) that has a border or a fill.
-- **"Select all" of the sources (#159)** is the first row of the options panel: the plain `.checkbox`
-  (no new class, no frame, no fill; `accent-color` as every ticked box) with the word "Select all", above
-  the sources. Ticked when every usable source is ticked, **indeterminate** (the browser's dash) when only
-  some are, empty when none is; it never counts or touches a source that is switched off. With nothing
-  ticked, one `.note` line outside the (closed) panel says "Please choose at least one source." and the
-  search button is disabled (the normal disabled `primary`).
+- **"Select all" of the sources (#159, #160)** sits on the line of the word "Sources", right next to the
+  toggle (`.search-options-head`; on a narrow phone the line may wrap), also while the panel is closed:
+  the plain `.checkbox` (no new class, no frame, no fill; `accent-color` as every ticked box) with the
+  words "Select all". Ticked when every usable source is ticked, **indeterminate** (the browser's dash)
+  when only some are, empty when none is; it never counts or touches a source that is switched off. The
+  hint "Please choose at least one source." (one `.note` line, `role="status"`) is hidden until the user
+  **tries** to search with nothing ticked; then it shows, the sources open and the focus goes to "Select
+  all"; it goes as soon as one source is ticked. The search button stays enabled for that attempt (no
+  request is sent; the server rejects an empty list with 400 as well).
 - The hidden part is `hidden` (and `inert` after the closing animation) and nothing is removed: a
   selection inside stays and counts. A new search opens everything again; the state is not
   remembered.

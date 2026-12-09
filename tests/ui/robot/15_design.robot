@@ -359,6 +359,13 @@ Open Every Question And Window
     ...    document.querySelectorAll('#search-sources input').forEach(function (b) { b.checked = false; }); document.querySelector('#search-sources input').dispatchEvent(new Event('change', {bubbles: true}));
     Settle The Page
     Audit The Screen    ${kind}    search-options-none
+    # A search tried with nothing ticked (#160): the hint, the sources open, the field with its button inside.
+    Input Text    id:search-query    bunny
+    Click Button    id:search-submit
+    Wait Until Element Is Visible    id:search-sources-hint
+    Wait For The Collapse
+    Settle The Page
+    Audit The Screen    ${kind}    search-options-hint
     # The results, and a hit's editor with its target list (the type of the download).
     Tick Every Source
     Input Text    id:search-query    bunny
