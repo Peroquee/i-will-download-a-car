@@ -1348,7 +1348,9 @@ def test_a_language_switch_and_a_vpn_answer_render_without_error():
 
 @needs_node
 def test_a_newer_server_version_shows_the_reload_banner_and_the_same_version_does_not():
-    newer = page("/input", steps=[{"tick": 1}], answers={"/api/version": {"version": "ffffffffffff"}})
+    newer = page(
+        "/input", steps=[{"tick": 1}], answers={"/api/version": {"version": "ffffffffffff"}}
+    )
     assert newer["banner"] is False, "the banner is shown (hidden is false)"
     same = page("/input", steps=[{"tick": 1}])
     assert same["banner"] is True
@@ -1665,7 +1667,9 @@ def test_without_any_account_the_page_says_how_to_make_the_admin_in_german():
 
 @needs_node
 def test_with_accounts_the_setup_notice_stays_away():
-    out = page("/input", answers=SIGNED_OUT, steps=[{"read": "#login-setup"}, {"read": "#login-form"}])
+    out = page(
+        "/input", answers=SIGNED_OUT, steps=[{"read": "#login-setup"}, {"read": "#login-form"}]
+    )
     assert out["reads"]["#login-setup"]["hidden"] is True
     assert out["reads"]["#login-form"]["hidden"] is False
 
@@ -2150,7 +2154,9 @@ def test_the_subscriptions_view_shows_the_list_and_not_the_form():
 
 @needs_node
 def test_the_input_page_shows_the_form_and_not_the_subscriptions():
-    out = page("/input", steps=[{"read": "#form"}, {"read": "#subscriptions"}, {"read": "#jobs-mini"}])
+    out = page(
+        "/input", steps=[{"read": "#form"}, {"read": "#subscriptions"}, {"read": "#jobs-mini"}]
+    )
     assert out["reads"]["#form"]["hidden"] is False
     assert out["reads"]["#jobs-mini"]["hidden"] is False
     assert out["reads"]["#subscriptions"]["hidden"] is True
@@ -3610,7 +3616,9 @@ def test_a_deep_link_expands_the_navigation_group():
 
 @needs_node
 def test_a_chevron_toggles_only_its_group_and_the_label_expands_it():
-    closed = page("/input", steps=[{"read": "#nav-dashboard-sub"}, {"read": "#nav-dashboard-toggle"}])
+    closed = page(
+        "/input", steps=[{"read": "#nav-dashboard-sub"}, {"read": "#nav-dashboard-toggle"}]
+    )
     assert closed["reads"]["#nav-dashboard-sub"]["hidden"] is True
     assert closed["reads"]["#nav-dashboard-toggle"]["attrs"]["aria-expanded"] == "false"
 
