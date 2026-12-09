@@ -155,6 +155,12 @@ the name or the arrow toggles. Rules:
   button. The options toggle ("Sources") uses the same variant (#157). The guard's `plain` rule fails
 a disclosure toggle or panel of the search page (`#search [aria-expanded]`, `#search-options`,
 `#search-options-panel`) that has a border or a fill.
+- **"Select all" of the sources (#159)** is the first row of the options panel: the plain `.checkbox`
+  (no new class, no frame, no fill; `accent-color` as every ticked box) with the word "Select all", above
+  the sources. Ticked when every usable source is ticked, **indeterminate** (the browser's dash) when only
+  some are, empty when none is; it never counts or touches a source that is switched off. With nothing
+  ticked, one `.note` line outside the (closed) panel says "Please choose at least one source." and the
+  search button is disabled (the normal disabled `primary`).
 - The hidden part is `hidden` (and `inert` after the closing animation) and nothing is removed: a
   selection inside stays and counts. A new search opens everything again; the state is not
   remembered.

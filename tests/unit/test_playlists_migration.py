@@ -247,7 +247,9 @@ def test_0032_keeps_every_playlist_and_gives_it_the_defaults_of_a_non_subscripti
         "INSERT INTO playlist_files (job_id, playlist_ref, video_id, target, relpath) "
         "VALUES (1, 1, 'aaaaaaaaaaa', 'video', 'C/a.mp4')"
     )
-    assert dbmod.migrate(conn, migrations) == ["0032_playlist_subscriptions.sql"]
+    assert dbmod.migrate(conn, [m for m in migrations if m.version <= 32]) == [
+        "0032_playlist_subscriptions.sql"
+    ]
     row = conn.execute("SELECT * FROM playlists WHERE id = 1").fetchone()
     assert (row["title"], row["subscribed"], row["enabled"], row["target"]) == (
         "Liste", 0, 1, "video",

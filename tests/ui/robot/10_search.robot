@@ -15,6 +15,38 @@ Open Search Page
     Wait Until Element Is Visible    id:search-options-toggle
     Wait For The Search Sources
 
+The All Box Says
+    [Documentation]    The "Select all" box of the sources (#159): all, some (indeterminate) or none.
+    ${state}=    Execute Javascript
+    ...    var a = document.getElementById('search-sources-all'); return a.indeterminate ? 'some' : (a.checked ? 'all' : 'none');
+    RETURN    ${state}
+
+Sources Ticked Are
+    [Documentation]    The names of the ticked sources, in the order of the list.
+    [Arguments]    @{expected}
+    ${names}=    Execute Javascript
+    ...    return Array.from(document.querySelectorAll('#search-sources input:checked')).map(function (i) { return i.value; })
+    Should Be Equal    ${names}    ${expected}
+
+Open The Search Page Of The Signed In User
+    Go To    ${BASE_URL}/search
+    Wait Until Element Is Visible    id:search
+    Wait Until Element Is Not Visible    id:js-warning
+    Use English
+    Wait Until Element Is Visible    id:search-options-toggle
+    Wait For The Sources To Load
+
+Search With Only These Sources
+    [Arguments]    @{values}
+    Open The Search Options
+    FOR    ${value}    IN    @{values}
+        Select Checkbox    xpath=//div[@id='search-sources']//input[@value='${value}']
+    END
+    Input Text    id:search-query    bunny
+    Press Key    id:search-query    \\13
+    Wait For The Search To Finish
+    Page Should Contain Element    xpath=//li[contains(@class,'search-hit')]
+
 Group Should Hold Hits
     [Arguments]    ${source}    ${count}
     ${found}=    Get Element Count    xpath=//*[@id='search-group-${source}-hits']/li
@@ -1197,3 +1229,75 @@ On A Phone The Show Row Fits And The Podcast Actions Are Touch Targets
     ${size}=    Bounding Box    ${icon}
     Should Be True    ${size}[width] >= 44 and ${size}[height] >= 44    msg=The icon is ${size}[width] x ${size}[height] px.
     Page Should Not Scroll Sideways    The open episode list    360    strict=${TRUE}
+
+# #159: nothing is ticked for an account without a stored choice, "Select all" ticks only the usable sources and
+# follows the single boxes, the button is off with nothing ticked, and the last submitted choice belongs to the
+# account on the server: it comes back after a reload and in a fresh sign-in, and another account does not see it.
+Nothing Is Ticked At First And Select All Follows The Single Boxes
+    [Tags]    c159
+    [Teardown]    Back To The Admin And Check The Console
+    Make A Helper Account    chooser
+    Log Out
+    Sign In As    chooser    ${HELPER_PASSWORD}
+    Open The Search Page Of The Signed In User
+    ${n}=    Checked Sources
+    Should Be Equal As Integers    ${n}    0
+    Element Attribute Value Should Be    id:search-options-toggle    data-count    0
+    Element Should Be Visible    id:search-sources-hint
+    Element Should Contain    id:search-sources-hint    Please choose at least one source.
+    Element Should Be Disabled    id:search-submit
+    Open The Search Options
+    Element Should Contain    id:search-options-panel    Select all
+    ${state}=    The All Box Says
+    Should Be Equal    ${state}    none
+    Click Element    id:search-sources-all
+    ${n}=    Checked Sources
+    Should Be Equal As Integers    ${n}    7    msg=Select all must tick the seven usable sources and not the two that are off.
+    ${stray}=    Get Element Count    css:#search-sources input:disabled:checked
+    Should Be Equal As Integers    ${stray}    0
+    ${state}=    The All Box Says
+    Should Be Equal    ${state}    all
+    Element Should Not Be Visible    id:search-sources-hint
+    Element Should Be Enabled    id:search-submit
+    Unselect Checkbox    xpath=//div[@id='search-sources']//input[@value='archive']
+    ${state}=    The All Box Says
+    Should Be Equal    ${state}    some
+    Element Attribute Value Should Be    id:search-options-toggle    data-count    6
+    Click Element    id:search-sources-all
+    ${state}=    The All Box Says
+    Should Be Equal    ${state}    all
+    Click Element    id:search-sources-all
+    ${n}=    Checked Sources
+    Should Be Equal As Integers    ${n}    0
+    Element Should Be Visible    id:search-sources-hint
+    Element Should Be Disabled    id:search-submit
+
+The Last Submitted Choice Comes Back After A Reload And In A Fresh Session But Not For Another User
+    [Tags]    c159
+    [Teardown]    Back To The Admin And Check The Console
+    Make A Helper Account    chooser2
+    Make A Helper Account    other159
+    Log Out
+    Sign In As    chooser2    ${HELPER_PASSWORD}
+    Open The Search Page Of The Signed In User
+    Search With Only These Sources    archive    slow
+    # Ticking without searching is not a choice: the page is left and opened again.
+    Open The Search Options
+    Select Checkbox    xpath=//div[@id='search-sources']//input[@value='many']
+    Open The Search Page Of The Signed In User
+    Sources Ticked Are    archive    slow
+    ${state}=    The All Box Says
+    Should Be Equal    ${state}    some
+    Element Attribute Value Should Be    id:search-options-toggle    data-count    2
+    # A fresh browser session of the same user: signed out and in again.
+    Log Out
+    Sign In As    chooser2    ${HELPER_PASSWORD}
+    Open The Search Page Of The Signed In User
+    Sources Ticked Are    archive    slow
+    # Another user has no choice of their own.
+    Log Out
+    Sign In As    other159    ${HELPER_PASSWORD}
+    Open The Search Page Of The Signed In User
+    ${n}=    Checked Sources
+    Should Be Equal As Integers    ${n}    0
+    Element Should Be Disabled    id:search-submit

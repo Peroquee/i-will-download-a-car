@@ -36,6 +36,8 @@
     var $ = ctx.$;
     var view = L.pageView(root.location.pathname, root.location.hash);
     var sources = null;        // the last /api/search/sources answer
+    var usableSources = 0;     // how many source boxes can be ticked (#159)
+    var lastSelected = [];     // its `last_selected`: what this account searched with last (#159)
     var sourcesFailed = false;
     var renderedSources = false;
     var optionsOpen = false;   // the "Sources" panel (closed by default)
@@ -348,6 +350,7 @@
       if (sourcesFailed) {
         error.textContent = t("search.load_sources_failed");
         renderedSources = false;
+        syncSourceChoice();
         renderOptions();
         updateAttribution();
         return;
@@ -356,6 +359,7 @@
       if (!sources || sources.length === 0) {
         error.textContent = t("search.no_sources");
         renderedSources = true;
+        syncSourceChoice();
         renderOptions();
         updateAttribution();
         return;
@@ -367,12 +371,15 @@
         var input = el("input");
         input.type = "checkbox";
         input.value = source.name;
+        /* Nothing is ticked for an account that has not searched yet; otherwise the sources of its
+           last submitted search (#159), or what is ticked now when the list is drawn again. */
         input.checked = source.enabled === true
-          && (previous === null || previous.indexOf(source.name) >= 0);
+          && (previous === null ? lastSelected : previous).indexOf(source.name) >= 0;
         input.disabled = !source.enabled;
         var why = source.available === false ? unavailableText(source.unavailable_reason) : t("search.source_off");
         if (!source.enabled) input.title = why;
         input.addEventListener("change", function () {
+          syncSourceChoice();
           renderOptions();
           updateAttribution();
         });
@@ -384,13 +391,53 @@
         box.appendChild(label);
       });
       renderedSources = true;
+      syncSourceChoice();
       renderOptions();
       updateAttribution();
+    }
+
+    /* "Select all" of the sources (#159): ticked when every switched-on source is, half-ticked
+       (indeterminate) when only some are, off when none is. Sources that are switched off or
+       unavailable are not counted and never touched. With nothing ticked there is nothing to
+       search: the hint shows and the button is off. */
+    function syncSourceChoice() {
+      var all = $("search-sources-all");
+      var boxes = $("search-sources").querySelectorAll("input");
+      var usable = 0;
+      var ticked = 0;
+      for (var i = 0; i < boxes.length; i += 1) {
+        if (boxes[i].disabled) continue;
+        usable += 1;
+        if (boxes[i].checked) ticked += 1;
+      }
+      usableSources = usable;
+      all.disabled = usable === 0;
+      all.checked = usable > 0 && ticked === usable;
+      all.indeterminate = ticked > 0 && ticked < usable;
+      $("search-sources-hint").hidden = usable === 0 || ticked > 0;
+      updateSubmit();
+    }
+
+    function setSourcesTicked(on) {
+      var boxes = $("search-sources").querySelectorAll("input");
+      for (var i = 0; i < boxes.length; i += 1) {
+        if (!boxes[i].disabled) boxes[i].checked = on;
+      }
+      syncSourceChoice();
+      renderOptions();
+      updateAttribution();
+    }
+
+    /* The search button is off while a search runs and while no usable source is ticked. */
+    function updateSubmit() {
+      var none = renderedSources && usableSources > 0 && checkedNames().length === 0;
+      $("search-submit").disabled = busy || none;
     }
 
     function loadSources() {
       return ctx.getJson("/api/search/sources").then(function (data) {
         sources = Array.isArray(data.sources) ? data.sources : [];
+        lastSelected = Array.isArray(data.last_selected) ? data.last_selected : [];
         sourcesFailed = false;
       }).catch(function () {
         sources = null;
@@ -1095,7 +1142,7 @@
         run.select.hidden = group.hits.length > 0 && group.hits.every(isShow);   // shows: nothing to select
         syncFoot(run);
       });
-      $("search-submit").disabled = busy;
+      updateSubmit();
     }
 
     /* ---- the episodes of a season, grouped (#149) ---- */
@@ -1669,7 +1716,7 @@
 
     function finishSearch() {
       busy = false;
-      $("search-submit").disabled = false;
+      updateSubmit();
       $("search-results").setAttribute("aria-busy", "false");
       updateGroupControls();
       var count = totalHits();
@@ -1680,7 +1727,7 @@
 
     function failSearch(text) {
       busy = false;
-      $("search-submit").disabled = false;
+      updateSubmit();
       $("search-results").setAttribute("aria-busy", "false");
       updateGroupControls();
       setStatusText(text, "bad");
@@ -1705,7 +1752,7 @@
       }
       var list = $("search-results");
       busy = true;
-      $("search-submit").disabled = true;
+      updateSubmit();
       list.setAttribute("aria-busy", "true");
       groups = makeLoadingGroups(names);
       groupRuntime = {};
@@ -1755,6 +1802,9 @@
     $("search-form").addEventListener("submit", onSubmit);
     $("search-options-toggle").addEventListener("click", function () {
       setOptionsOpen(!optionsOpen);
+    });
+    $("search-sources-all").addEventListener("change", function () {
+      setSourcesTicked($("search-sources-all").checked);
     });
     $("search-select-all").addEventListener("click", function () { setAllSelected(true); });
     $("search-select-none").addEventListener("click", function () { setAllSelected(false); });

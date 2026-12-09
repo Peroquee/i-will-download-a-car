@@ -797,6 +797,7 @@ body:not([data-auth="in"]) .page-head { display: none; }
 .search-sources-panel { margin: 0; padding-top: 8px; }
 .search-sources { display: flex; flex-wrap: wrap; gap: 0 20px; }
 .search-source { align-items: center; }
+.search-sources-all { margin-bottom: 4px; }
 .search-source-off { margin-left: 6px; font-size: 12px; color: var(--muted); }
 .search-source-disabled, .search-source-disabled .search-source-label { opacity: 0.6; }
 .search-results { margin: 14px 0 0; display: grid; gap: 16px; }

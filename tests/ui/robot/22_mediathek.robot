@@ -27,6 +27,7 @@ Open The Search Page
     Wait For The Search Sources
 
 Search For A Programme
+    Tick Every Source
     Input Text    id:search-query    sendungsuche
     Press Key    id:search-query    \\13
     Wait Until Keyword Succeeds    20s    0.5s

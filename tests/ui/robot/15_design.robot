@@ -224,6 +224,7 @@ Every Mediathek Screen Follows The Design
     Go To    ${BASE_URL}/search
     Reload Page
     Wait Until Element Is Visible    id:search-query    timeout=15s
+    Tick Every Source
     Input Text    id:search-query    sendungsuche
     Press Key    id:search-query    \\13
     Wait Until Keyword Succeeds    20s    0.5s    Element Should Be Visible    css:#search-group-mediathek-hits .search-subscribe-button
@@ -346,7 +347,20 @@ Open Every Question And Window
     Wait Until Element Is Visible    id:search-options-panel
     Settle The Page
     Audit The Screen    ${kind}    search-options-open
+    # "Select all" ticked, then half ticked (#159): the box above the sources and the hint under the toggle.
+    Tick Every Source
+    Settle The Page
+    Audit The Screen    ${kind}    search-options-all
+    Execute Javascript
+    ...    var box = document.querySelector('#search-sources input'); box.checked = false; box.dispatchEvent(new Event('change', {bubbles: true}));
+    Settle The Page
+    Audit The Screen    ${kind}    search-options-some
+    Execute Javascript
+    ...    document.querySelectorAll('#search-sources input').forEach(function (b) { b.checked = false; }); document.querySelector('#search-sources input').dispatchEvent(new Event('change', {bubbles: true}));
+    Settle The Page
+    Audit The Screen    ${kind}    search-options-none
     # The results, and a hit's editor with its target list (the type of the download).
+    Tick Every Source
     Input Text    id:search-query    bunny
     Press Key    id:search-query    \\13
     Wait Until Keyword Succeeds    20s    0.5s    Element Should Be Visible    css:li.search-hit

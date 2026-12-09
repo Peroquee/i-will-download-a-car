@@ -2,14 +2,18 @@
 
 GET  /api/search/sources          any account: every source with name, label, on/off, kinds,
                                   allowed hosts (the page checks result links against them) and
-                                  default target. No secrets, no internals.
+                                  default target. No secrets, no internals. `last_selected`:
+                                  the names this account searched with last (#159), only those
+                                  still switched on; [] before its first search.
 POST /api/search                  any account: {"query", "sources"?: [names]}. With
                                   `Accept: application/x-ndjson` the answer is NDJSON: a start
                                   event (10 hits per source, #142), one source event as soon as
                                   each source answers, then done. Without that header it is the
                                   older one-answer JSON (50 hits per page, `page` as before).
+                                  400 an empty `sources` list (leave it out for "every source"),
                                   422 bad query/source/page, 429 a search of this account is
-                                  still running, 503 no source is switched on.
+                                  still running, 503 no source is switched on. The names of an
+                                  accepted search are saved as the account's `last_selected`.
 POST /api/search/slice            any account: {"query", "sources"?: [names], "offset": 0..,
                                   "limit": 1..50} -> the next slice of the same search (25 more
                                   for "load more"), the JSON shape with results/warnings/more/
@@ -44,7 +48,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt, StrictStr
 from starlette.background import BackgroundTask
 
-from . import search_download, search_podcasts
+from . import search_choice, search_download, search_podcasts
 from .apiutil import problem
 from .search.base import InvalidQuery
 from .search.service import (
@@ -101,11 +105,41 @@ def _service(request: Request) -> SearchService | None:
     return getattr(request.app.state, "search", None)
 
 
+def _refused_sources(sources: list[str] | None) -> Response | None:
+    """An empty list is a mistake (the page never sends one), not "every source" (that is: leave
+    `sources` out). Too many names is a 422."""
+    if sources is not None and not sources:
+        return problem(400, "pick at least one source")
+    if sources is not None and len(sources) > MAX_SOURCES:
+        return problem(422, "too many sources")
+    return None
+
+
+def _remember_choice(request: Request, service: SearchService, sources: list[str] | None) -> None:
+    """The sources of a submitted search are the user's choice next time (#159). A failure to
+    store it never fails the search."""
+    db = getattr(request.app.state, "db", None)
+    if db is None or sources is None:
+        return
+    try:
+        search_choice.save(
+            db, request.state.account.id, [name for name in sources if service.enabled(name)]
+        )
+    except Exception:
+        logger.warning("the search sources of the account were not saved", exc_info=True)
+
+
 async def list_sources(request: Request) -> JSONResponse:
+    """The sources, plus `last_selected`: the names this account searched with last time that are
+    still switched on (#159). Empty for an account that has not searched yet."""
     service = _service(request)
     if service is None:
         return problem(503, "the search is not available yet; see /health")
-    return JSONResponse({"sources": service.sources_view()})
+    last: list[str] = []
+    db = getattr(request.app.state, "db", None)
+    if db is not None:
+        last = search_choice.load(db, request.state.account.id, service.enabled_names())
+    return JSONResponse({"sources": service.sources_view(), "last_selected": last})
 
 
 async def search(body: SearchRequest, request: Request) -> Response:
@@ -116,8 +150,9 @@ async def search(body: SearchRequest, request: Request) -> Response:
     service = _service(request)
     if service is None:
         return problem(503, "the search is not available yet; see /health")
-    if body.sources is not None and len(body.sources) > MAX_SOURCES:
-        return problem(422, "too many sources")
+    refused = _refused_sources(body.sources)
+    if refused is not None:
+        return refused
     if body.page is not None and len(body.page) > MAX_SOURCES:
         return problem(422, "too many sources in page")
     try:
@@ -130,6 +165,7 @@ async def search(body: SearchRequest, request: Request) -> Response:
         return problem(429, str(error))
     except NoSourceEnabled as error:
         return problem(503, str(error))
+    _remember_choice(request, service, body.sources)
     return JSONResponse(outcome.as_dict())
 
 
@@ -138,8 +174,9 @@ async def search_stream(body: SearchStreamRequest, request: Request) -> Response
     service = _service(request)
     if service is None:
         return problem(503, "the search is not available yet; see /health")
-    if body.sources is not None and len(body.sources) > MAX_SOURCES:
-        return problem(422, "too many sources")
+    refused = _refused_sources(body.sources)
+    if refused is not None:
+        return refused
     try:
         stream = service.open_stream(body.query, request.state.account.id, sources=body.sources)
     except (InvalidQuery, InvalidPage, UnknownSource) as error:
@@ -148,6 +185,7 @@ async def search_stream(body: SearchStreamRequest, request: Request) -> Response
         return problem(429, str(error))
     except NoSourceEnabled as error:
         return problem(503, str(error))
+    _remember_choice(request, service, body.sources)
     return StreamingResponse(
         stream.events(),
         media_type="application/x-ndjson",
@@ -160,8 +198,9 @@ async def search_slice(body: SearchSliceRequest, request: Request) -> JSONRespon
     service = _service(request)
     if service is None:
         return problem(503, "the search is not available yet; see /health")
-    if body.sources is not None and len(body.sources) > MAX_SOURCES:
-        return problem(422, "too many sources")
+    refused = _refused_sources(body.sources)
+    if refused is not None:
+        return refused
     try:
         outcome = await service.slice(
             body.query,
