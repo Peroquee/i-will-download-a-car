@@ -395,7 +395,18 @@ def test_the_audit_runs_in_a_merge_request_only_when_a_requirements_file_changed
     assert AUDIT not in jobs_in({}, "push", changed=True)
     rules = resolved(JOBS[AUDIT])["rules"]
     (changes,) = [r["changes"] for r in rules if "changes" in r]
-    assert set(changes) == {"requirements*.txt", "app/requirements.txt"}
+    # A change of the job itself (.gitlab-ci.yml) runs it too: the job proves its own change.
+    assert set(changes) == {"requirements*.txt", "app/requirements.txt", ".gitlab-ci.yml"}
+
+
+def test_the_audit_keeps_its_json_result_as_an_artifact_and_its_exit_status():
+    """night-watch reads reports/pip-audit.json; a finding still fails the job."""
+    job = resolved(JOBS[AUDIT])
+    assert job["artifacts"]["when"] == "always"
+    assert job["artifacts"]["paths"] == ["reports/pip-audit.json"]
+    text = script_text(job)
+    assert "-f json -o reports/pip-audit.json" in text
+    assert "exit $status" in text, "the exit status of pip-audit is kept"
 
 
 def test_the_validator_runs_in_a_merge_request_that_changes_the_config_or_the_version():

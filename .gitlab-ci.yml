@@ -196,14 +196,24 @@ audit:pip:
         $YTP_AUDIT == "1" &&
         ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api")
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      changes: [requirements*.txt, app/requirements.txt]
+      changes: [requirements*.txt, app/requirements.txt, .gitlab-ci.yml]
   before_script:
     - python3 -m venv .venv
     - . .venv/bin/activate
     - pip install -q -r requirements-audit.txt
   script:
     # Everything in app/requirements.txt is pinned exactly, so no resolver and no environment is needed.
-    - pip-audit -r app/requirements.txt --no-deps --disable-pip
+    # The machine-readable result is an artifact (reports/pip-audit.json, read by night-watch); the log
+    # gets the table. pip-audit's exit status is kept: the job still fails on a finding.
+    - mkdir -p reports
+    - status=0
+    - pip-audit -r app/requirements.txt --no-deps --disable-pip -f json -o reports/pip-audit.json || status=$?
+    - pip-audit -r app/requirements.txt --no-deps --disable-pip || true
+    - exit $status
+  artifacts:
+    when: always
+    expire_in: 2 weeks
+    paths: [reports/pip-audit.json]
   after_script:
     - >-
       if [ "$YTP_AUDIT" = "1" ]; then PYTHONPATH=app python3 scripts/ops/nightly_alert.py
