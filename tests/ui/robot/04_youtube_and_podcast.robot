@@ -14,11 +14,11 @@ ${CHANNEL}    https://www.youtube.com/channel/UCDialogChannelAbCdEfG12
 *** Test Cases ***
 The YouTube Target Changes The Fields
     Open The Dialog    ${VIDEO}    video
-    Select From List By Value    id:yt-target    podcast
+    Choose Segment    yt-target    podcast
     Wait Until Element Is Visible    id:yt-audio-row
     Element Should Contain    id:yt-channel-label    Podcast
     Element Should Contain    id:yt-title-label    Episode
-    Select From List By Value    id:yt-target    music
+    Choose Segment    yt-target    music
     Wait Until Element Is Visible    id:yt-album-row
     Element Should Contain    id:yt-channel-label    Artist
     Element Should Contain    id:yt-title-label    Track title
@@ -129,7 +129,8 @@ The Dialog Keeps The Page Behind From Scrolling And Starts At Its First Field
     ${overflow}=    Execute Javascript    return getComputedStyle(document.body).overflow;
     Should Be Equal    ${overflow}    hidden
     ${active}=    Execute Javascript    return document.activeElement.id;
-    Should Be Equal    ${active}    yt-target
+    # The first field is the target: the ticked option of its segmented choice (#160).
+    Should Be Equal    ${active}    yt-target-video
 
 On A Phone The Dialog Is A Centred Card With Touch Targets And No Sideways Scroll
     [Documentation]    #140: no bottom sheet any more. The dialog is centred, 16 px from each side and 10 vh from the
@@ -155,6 +156,25 @@ On A Phone The Dialog Is A Centred Card With Touch Targets And No Sideways Scrol
     Should Not Be True    ${look}[sideways]
     Should Not Be True    ${look}[dialogSideways]
     Close The Dialog
+
+# #160: the target is a segmented choice (short labels, the long text under it); it works like the select it replaced:
+# click, arrow keys, the note follows, and the fields change with it.
+The Target Is A Segmented Choice With Its Note
+    [Tags]    c160
+    Open The Dialog    ${VIDEO}    video
+    Element Should Be Visible    css:#yt-target.segmented
+    Page Should Not Contain Element    css:select#yt-target
+    Segment Should Be    yt-target    video
+    Element Should Contain    id:yt-target-note    Video (Youtube folder)
+    Choose Segment    yt-target    music
+    Segment Should Be    yt-target    music
+    Element Should Contain    id:yt-target-note    Music (Music folder)
+    Wait Until Element Is Visible    id:yt-album-row
+    # The arrow keys move the choice like the radio group it is.
+    Set Focus To Element    id:yt-target-music
+    Press Keys    None    ARROW_LEFT
+    Wait Until Keyword Succeeds    5s    0.2s    Segment Should Be    yt-target    podcast
+    Element Attribute Value Should Be    id:yt-target    role    radiogroup
 
 *** Keywords ***
 The Element Has Text

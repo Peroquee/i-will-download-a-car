@@ -99,6 +99,32 @@ so it covers field and button together. While a search runs the button is disabl
 `field icon (inside the input)` in `design_rules.json`. On a phone the field stays full width and the
 button is a 44 px target at its right end.
 
+### Selects and short choices (#160)
+
+**A select is as wide as its chosen text**, not the whole row: `appearance: none`, `width: auto`
+(`field-sizing: content`, so it follows the chosen option), `min-width: 5rem`, `max-width: 100%`. The
+browser's arrow is gone; our own thin **chevron** (14 px, in the stroke style of the navigation icons:
+stroke, no fill, rounded ends) sits at the right end, 12 px from the edge, which is about **14 px after the
+text** (`padding-right: 40px`). It is `--muted`, `--gold` on hover and focus, and points up while the list
+is open (`select:open`, where the browser knows it). The chevrons are the files `chevron-muted.svg`,
+`chevron-gold.svg` and `chevron-gold-up.svg` (a `data:` image is not allowed by the page's CSP). The
+frame, the 10 px rounding, the 44 px height, the 16 px text and the gold focus ring are the input's, as
+above. There is one theme (dark), so there is no second colour set to keep in step.
+
+**Two to four fixed options are a `.segmented` strip, not a select.** The strip is a radio group
+(`<div class="segmented" role="radiogroup" aria-labelledby=… data-choice>` with `input[type=radio]` +
+`label` pairs); `segmented.js` gives the group `value` and `disabled` like the select it replaced, and its
+`change` event bubbles from the radios. Its labels are short (one word, so the strip fits a 360 px phone
+and never wraps); the longer explanation of the chosen option is the `.note` under the strip (the group's
+`data-note` names it, each radio carries the text key), which follows the choice and the language. The
+arrow keys move the choice (the browser's radio-group behaviour). More than four options, a placeholder
+choice ("Choose…"), a list the server fills (resolutions, SponsorBlock modes, notification events,
+episodes, the targets of a search hit) and anything with long labels stay selects.
+
+The guard's `select` rule (`selects` in `design_rules.json`, run on every screen) fails a select that
+shows the browser's arrow, has no chevron of ours, or has the chevron more than 24 px after the chosen
+text.
+
 ### The mode switch (`.segmented`)
 
 The switch of the input page (YouTube / Magnet / Podcast) is **exactly as high as a normal button**:

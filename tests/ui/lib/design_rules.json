@@ -227,5 +227,12 @@
   "edge": 24,
   "why": "on a phone the menu button is at the top left, and the language picker and the VPN dot are in the bottom left corner on every page, not over the content (#157)",
   "layout": ".layout"
+ },
+ "selects": {
+  "chevron": "chevron",
+  "arrowRight": 12,
+  "arrowWidth": 14,
+  "maxArrowGap": 24,
+  "why": "a select is as wide as its chosen text with our own thin chevron about 14 px after it, never the browser's arrow at the far edge of the row (#160)"
  }
 }

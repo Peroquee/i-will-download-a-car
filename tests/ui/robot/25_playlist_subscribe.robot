@@ -57,7 +57,7 @@ Subscribe From The Popup
     Wait For The Popup With Tiles
     Click Button    id:cp-subscribe
     Wait Until Element Is Visible    id:dl-playlist    timeout=10s
-    Select From List By Value    id:pl-target    ${target}
+    Choose Segment    pl-target    ${target}
     Submit The Dialog
     The Dialog Is Gone
     Wait Until Keyword Succeeds    15s    0.5s    Element Should Be Visible    id:cp-subscribed
@@ -81,9 +81,9 @@ The Popup Offers Subscribe And The Dialog Has The Playlists Choices
     Element Should Be Visible    id:pl-target
     Element Should Be Visible    id:pl-whole
     Element Should Be Visible    id:pl-resolution
-    Select From List By Value    id:pl-target    music
+    Choose Segment    pl-target    music
     Element Should Not Be Visible    id:pl-resolution
-    Select From List By Value    id:pl-target    video
+    Choose Segment    pl-target    video
     Element Should Be Visible    id:pl-resolution
     Close The Search Dialog
 

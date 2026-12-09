@@ -494,7 +494,11 @@ def test_no_translation_is_empty_and_german_differs_from_english():
         "dash.watchdog_blind",
         # The check mode is called "smart" in both languages (#80).
         "sched.mode_short.smart",
+        "sched.mode_smart_short",
         "sched.smart_on",
+        # Short labels of the segmented choices (#160) that read the same in both languages.
+        "yt.target_video_short",
+        "pl.target_video_short",
         # Resolution labels are the same in both languages (#47).
         "yt.resolution_2160",
         "yt.resolution_1440",
@@ -1336,9 +1340,17 @@ def test_the_page_has_the_target_choice_and_the_audio_checkbox():
         "yt-title-label",
     ):
         assert f'id="{element_id}"' in HTML
-    target = re.search(r'<select id="yt-target".*?</select>', HTML, re.S)
+    # A segmented choice of three radio buttons since #160 (a select only for long lists).
+    target = re.search(r'<div class="segmented" id="yt-target".*?</div>', HTML, re.S)
     assert target
-    assert re.findall(r'<option value="(\w+)"', target.group(0)) == ["video", "podcast", "music"]
+    assert re.findall(
+        r'<input type="radio" name="yt-target" [^>]*value="(\w+)"', target.group(0)
+    ) == [
+        "video",
+        "podcast",
+        "music",
+    ]
+    assert "<select" not in target.group(0)
     assert 'id="yt-audio-row" data-dlg="audio"' in HTML, (
         "audio only is its own part of the dialog: Logic.dialogFields shows it for podcast and music"
     )

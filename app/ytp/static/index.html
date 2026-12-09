@@ -379,11 +379,11 @@
               <input id="accounts-password" type="password" autocomplete="new-password" maxlength="200">
             </div>
             <div class="row">
-              <label class="field" for="accounts-role" data-i18n="accounts.role"></label>
-              <select id="accounts-role">
-                <option value="user" data-i18n="role.user"></option>
-                <option value="admin" data-i18n="role.admin"></option>
-              </select>
+              <span class="field" id="accounts-role-label" data-i18n="accounts.role"></span>
+              <div class="segmented" id="accounts-role" role="radiogroup" aria-labelledby="accounts-role-label" data-choice>
+                <input type="radio" name="accounts-role" id="accounts-role-user" value="user" checked><label for="accounts-role-user" data-i18n="role.user"></label>
+                <input type="radio" name="accounts-role" id="accounts-role-admin" value="admin"><label for="accounts-role-admin" data-i18n="role.admin"></label>
+              </div>
             </div>
             <div class="actions">
               <button type="submit" class="primary" id="accounts-add" data-i18n="accounts.add"></button>
@@ -475,8 +475,12 @@
           <p class="note" data-i18n="settings.experimental_help"></p>
           <form id="sd-smart-form" method="post" action="/reload-needed" autocomplete="off" novalidate>
             <div class="row">
-              <label class="field" for="sd-mode" data-i18n="sd.mode"></label>
-              <select id="sd-mode"></select>
+              <span class="field" id="sd-mode-label" data-i18n="sd.mode"></span>
+              <div class="segmented" id="sd-mode" role="radiogroup" aria-labelledby="sd-mode-label" data-choice aria-describedby="sd-mode-note" data-note="sd-mode-note">
+                <input type="radio" name="sd-mode" id="sd-mode-smart" value="smart" data-note="sched.mode_smart" checked><label for="sd-mode-smart" data-i18n="sched.mode_smart_short"></label>
+                <input type="radio" name="sd-mode" id="sd-mode-fixed" value="fixed" data-note="sched.mode_fixed"><label for="sd-mode-fixed" data-i18n="sched.mode_fixed_short"></label>
+              </div>
+              <p class="note" id="sd-mode-note" data-i18n="sched.mode_smart"></p>
             </div>
             <h3 class="sched-kind" data-i18n="sd.smart_title"></h3>
             <p class="note" data-i18n="sd.smart_help"></p>
@@ -561,12 +565,13 @@
       <div class="dl-body">
         <section id="dl-video" class="panel" data-kind="video">
           <div class="row" data-dlg="target">
-            <label class="field" for="yt-target" data-i18n="yt.target"></label>
-            <select id="yt-target" name="target">
-              <option value="video" data-i18n="yt.target_video"></option>
-              <option value="podcast" data-i18n="yt.target_podcast"></option>
-              <option value="music" data-i18n="yt.target_music"></option>
-            </select>
+            <span class="field" id="yt-target-label" data-i18n="yt.target"></span>
+            <div class="segmented" id="yt-target" role="radiogroup" aria-labelledby="yt-target-label" data-choice aria-describedby="yt-target-note" data-note="yt-target-note">
+              <input type="radio" name="yt-target" id="yt-target-video" value="video" data-note="yt.target_video" checked><label for="yt-target-video" data-i18n="yt.target_video_short"></label>
+              <input type="radio" name="yt-target" id="yt-target-podcast" value="podcast" data-note="yt.target_podcast"><label for="yt-target-podcast" data-i18n="yt.target_podcast_short"></label>
+              <input type="radio" name="yt-target" id="yt-target-music" value="music" data-note="yt.target_music"><label for="yt-target-music" data-i18n="yt.target_music_short"></label>
+            </div>
+            <p class="note" id="yt-target-note" data-i18n="yt.target_video"></p>
           </div>
           <div class="row" id="yt-resolution-row" data-dlg="resolution">
             <label class="field" for="yt-resolution" data-i18n="yt.resolution"></label>
@@ -651,11 +656,12 @@
             <p id="ch-name-error" class="error" role="alert"></p>
           </div>
           <div class="row" data-dlg="target">
-            <label class="field" for="ch-target" data-i18n="yt.target"></label>
-            <select id="ch-target">
-              <option value="video" data-i18n="yt.target_video"></option>
-              <option value="podcast" data-i18n="yt.target_podcast"></option>
-            </select>
+            <span class="field" id="ch-target-label" data-i18n="yt.target"></span>
+            <div class="segmented" id="ch-target" role="radiogroup" aria-labelledby="ch-target-label" data-choice aria-describedby="ch-target-note" data-note="ch-target-note">
+              <input type="radio" name="ch-target" id="ch-target-video" value="video" data-note="yt.target_video" checked><label for="ch-target-video" data-i18n="yt.target_video_short"></label>
+              <input type="radio" name="ch-target" id="ch-target-podcast" value="podcast" data-note="yt.target_podcast"><label for="ch-target-podcast" data-i18n="yt.target_podcast_short"></label>
+            </div>
+            <p class="note" id="ch-target-note" data-i18n="yt.target_video"></p>
           </div>
           <div id="ch-audio-row" data-dlg="audio">
             <label class="checkbox" for="ch-audio">
@@ -687,11 +693,12 @@
 
         <section id="dl-playlist" class="panel" data-kind="playlist" hidden>
           <div class="row" data-dlg="plTarget">
-            <label class="field" for="pl-target" data-i18n="yt.target"></label>
-            <select id="pl-target">
-              <option value="video" data-i18n="pl.target_video"></option>
-              <option value="music" data-i18n="pl.target_music"></option>
-            </select>
+            <span class="field" id="pl-target-label" data-i18n="yt.target"></span>
+            <div class="segmented" id="pl-target" role="radiogroup" aria-labelledby="pl-target-label" data-choice aria-describedby="pl-target-note" data-note="pl-target-note">
+              <input type="radio" name="pl-target" id="pl-target-video" value="video" data-note="pl.target_video" checked><label for="pl-target-video" data-i18n="pl.target_video_short"></label>
+              <input type="radio" name="pl-target" id="pl-target-music" value="music" data-note="pl.target_music"><label for="pl-target-music" data-i18n="pl.target_music_short"></label>
+            </div>
+            <p class="note" id="pl-target-note" data-i18n="pl.target_video"></p>
             <p class="note" data-i18n="pl.target_note"></p>
           </div>
           <div id="pl-resolution-row" class="row" data-dlg="plResolution">
@@ -1111,8 +1118,11 @@
     "err.feed_invalid": "Das ist keine gültige Feed-Adresse (https://…).",
     "yt.target": "Ziel",
     "yt.target_video": "Video (Ordner Youtube)",
+    "yt.target_video_short": "Video",
     "yt.target_podcast": "Podcast-Folge",
+    "yt.target_podcast_short": "Podcast-Folge",
     "yt.target_music": "Musik (Ordner Musik)",
+    "yt.target_music_short": "Musik",
     "yt.resolution": "Auflösung",
     "yt.resolution_best": "Beste verfügbare",
     "yt.resolution_default": "Standard ({value}p)",
@@ -1493,7 +1503,9 @@
     "subs.playlist_counts_absent": ", {absent} nicht mehr in der Playlist",
     "dl.title_playlist": "Playlist abonnieren",
     "pl.target_video": "Videos (Ordner Youtube, pro Kanal)",
+    "pl.target_video_short": "Videos",
     "pl.target_music": "Musik (pro Künstler, nur Audio)",
+    "pl.target_music_short": "Musik",
     "pl.target_note": "Neue Videos der Playlist werden automatisch geladen. Was schon in der Playlist ist, bleibt wie es ist.",
     "pl.whole_note": "Nach dem Abonnieren siehst du, wie viele Videos das sind, und kannst entscheiden, ob sie langsam nachgeladen werden.",
     "pl.subscribed": "Abonniert",
@@ -1935,7 +1947,9 @@
     "subs.usually_never": "Lädt meist {slots} hoch, noch nie geprüft",
     "sched.mode": "Prüfmodus",
     "sched.mode_smart": "Smart: Veröffentlichungszeiten lernen",
+    "sched.mode_smart_short": "Smart",
     "sched.mode_fixed": "Fest: Intervall und Prüfzeit",
+    "sched.mode_fixed_short": "Fest",
     "sched.mode_short.smart": "smart",
     "sched.mode_short.fixed": "fest",
     "sched.smart_note": "Im Smart-Modus prüft die App rund um die Zeiten, zu denen hier meist etwas erscheint, sonst selten. Intervall und Prüfzeit unten gelten, solange noch kein Muster erkannt ist.",
@@ -2058,8 +2072,11 @@
     "err.feed_invalid": "This is not a valid feed address (https://…).",
     "yt.target": "Target",
     "yt.target_video": "Video (Youtube folder)",
+    "yt.target_video_short": "Video",
     "yt.target_podcast": "Podcast episode",
+    "yt.target_podcast_short": "Podcast episode",
     "yt.target_music": "Music (Music folder)",
+    "yt.target_music_short": "Music",
     "yt.resolution": "Resolution",
     "yt.resolution_best": "Best available",
     "yt.resolution_default": "Default ({value}p)",
@@ -2440,7 +2457,9 @@
     "subs.playlist_counts_absent": ", {absent} no longer in the playlist",
     "dl.title_playlist": "Subscribe to a playlist",
     "pl.target_video": "Videos (Youtube folder, per channel)",
+    "pl.target_video_short": "Videos",
     "pl.target_music": "Music (per artist, audio only)",
+    "pl.target_music_short": "Music",
     "pl.target_note": "New videos of the playlist are loaded automatically. What is in the playlist already stays as it is.",
     "pl.whole_note": "After subscribing you see how many videos that is and can decide whether they are loaded slowly.",
     "pl.subscribed": "Subscribed",
@@ -2882,7 +2901,9 @@
     "subs.usually_never": "Usually uploads {slots}, never checked",
     "sched.mode": "Check mode",
     "sched.mode_smart": "Smart: learn the publishing times",
+    "sched.mode_smart_short": "Smart",
     "sched.mode_fixed": "Fixed: interval and check time",
+    "sched.mode_fixed_short": "Fixed",
     "sched.mode_short.smart": "smart",
     "sched.mode_short.fixed": "fixed",
     "sched.smart_note": "In smart mode the app checks around the times something usually appears here, and rarely otherwise. The interval and check time below apply until a pattern is known.",
@@ -2945,6 +2966,7 @@
 }
 </script>
 <script src="/static/logic.js"></script>
+<script src="/static/segmented.js"></script>
 <script src="/static/collapse.js"></script>
 <script src="/static/dashboard.js"></script>
 <script src="/static/auth.js"></script>

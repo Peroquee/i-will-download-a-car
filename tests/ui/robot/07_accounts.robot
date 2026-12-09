@@ -13,7 +13,7 @@ The Accounts Page Lists The Admin And The Seeded User
 A User Can Be Created
     Input Text    id:accounts-name    carol
     Input Password    id:accounts-password    a long carol password
-    Select From List By Value    id:accounts-role    user
+    Choose Segment    accounts-role    user
     Click Button    id:accounts-add
     Wait Until Keyword Succeeds    10s    0.5s    Element Should Contain    id:accounts-result    Account "carol" created.
     Wait Until Element Is Visible    xpath=//li[contains(@class,'job')][contains(.,'carol')]
@@ -39,7 +39,7 @@ The Admin Makes An Account On The Settings Page
     ${before}=    Get Element Count    css:#accounts-list li
     Input Text    id:accounts-name    dana
     Input Password    id:accounts-password    a long dana password
-    Select From List By Value    id:accounts-role    user
+    Choose Segment    accounts-role    user
     Click Button    id:accounts-add
     Wait Until Keyword Succeeds    10s    0.5s    Element Text Should Be    id:accounts-result    Account "dana" created.
     Wait Until Keyword Succeeds    15s    0.5s    Account Rows Are    ${before + 1}
@@ -102,15 +102,14 @@ A User Sees Fewer Tabs And No Admin Parts
 The Smart Mode Toggle Persists
     Click Element    id:settings-tab-experimental
     Wait Until Element Is Visible    id:sd-mode
-    Select From List By Value    id:sd-mode    fixed
+    Choose Segment    sd-mode    fixed
     Click Button    id:sd-smart-save
     Wait Until Keyword Succeeds    10s    0.5s    Element Should Contain    id:sd-smart-result    Smart mode was saved.
     Reload Page
     Wait Until Element Is Visible    id:sd-mode
-    Wait Until Keyword Succeeds    10s    0.5s    List Selection Should Be    id:sd-mode    Fixed: interval and check time
-    ${value}=    Get Selected List Value    id:sd-mode
-    Should Be Equal    ${value}    fixed
-    Select From List By Value    id:sd-mode    smart
+    Wait Until Keyword Succeeds    10s    0.5s    Segment Should Be    sd-mode    fixed
+    Element Should Contain    id:sd-mode-note    Fixed: interval and check time
+    Choose Segment    sd-mode    smart
     Click Button    id:sd-smart-save
     Wait Until Keyword Succeeds    10s    0.5s    Element Should Contain    id:sd-smart-result    Smart mode was saved.
 

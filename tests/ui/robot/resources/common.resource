@@ -579,3 +579,17 @@ The Button Is Inside The Field
     ...    msg=The button is not inside the field vertically: ${button} ${field}
     Should Be True    ${field}[x] + ${field}[width] - (${button}[x] + ${button}[width]) <= 12
     ...    msg=The button is not at the right end of the field: ${button} ${field}
+
+Choose Segment
+    [Documentation]    #160: a short fixed choice is a segmented strip of radio buttons; click the label of the option.
+    [Arguments]    ${group}    ${value}
+    ${label}=    Set Variable    xpath=//div[@id='${group}']/input[@value='${value}']/following-sibling::label[1]
+    Scroll Element Into View    ${label}
+    Click Element    ${label}
+
+Segment Should Be
+    [Documentation]    The ticked option of a segmented choice (its `value`, like the select it replaced).
+    [Arguments]    ${group}    ${value}
+    ${now}=    Execute Javascript    return document.getElementById('${group}').value
+    Should Be Equal    ${now}    ${value}
+
