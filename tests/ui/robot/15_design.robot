@@ -103,7 +103,7 @@ Every Select Is Compact And Has Only Our Own Chevron
         Settle The Page
         The Selects Follow The Rule    settings ${tab}
     END
-    Go To    ${BASE_URL}/
+    Go To    ${BASE_URL}/input
     Reload Page
     Open The Dialog    https://www.youtube.com/watch?v=aqz-KE-bpKQ    video
     Wait Until Keyword Succeeds    20s    0.5s    Textfield Value Should Be    id:f-yt-title    Big Buck Bunny
