@@ -597,6 +597,7 @@ class YtpBrowser:
             "thumbs": rules.get("thumbs"),
             "plain": rules.get("plain"),
             "corners": rules.get("corners"),
+            "selects": rules.get("selects"),
             "variants": rules["variants"][kind],
         }
         script = (

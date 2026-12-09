@@ -20,6 +20,9 @@
  *   plain    a disclosure toggle or panel of the search page (`allowed.plain`) has a border or a fill (#157);
  *   corners  on a phone the menu button is not at the top left, or the language picker and VPN dot (the
  *            sidebar's foot) are not in the bottom left corner, or they lie over the page (#157);
+ *   select   a visible `<select>` (`allowed.selects`) still shows the browser's own arrow (`appearance` is not
+ *            none), has no chevron of ours, or the chevron sits more than `maxArrowGap` px after the chosen
+ *            text (a select is as wide as its text, not the whole row, #160);
  *   dialog   an open dialog (`allowed.dialogs`) is not centred, not 10 vh from the top, not rounded,
  *            has no close button in its header, a footer whose buttons are not on the right, or
  *            sits on the bottom edge (#140).
@@ -124,6 +127,24 @@
           height: Math.round(node.getBoundingClientRect().height),
           what: describe(node),
         });
+      }
+    }
+
+    if (tag === "select" && allowed.selects) {
+      var sel = getComputedStyle(node);
+      var chosen = node.options[node.selectedIndex];
+      var ctx = document.createElement("canvas").getContext("2d");
+      ctx.font = sel.fontWeight + " " + sel.fontSize + " " + sel.fontFamily;
+      var box = node.getBoundingClientRect();
+      var textEnd = box.left + px(sel.paddingLeft) + ctx.measureText(chosen ? chosen.textContent : "").width;
+      var arrowStart = box.right - allowed.selects.arrowRight - allowed.selects.arrowWidth;
+      if (sel.appearance !== "none" && sel.webkitAppearance !== "none") {
+        found.push("select: " + describe(node) + " shows the browser's own arrow (appearance " + sel.appearance + ")");
+      } else if (sel.backgroundImage.indexOf(allowed.selects.chevron) < 0) {
+        found.push("select: " + describe(node) + " has no chevron (" + allowed.selects.chevron + ")");
+      } else if (arrowStart - textEnd > allowed.selects.maxArrowGap) {
+        found.push("select: " + describe(node) + " has its chevron " + Math.round(arrowStart - textEnd) +
+          " px after the text, more than " + allowed.selects.maxArrowGap + " px");
       }
     }
 

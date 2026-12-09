@@ -90,7 +90,30 @@ The Open Questions And Windows Follow The Design On A Phone
     [Teardown]    Close The Phone
     Open Every Question And Window    phone
 
+# #160: a select is as wide as its chosen text, has no native arrow and our own thin chevron about 14 px after the text
+# (at most 24 px: the guard's `select` rule runs on every screen above too; this case names it and looks at three typical
+# places: the settings tabs and the video dialog).
+Every Select Is Compact And Has Only Our Own Chevron
+    [Tags]    c160
+    FOR    ${tab}    IN    account    users    subscriptions
+        Go To    ${BASE_URL}/settings#${tab}
+        Reload Page
+        # (`css:select` alone would find the first select of the page, a hidden one of another view.)
+        Wait Until Keyword Succeeds    15s    0.5s    A Select Is Visible
+        Settle The Page
+        The Selects Follow The Rule    settings ${tab}
+    END
+    Go To    ${BASE_URL}/
+    Reload Page
+    Open The Dialog    https://www.youtube.com/watch?v=aqz-KE-bpKQ    video
+    Wait Until Keyword Succeeds    20s    0.5s    Textfield Value Should Be    id:f-yt-title    Big Buck Bunny
+    The Selects Follow The Rule    the video dialog
+
 *** Keywords ***
+A Select Is Visible
+    ${count}=    Execute JavaScript    return Array.from(document.querySelectorAll('select')).filter(function (s) { return s.getClientRects().length > 0; }).length
+    Should Be True    ${count} > 0    msg=No select is visible.
+
 Start The Design Guard
     Open The App And Sign In As Admin
     Forget Design Heights
@@ -549,3 +572,10 @@ Audit The Screen
     IF    ${count} > 0
         Run Keyword And Continue On Failure    Fail    ${kind} ${name} breaks docs/design.md:\n${text}
     END
+
+The Selects Follow The Rule
+    [Arguments]    ${where}
+    ${bad}=    Execute Javascript
+    ...    var out = []; document.querySelectorAll('select').forEach(function (s) { if (!s.getClientRects().length) return; var cs = getComputedStyle(s); var c = document.createElement('canvas').getContext('2d'); c.font = cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily; var o = s.options[s.selectedIndex]; var r = s.getBoundingClientRect(); var textEnd = r.left + parseFloat(cs.paddingLeft) + c.measureText(o ? o.textContent : '').width; var gap = Math.round(r.right - 12 - 14 - textEnd); var parent = s.parentElement.getBoundingClientRect(); if (cs.appearance !== 'none') out.push(s.id + ': native arrow'); else if (cs.backgroundImage.indexOf('chevron') < 0) out.push(s.id + ': no chevron'); else if (gap > 24) out.push(s.id + ': chevron ' + gap + 'px after the text'); else if (r.width >= parent.width - 1 && parent.width > 600) out.push(s.id + ': stretched over the row'); }); return out;
+    Should Be Empty    ${bad}    msg=${where}: ${bad}
+

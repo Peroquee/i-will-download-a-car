@@ -112,7 +112,7 @@ The Admin Sets The Smart Check Numbers
     [Tags]    c43
     Go To    ${BASE_URL}/settings#experimental
     Wait Until Element Is Visible    id:smart-settings
-    List Selection Should Be Value    id:sd-mode    smart
+    Segment Should Be    sd-mode    smart
     The Smart Numbers Are    10    60    5    360
     Input Text    id:sd-smart_before_minutes    61
     Click Button    id:sd-smart-save
@@ -126,7 +126,7 @@ The Admin Sets The Smart Check Numbers
     Reload Page
     Wait Until Element Is Visible    id:smart-settings
     Wait Until Keyword Succeeds    10s    0.2s    The Smart Numbers Are    10    90    10    240
-    List Selection Should Be Value    id:sd-mode    smart
+    Segment Should Be    sd-mode    smart
 
 Late Resolution Choices Keep The Admin Panels Typed Values
     [Documentation]    #109 review: the slow /api/youtube/options answer refills only the resolution select. It used

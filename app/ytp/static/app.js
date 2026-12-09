@@ -2464,9 +2464,6 @@
     var mode = $("sd-mode");
     if (!mode) return;
     var keepMode = mode.value;
-    mode.textContent = "";
-    mode.appendChild(optionEl("smart", t("sched.mode_smart")));
-    mode.appendChild(optionEl("fixed", t("sched.mode_fixed")));
     if (smartDirty) {
       mode.value = keepMode || "smart";
       return;
@@ -2656,6 +2653,8 @@
     try {
       mediathek = window.Mediathek ? window.Mediathek.create({ t: t, $: $, request: request }) : null;
     } catch (e) { mediathek = null; }
+    /* The short fixed choices are radio groups that behave like the selects they replaced (#160). */
+    if (window.Segmented) { window.Segmented.upgradeAll(); window.Segmented.setTranslate(t); }
     applyLanguage();
     $("media-type").addEventListener("change", function () { clearErrors(); refreshDialog(); });
     $("ch-target").addEventListener("change", refreshDialog);
