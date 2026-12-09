@@ -217,6 +217,8 @@ input.narrow { max-width: 7em; }
 /* A group that is switched off (`disabled`) is dimmed like a disabled field (#160). */
 .segmented input:disabled + label { cursor: not-allowed; opacity: 0.6; }
 .segmented { max-width: 100%; }
+.segmented label { white-space: nowrap; }  /* one line: a wrapped label would make the strip taller than a 44 px button */
+@media (max-width: 520px) { .segmented label { padding: 4px 10px; } }
 .actions { display: flex; gap: 10px; justify-content: flex-end; }
 button { font: inherit; min-height: 44px; }
 button.primary {

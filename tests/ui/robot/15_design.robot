@@ -98,7 +98,8 @@ Every Select Is Compact And Has Only Our Own Chevron
     FOR    ${tab}    IN    account    users    subscriptions
         Go To    ${BASE_URL}/settings#${tab}
         Reload Page
-        Wait Until Element Is Visible    css:select    timeout=15s
+        # (`css:select` alone would find the first select of the page, a hidden one of another view.)
+        Wait Until Keyword Succeeds    15s    0.5s    A Select Is Visible
         Settle The Page
         The Selects Follow The Rule    settings ${tab}
     END
@@ -109,6 +110,10 @@ Every Select Is Compact And Has Only Our Own Chevron
     The Selects Follow The Rule    the video dialog
 
 *** Keywords ***
+A Select Is Visible
+    ${count}=    Execute JavaScript    return Array.from(document.querySelectorAll('select')).filter(function (s) { return s.getClientRects().length > 0; }).length
+    Should Be True    ${count} > 0    msg=No select is visible.
+
 Start The Design Guard
     Open The App And Sign In As Admin
     Forget Design Heights
