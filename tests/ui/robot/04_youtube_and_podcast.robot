@@ -61,7 +61,7 @@ A YouTube Link Becomes A Job
     Wait Until Keyword Succeeds    15s    0.5s    The Element Has Text    id:jobs-mini-text
     ${url}=    Get Location
     Should Not Contain    ${url}    link=    msg=The link went into the address: ${url}
-    Should Be Equal    ${url.rstrip('/')}    ${BASE_URL}    msg=The address changed: ${url}
+    Should Be Equal    ${url.rstrip('/')}    ${BASE_URL}/input    msg=The address changed: ${url}
 
 A Failed YouTube Lookup Says Why And Channel And Title Can Be Typed
     [Documentation]    When YouTube asks for proof of being human the dialog says so, keeps its fields usable and

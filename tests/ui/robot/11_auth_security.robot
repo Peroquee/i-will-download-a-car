@@ -168,6 +168,7 @@ A User Sees Other Tabs Than The Admin And None Of The Admins Jobs
     Sign In As    viewer    ${HELPER_PASSWORD}
     Element Text Should Be    id:account-open    V
     Element Should Not Be Visible    id:alert-strip
+    Go To    ${BASE_URL}/input
     Wait Until Keyword Succeeds    15s    0.5s    Element Text Should Be    id:jobs-mini-text    nothing running right now
     Element Should Be Visible    id:nav-settings
     Click Element    id:nav-settings

@@ -32,7 +32,8 @@ ${ASKED}    {"id": 9100, "type": "youtube", "kind": "youtube", "target": "youtub
 Every Page Follows The Design On A Computer
     [Documentation]    Each page and tab as the admin sees it.
     [Template]    Screen Follows The Design
-    desktop    input                /                    id:link
+    desktop    start-search         /                    id:search-query
+    desktop    input                /input               id:link
     desktop    search               /search              id:search-query
     desktop    dashboard-overview   /dashboard#overview  id:dash-overview
     desktop    dashboard-jobs       /dashboard#jobs      id:dash-jobs-view
@@ -48,7 +49,8 @@ Every Page Follows The Design On A Phone
     [Template]    Screen Follows The Design
     [Setup]       Open A Phone    360    740
     [Teardown]    Close The Phone
-    phone    input                /                    id:link
+    phone    start-search         /                    id:search-query
+    phone    input                /input               id:link
     phone    search               /search              id:search-query
     phone    dashboard-overview   /dashboard#overview  id:dash-overview
     phone    dashboard-jobs       /dashboard#jobs      id:dash-jobs-view
@@ -555,7 +557,7 @@ Sign In Again
     [Documentation]    Teardown of the sign-in page case: the signed-out page asked the API without a session
     ...    (401), which is what that page does, so only the sign-in itself is checked afterwards.
     Sign In As Admin
-    Wait Until Element Is Visible    id:link    timeout=15s
+    Wait Until Element Is Visible    id:search-query    timeout=15s
 
 Settle The Page
     [Documentation]    Let the page's own refresh and the fonts finish so the picture and the sizes are final.

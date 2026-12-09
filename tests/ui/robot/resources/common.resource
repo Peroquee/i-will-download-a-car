@@ -82,6 +82,9 @@ Ensure Signed In As Admin
 Open Input Page
     Go To    ${BASE_URL}/input
     Ensure Signed In As Admin
+    # (a sign-in on the way lands on the search: go to the input page again)
+    ${here}=    Run Keyword And Return Status    Element Should Be Visible    id:form
+    IF    not ${here}    Go To    ${BASE_URL}/input
     Wait Until Element Is Visible    id:form
 
 Log Out

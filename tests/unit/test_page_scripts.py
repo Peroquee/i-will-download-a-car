@@ -158,7 +158,7 @@ def test_the_scripts_run_to_the_end_without_an_error(path, hash_, language):
 
 @needs_node
 def test_the_page_asks_the_server_for_what_it_shows():
-    fetched = page("/")["fetched"]
+    fetched = page("/input")["fetched"]
     for path in ("/api/vpn", "/api/jobs?limit=50", "/api/subscriptions", "/api/podcasts"):
         assert ["GET", path] in fetched
     assert ["GET", "/api/dashboard"] not in fetched
@@ -167,9 +167,10 @@ def test_the_page_asks_the_server_for_what_it_shows():
 
 @needs_node
 def test_the_search_page_asks_for_its_sources_only_there():
-    assert ["GET", "/api/search/sources"] not in page("/")["fetched"]
+    assert ["GET", "/api/search/sources"] not in page("/input")["fetched"]
     search = page("/search")
     assert ["GET", "/api/search/sources"] in search["fetched"]
+    assert ["GET", "/api/search/sources"] in page("/")["fetched"], "`/` is the search (#160)"
     assert search["errors"] == [], search["errors"]
 
 
@@ -1073,7 +1074,7 @@ def test_loading_more_asks_for_the_query_of_the_search_not_for_what_is_typed_now
 
 @needs_node
 def test_the_resolution_dropdown_preselects_the_server_default():
-    out = page("/", steps=[{"read": "#yt-resolution"}])
+    out = page("/input", steps=[{"read": "#yt-resolution"}])
     assert out["errors"] == [], out["errors"]
     assert out["reads"]["#yt-resolution"]["value"] == "1080"
 
@@ -1160,7 +1161,7 @@ def test_options_arriving_late_fill_the_account_menu_selects():
 
 @needs_node
 def test_the_resolution_dropdown_is_hidden_for_podcast_and_audio_only():
-    video = page("/", steps=[*open_dialog(VIDEO), {"read": "#yt-resolution-row"}])
+    video = page("/input", steps=[*open_dialog(VIDEO), {"read": "#yt-resolution-row"}])
     assert video["errors"] == [], video["errors"]
     assert video["reads"]["#yt-resolution-row"]["hidden"] is False
 
@@ -1264,13 +1265,13 @@ def test_the_high_priority_checkbox_marks_the_job():
         {"check": "#high-priority", "value": True},
         {"submit": "#dl-form"},
     ]
-    out = page("/", steps=steps)
+    out = page("/input", steps=steps)
     assert out["errors"] == [], out["errors"]
     (post,) = [s for s in out["sent"] if s["method"] == "POST" and s["url"] == "/api/magnet"]
     assert json.loads(post["body"])["high_priority"] is True
 
     normal_steps = [step for step in steps if step.get("check") != "#high-priority"]
-    out = page("/", steps=normal_steps)
+    out = page("/input", steps=normal_steps)
     (post,) = [s for s in out["sent"] if s["method"] == "POST" and s["url"] == "/api/magnet"]
     assert "high_priority" not in json.loads(post["body"]), "a normal job sends no marker"
 
@@ -1347,17 +1348,17 @@ def test_a_language_switch_and_a_vpn_answer_render_without_error():
 
 @needs_node
 def test_a_newer_server_version_shows_the_reload_banner_and_the_same_version_does_not():
-    newer = page("/", steps=[{"tick": 1}], answers={"/api/version": {"version": "ffffffffffff"}})
+    newer = page("/input", steps=[{"tick": 1}], answers={"/api/version": {"version": "ffffffffffff"}})
     assert newer["banner"] is False, "the banner is shown (hidden is false)"
-    same = page("/", steps=[{"tick": 1}])
+    same = page("/input", steps=[{"tick": 1}])
     assert same["banner"] is True
-    offline = page("/", steps=[{"tick": 1}], answers={"/api/version": None})
+    offline = page("/input", steps=[{"tick": 1}], answers={"/api/version": None})
     assert offline["banner"] is True, "a server that does not answer is no reason for a banner"
 
 
 @needs_node
 def test_the_page_names_its_version_in_the_meta_tag():
-    assert page("/")["version"] == PLACEHOLDER
+    assert page("/input")["version"] == PLACEHOLDER
 
 
 # --- the lookup of a YouTube address: why it failed, and the fields stay open (issue: the owner saw
@@ -1449,10 +1450,10 @@ def test_the_lookup_starts_when_the_dialog_opens_and_not_while_typing_or_pasting
     quiet = [{"set": "#link", "value": VIDEO}]
     for event in ("input", "change", "blur", "paste"):
         quiet += [{"fire": "#link", "type": event}, {"tick": 1}]
-    out = page("/", steps=quiet)
+    out = page("/input", steps=quiet)
     assert out["errors"] == [], out["errors"]
     assert posts(out, "/api/youtube/probe") == [], "nothing is asked until the person continues"
-    out = page("/", steps=[*quiet, {"submit": "#form"}, {"tick": 1}, {"read": "#f-yt-title"}])
+    out = page("/input", steps=[*quiet, {"submit": "#form"}, {"tick": 1}, {"read": "#f-yt-title"}])
     assert len(posts(out, "/api/youtube/probe")) == 1
     assert out["reads"]["#f-yt-title"]["value"] == "Big Buck Bunny"
 
@@ -1460,9 +1461,9 @@ def test_the_lookup_starts_when_the_dialog_opens_and_not_while_typing_or_pasting
 @needs_node
 def test_a_lookup_is_made_once_for_each_opening_of_the_dialog():
     close = [{"click": "#dl-cancel"}]
-    twice = page("/", steps=[*probe_steps(), *close, {"submit": "#form"}, {"tick": 1}])
+    twice = page("/input", steps=[*probe_steps(), *close, {"submit": "#form"}, {"tick": 1}])
     assert len(posts(twice, "/api/youtube/probe")) == 2
-    once = page("/", steps=[*probe_steps(), {"tick": 1}, {"tick": 1}])
+    once = page("/input", steps=[*probe_steps(), {"tick": 1}, {"tick": 1}])
     assert len(posts(once, "/api/youtube/probe")) == 1
 
 
@@ -1577,7 +1578,7 @@ def sent_body(out, method, url):
 
 @needs_node
 def test_signed_in_the_page_starts_and_knows_the_role():
-    out = page("/")
+    out = page("/input")
     assert out["errors"] == [], out["errors"]
     assert (out["auth"], out["role"]) == ("in", "admin")
     assert "/api/auth/me" in requests_made(out)
@@ -1587,7 +1588,7 @@ def test_signed_in_the_page_starts_and_knows_the_role():
 
 @needs_node
 def test_a_user_gets_the_page_without_the_admin_requests():
-    out = page("/", answers={"/api/auth/me": {"account": USER_ACCOUNT}})
+    out = page("/input", answers={"/api/auth/me": {"account": USER_ACCOUNT}})
     assert out["errors"] == [], out["errors"]
     assert (out["auth"], out["role"]) == ("in", "user")
     assert "/api/jobs?limit=50" in requests_made(out)
@@ -1639,7 +1640,7 @@ def test_a_user_on_the_dashboard_does_not_break_on_the_reduced_answer():
 
 @needs_node
 def test_nobody_signed_in_means_the_form_and_nothing_else():
-    out = page("/", answers=SIGNED_OUT)
+    out = page("/input", answers=SIGNED_OUT)
     assert out["errors"] == [], out["errors"]
     assert (out["auth"], out["role"]) == ("out", None)
     # nothing but the question "who am I" and the version check leaves the page
@@ -1664,7 +1665,7 @@ def test_without_any_account_the_page_says_how_to_make_the_admin_in_german():
 
 @needs_node
 def test_with_accounts_the_setup_notice_stays_away():
-    out = page("/", answers=SIGNED_OUT, steps=[{"read": "#login-setup"}, {"read": "#login-form"}])
+    out = page("/input", answers=SIGNED_OUT, steps=[{"read": "#login-setup"}, {"read": "#login-form"}])
     assert out["reads"]["#login-setup"]["hidden"] is True
     assert out["reads"]["#login-form"]["hidden"] is False
 
@@ -1708,7 +1709,7 @@ def test_a_good_login_reloads_the_page_without_a_native_submit():
     ],
 )
 def test_a_failed_login_says_why_and_stays(reply, text):
-    out = page("/", answers={**SIGNED_OUT, "POST /api/auth/login": reply}, steps=sign_in())
+    out = page("/input", answers={**SIGNED_OUT, "POST /api/auth/login": reply}, steps=sign_in())
     assert out["errors"] == [], out["errors"]
     assert out["reads"]["#login-error"]["text"] == text
     assert out["reloads"] == 0
@@ -1717,7 +1718,7 @@ def test_a_failed_login_says_why_and_stays(reply, text):
 
 @needs_node
 def test_an_empty_login_is_not_sent():
-    out = page("/", answers=SIGNED_OUT, steps=sign_in("", ""))
+    out = page("/input", answers=SIGNED_OUT, steps=sign_in("", ""))
     assert ["POST", "/api/auth/login"] not in out["fetched"]
     assert out["reads"]["#login-error"]["text"] == "Please enter a name and a password."
 
@@ -1736,7 +1737,7 @@ def test_the_german_login_texts_exist():
 @needs_node
 def test_the_empty_sign_in_note_stays_hidden_over_the_name_field():
     """#49: the banner is red by design; empty, it looked like a broken field above the name."""
-    out = page("/", answers=SIGNED_OUT, steps=[{"read": "#login-note"}])
+    out = page("/input", answers=SIGNED_OUT, steps=[{"read": "#login-note"}])
     assert out["errors"] == [], out["errors"]
     note = out["reads"]["#login-note"]
     assert note["text"] == ""
@@ -1759,14 +1760,14 @@ def test_a_session_that_ends_while_the_page_is_open_shows_the_login_again():
 
 @needs_node
 def test_logout_ends_the_session_on_the_server_and_reloads():
-    out = page("/", steps=[{"click": "#account-logout"}])
+    out = page("/input", steps=[{"click": "#account-logout"}])
     assert ["POST", "/api/auth/logout"] in out["fetched"]
     assert out["reloads"] == 1
 
 
 @needs_node
 def test_the_account_button_shows_the_initial_and_the_dialog_the_name():
-    out = page("/", steps=[{"read": "#account-open"}, {"read": "#account-who"}])
+    out = page("/input", steps=[{"read": "#account-open"}, {"read": "#account-who"}])
     assert out["reads"]["#account-open"]["text"] == "B"
     assert out["reads"]["#account-who"]["text"] == "Signed in as boss (Administrator)"
 
@@ -1791,7 +1792,7 @@ def change_password(current, new, repeat):
     ],
 )
 def test_the_password_form_checks_before_it_sends(current, new, repeat, text):
-    out = page("/", steps=change_password(current, new, repeat))
+    out = page("/input", steps=change_password(current, new, repeat))
     assert ["POST", "/api/auth/password"] not in out["fetched"]
     assert out["reads"]["#account-result"]["text"] == text
 
@@ -2124,7 +2125,7 @@ def test_the_input_page_shows_the_downloads_in_one_line_with_the_progress():
 
 @needs_node
 def test_with_nothing_running_the_line_says_so_and_has_no_bar():
-    out = page("/", steps=[{"read": "#jobs-mini-text"}, {"read": "#jobs-mini-bar"}])
+    out = page("/input", steps=[{"read": "#jobs-mini-text"}, {"read": "#jobs-mini-bar"}])
     assert out["reads"]["#jobs-mini-text"]["text"] == "nothing running right now"
     assert out["reads"]["#jobs-mini-bar"]["hidden"] is True
 
@@ -2149,7 +2150,7 @@ def test_the_subscriptions_view_shows_the_list_and_not_the_form():
 
 @needs_node
 def test_the_input_page_shows_the_form_and_not_the_subscriptions():
-    out = page("/", steps=[{"read": "#form"}, {"read": "#subscriptions"}, {"read": "#jobs-mini"}])
+    out = page("/input", steps=[{"read": "#form"}, {"read": "#subscriptions"}, {"read": "#jobs-mini"}])
     assert out["reads"]["#form"]["hidden"] is False
     assert out["reads"]["#jobs-mini"]["hidden"] is False
     assert out["reads"]["#subscriptions"]["hidden"] is True
@@ -2177,7 +2178,7 @@ def subscribe_steps(backfill):
 
 @needs_node
 def test_ticking_subscribe_offers_the_older_videos_and_subscribes_after_the_download():
-    out = page("/", answers=SUBSCRIBED, steps=subscribe_steps("5"))
+    out = page("/input", answers=SUBSCRIBED, steps=subscribe_steps("5"))
     assert out["errors"] == [], out["errors"]
     assert out["reads"]["#yt-backfill-row"]["hidden"] is False
     assert ["POST", "/api/youtube/download"] in out["fetched"]
@@ -2187,7 +2188,7 @@ def test_ticking_subscribe_offers_the_older_videos_and_subscribes_after_the_down
 
 @needs_node
 def test_too_many_older_videos_are_refused_before_anything_is_sent():
-    out = page("/", answers=SUBSCRIBED, steps=subscribe_steps("16"))
+    out = page("/input", answers=SUBSCRIBED, steps=subscribe_steps("16"))
     assert out["errors"] == [], out["errors"]
     assert ["POST", "/api/youtube/download"] not in out["fetched"]
     assert out["reads"]["#yt-backfill-error"]["text"] == "A number from 0 to 15."
@@ -2204,14 +2205,14 @@ def test_the_page_scrolls_to_its_anchor_once_the_sign_in_is_known():
 
 @needs_node
 def test_a_visitor_is_not_scrolled_anywhere():
-    out = page("/", "#subscriptions", answers=SIGNED_OUT)
+    out = page("/input", "#subscriptions", answers=SIGNED_OUT)
     assert out["scrolled"] == []
 
 
 @needs_node
 def test_an_odd_hash_scrolls_nowhere_and_breaks_nothing():
     for hash_ in ("#", "#nope", "#a b", "#" + "x" * 50):
-        out = page("/", hash_)
+        out = page("/input", hash_)
         assert out["errors"] == [], out["errors"]
         assert out["scrolled"] == []
 
@@ -2604,13 +2605,13 @@ def test_finished_downloads_show_ten_by_default_and_up_to_fifty():
 @needs_node
 def test_a_dismissed_failed_job_does_not_colour_the_input_line_red():
     gone = {"jobs": [], "counts": {"queued": 0, "failed": 0, "dismissed": 1}}
-    out = page("/", answers={"/api/jobs": gone}, steps=[
+    out = page("/input", answers={"/api/jobs": gone}, steps=[
         {"read": "#jobs-mini"}, {"read": "#jobs-mini-text"},
     ])  # fmt: skip
     assert "failed" not in out["reads"]["#jobs-mini-text"]["text"]
     assert "jobs-mini-has-failed" not in out["reads"]["#jobs-mini"]["cls"]
     still = {"jobs": [], "counts": {"queued": 0, "failed": 1, "dismissed": 0}}
-    out = page("/", answers={"/api/jobs": still}, steps=[
+    out = page("/input", answers={"/api/jobs": still}, steps=[
         {"read": "#jobs-mini"}, {"read": "#jobs-mini-text"},
     ])  # fmt: skip
     assert "failed: 1" in out["reads"]["#jobs-mini-text"]["text"]
@@ -2862,7 +2863,7 @@ OPEN_PODCAST = {"click": "#subs-settings-podcast-3"}
 
 
 def settings_page(steps, answers=None, **kw):
-    out = page("/", answers={**SETTINGS_ANSWERS, **(answers or {})}, steps=steps, **kw)
+    out = page("/input", answers={**SETTINGS_ANSWERS, **(answers or {})}, steps=steps, **kw)
     assert out["errors"] == [], out["errors"]
     return out
 
@@ -3609,7 +3610,7 @@ def test_a_deep_link_expands_the_navigation_group():
 
 @needs_node
 def test_a_chevron_toggles_only_its_group_and_the_label_expands_it():
-    closed = page("/", steps=[{"read": "#nav-dashboard-sub"}, {"read": "#nav-dashboard-toggle"}])
+    closed = page("/input", steps=[{"read": "#nav-dashboard-sub"}, {"read": "#nav-dashboard-toggle"}])
     assert closed["reads"]["#nav-dashboard-sub"]["hidden"] is True
     assert closed["reads"]["#nav-dashboard-toggle"]["attrs"]["aria-expanded"] == "false"
 

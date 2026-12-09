@@ -206,13 +206,14 @@ A Phone Layout Does Not Scroll Sideways
     Set Window Size    1280    900
 
 The Navigation Shows Search And The Page Sets Aria Current
-    [Documentation]    #96: the entry reads "Search", opens /search and is the current page there; the result
+    [Documentation]    #96: the entry reads "Search", opens the search (`/`, #160) and is the current page there; the result
     ...    list is not busy while nothing is searched.
     [Tags]    c43
     Element Text Should Be    id:nav-search    Search
     Click Element    id:nav-search
     Wait Until Element Is Visible    id:search
-    Location Should Contain    /search
+    ${where}=    Get Location
+    Should Be Equal    ${where.rstrip('/')}    ${BASE_URL}
     Element Attribute Value Should Be    id:nav-search    aria-current    page
     Element Attribute Value Should Be    id:search-results    aria-busy    false
 

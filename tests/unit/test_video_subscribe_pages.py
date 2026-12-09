@@ -69,7 +69,7 @@ def test_the_video_dialog_offers_the_subscription_and_the_whole_channel_only_whe
     assert hidden(out, "#yt-whole-row") is False
     assert hidden(out, "#yt-backfill-row") is False
     assert out["reads"]["#yt-whole"]["checked"] is False
-    unticked = page("/", steps=[*open_dialog(VIDEO), {"tick": 1}, *reads("#yt-whole-row")])
+    unticked = page("/input", steps=[*open_dialog(VIDEO), {"tick": 1}, *reads("#yt-whole-row")])
     assert hidden(unticked, "#yt-whole-row") is True
 
 
