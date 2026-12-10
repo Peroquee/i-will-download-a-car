@@ -263,6 +263,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # The optional TMDb poster lookup (#145): constructed only with the owner's read token, so
     # without it the Pirate Bay source keeps its compact rows and no TMDb call is made.
     tmdb = TmdbResolver(settings.tmdb_read_token, fetcher) if settings.tmdb_configured else None
+    if tmdb is not None:  # a film in a series pack with no year in its name (#161)
+        app.state.organizer.movie_lookup = tmdb.lookup_movie
     # The search page (#86): the sources are fixed in code (ytp.search.REGISTRY).
     state.search = SearchService(
         SEARCH_REGISTRY,

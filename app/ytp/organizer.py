@@ -37,7 +37,9 @@ import errno
 import logging
 import os
 import re
+import statistics
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -109,12 +111,20 @@ _SEASON_DIR = re.compile(r"^(?:season|staffel|s)[ ._-]*(\d{1,4})$", re.IGNORECAS
 class Link:
     source: Path
     target: Path
+    # A link into another library than the job's own (a film found in a series pack, #161):
+    # `root` is that library, `movie` the `Title (Year)` of its video file (not its subtitles).
+    root: Path | None = None
+    movie: str | None = None
 
 
 @dataclass
 class Plan:
     links: list[Link] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)  # human-readable notes
+
+
+# Looks up (title, year or None) at TMDb: (official title, year), or None without a confident match.
+MovieLookup = Callable[[str, int | None], tuple[str, int] | None]
 
 
 @dataclass
@@ -124,6 +134,7 @@ class OrganizeResult:
     already_there: int = 0
     conflicts: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
+    movies: list[str] = field(default_factory=list)  # films filed into the movie library (#161)
 
 
 # ------------------------------------------------------------------ names and files
@@ -277,6 +288,46 @@ def plan_movie_package(root: Path, library: Path) -> Plan:
     return plan
 
 
+_FILM_WORD = re.compile(r"(^|[^a-z0-9])(movie|film|spielfilm)([^a-z0-9]|$)", re.IGNORECASE)
+FILM_SIZE_FACTOR = 1.5  # a film is about twice an episode: >= 1.5x the median episode size
+
+
+def _looks_like_film(video: Path, episode_sizes: list[int]) -> bool:
+    """A video of a series pack without an episode number that is probably a film (#161).
+
+    A year or the word movie/film in the name, or a size well above the episodes' (about 60
+    minutes against 45). Nothing else: a small unnamed file stays an unnamed file.
+    """
+    if _MOVIE_YEAR.search(video.stem) or _FILM_WORD.search(video.stem):
+        return True
+    if not episode_sizes:
+        return False
+    return _size(video) >= FILM_SIZE_FACTOR * statistics.median(episode_sizes)
+
+
+def _movie_name_in_pack(video: Path, series_title: str, lookup: MovieLookup | None) -> str | None:
+    """`Title (Year)` for a film found in a series pack.
+
+    The file name first; when it has no year, TMDb is asked (the cleaned file name, then the
+    series title with it). Without a confident hit the cleaned file name is used: nothing is
+    guessed.
+    """
+    name = movie_name_from_file(video)
+    if name is None or re.search(r" \((?:19|20)\d{2}\)$", name) or lookup is None:
+        return name
+    for query in dict.fromkeys((name, f"{series_title} {name}")):
+        try:
+            hit = lookup(query, None)
+        except Exception:  # a lookup must never fail the filing
+            logger.warning("organizer: movie lookup failed, using the file name")
+            return name
+        if hit:
+            found = _component(f"{hit[0]} ({hit[1]})")
+            if found:
+                return found
+    return name
+
+
 def plan_movie(
     meta: MovieMetadata, root: Path, library: Path, *, ignore_sample: bool = False
 ) -> Plan:
@@ -356,12 +407,17 @@ def plan_series(
     ignore_sample: bool = False,
     episode_title: str | None = None,
     episode_width: int = 2,
+    movie_library: Path | None = None,
+    movie_lookup: MovieLookup | None = None,
 ) -> Plan:
     """Series/<title>/Season NN/<title> - SNNEMM.ext for every episode found.
 
     `episode_title` (one episode only, a Mediathek download #154) is put at the end of the file
     name: `<title> - SNNEMM - <episode_title>.ext`. `episode_width` is how many digits the
     episode number has at least (4 for a date-based number such as E0412).
+
+    A video without an episode number that looks like a film (#161) goes to `movie_library` as
+    `Title (Year)/Title (Year).ext` (with its subtitles) instead of failing the pack.
     """
     plan = Plan()
     show = library / meta.title
@@ -390,17 +446,11 @@ def plan_series(
             if extra != main:
                 plan.skipped.append(f"{extra.name}: extra video file (only the largest is used)")
     else:
+        unnumbered: list[Path] = []
         for video in videos:
             parsed = parse_episode(video, root, None if multi else seasons[0])
             if parsed is None:
-                if multi:
-                    # Never guess a season for a multi-season pack: a file without its own
-                    # season (S03E07 or a Season folder) cannot be filed correctly.
-                    raise OrganizeError(
-                        "could not find episode numbers (like S03E07) in the file name "
-                        f"{video.name}; a multi-season pack must name each file's season"
-                    )
-                plan.skipped.append(f"{video.name}: no episode number in the name")
+                unnumbered.append(video)
                 continue
             key = (parsed[0], parsed[1][0])
             if key in chosen:  # two files for one episode (a repack): keep the larger
@@ -411,8 +461,29 @@ def plan_series(
                 del labels[chosen[key]]
             chosen[key] = video
             labels[video] = parsed
+        episode_sizes = [_size(v) for v in labels]
+        films: list[Path] = []
+        for video in unnumbered:
+            if (
+                movie_library is not None
+                and not _is_package_extra(video, root)
+                and _looks_like_film(video, episode_sizes)
+            ):
+                films.append(video)
+            elif multi:
+                # Never guess a season for a multi-season pack: a file without its own
+                # season (S03E07 or a Season folder) cannot be filed correctly.
+                raise OrganizeError(
+                    "could not find episode numbers (like S03E07) in the file name "
+                    f"{video.name}; a multi-season pack must name each file's season"
+                )
+            else:
+                plan.skipped.append(f"{video.name}: no episode number in the name")
+        if films:
+            assert movie_library is not None
+            _plan_films(plan, films, files, root, movie_library, meta.title, movie_lookup)
         # A file whose season is not in `seasons` is kept too: packs often carry extras (#52).
-        if not labels:
+        if not labels and not films:
             raise OrganizeError(
                 "could not find episode numbers (like S03E07) in the file names of this season pack"
             )
@@ -427,6 +498,39 @@ def plan_series(
             if sub.stem.casefold().startswith(video.stem.casefold()):
                 plan.links.append(Link(sub, folder / f"{stem}{sub.name[len(video.stem) :]}"))
     return plan
+
+
+def _plan_films(
+    plan: Plan,
+    films: list[Path],
+    files: list[Path],
+    root: Path,
+    library: Path,
+    series_title: str,
+    lookup: MovieLookup | None,
+) -> None:
+    targets: set[Path] = set()
+    for video in films:
+        name = _movie_name_in_pack(video, series_title, lookup)
+        if name is None or len(name.encode()) > MAX_NAME_BYTES:
+            plan.skipped.append(f"{video.name}: name cannot be used as a film folder here")
+            continue
+        target = library / name / f"{name}{video.suffix.lower()}"
+        if target in targets:
+            plan.skipped.append(f"{video.name}: another file already names this film")
+            continue
+        targets.add(target)
+        plan.links.append(Link(video, target, root=library, movie=name))
+        for sub in files:
+            if (
+                sub.suffix.lower() in SUBTITLE_EXTENSIONS
+                and not _is_sample(sub, root)
+                and sub.parent == video.parent
+                and sub.stem.casefold().startswith(video.stem.casefold())
+            ):
+                plan.links.append(
+                    Link(sub, library / name / f"{name}{sub.name[len(video.stem) :]}", root=library)
+                )
 
 
 def plan_audio(
@@ -464,8 +568,22 @@ def result_note(result: OrganizeResult) -> str | None:
     log.
     """
     problems = len(result.skipped) + len(result.conflicts)
+    movies = _movies_note(result)
     if not problems:
+        return movies
+    note = _problems_note(result, problems)
+    return f"{movies}; {note}" if movies else note
+
+
+def _movies_note(result: OrganizeResult) -> str | None:
+    if not result.movies:
         return None
+    if len(result.movies) == 1:
+        return f"1 movie filed to {result.movies[0]}"
+    return f"{len(result.movies)} movies filed, e.g. {result.movies[0]}"
+
+
+def _problems_note(result: OrganizeResult, problems: int) -> str:
     total = result.linked + result.copied + result.already_there + problems
     if not result.conflicts:
         return f"{problems} of {total} files skipped: {result.skipped[0]}"
@@ -487,11 +605,14 @@ def execute(plan: Plan, library: Path, downloads: Path) -> OrganizeResult:
     downloads_root = downloads.resolve()
     for link in plan.links:
         source, target = link.source, link.target
+        link_library = link.root if link.root is not None else library
+        prefix = f"{link_library.name}/" if link.root is not None else ""
+        link_root = library_root if link.root is None else link.root.resolve()
         # Belt and braces: the planners only produce these, but a mistake there must not become
         # a file outside the library, or a link to something outside downloads/.
         if not source.resolve().is_relative_to(downloads_root):
             raise OrganizeError(f"{source} is not inside the downloads folder")
-        if not target.resolve().is_relative_to(library_root):
+        if not target.resolve().is_relative_to(link_root):
             raise OrganizeError(f"{target} would be outside the library folder")
         if len(target.name.encode()) > MAX_NAME_BYTES:
             result.skipped.append(f"{target.name[:60]}...: file name too long")
@@ -505,14 +626,18 @@ def execute(plan: Plan, library: Path, downloads: Path) -> OrganizeResult:
         if target.exists() or target.is_symlink():
             if not target.is_symlink() and os.path.samestat(source.stat(), target.stat()):
                 result.already_there += 1
+                if link.movie:
+                    result.movies.append(f"{prefix}{link.movie}")
             else:
-                result.conflicts.append(str(target.relative_to(library)))
+                result.conflicts.append(f"{prefix}{target.relative_to(link_library)}")
                 logger.warning("organizer: target exists with other content, not overwriting",
                                extra={"target": str(target)})  # fmt: skip
             continue
         try:
             os.link(source, target)
             result.linked += 1
+            if link.movie:
+                result.movies.append(f"{prefix}{link.movie}")
         except OSError as exc:
             if exc.errno != errno.EXDEV:
                 raise OrganizeError(
@@ -525,6 +650,8 @@ def execute(plan: Plan, library: Path, downloads: Path) -> OrganizeResult:
                     f"cannot copy {source.name} into the library: {copy_exc.strerror}"
                 ) from copy_exc
             result.copied += 1
+            if link.movie:
+                result.movies.append(f"{prefix}{link.movie}")
             logger.warning("organizer: copied instead of hardlinked (different filesystems)",
                            extra={"target": str(target)})  # fmt: skip
     if result.linked + result.copied + result.already_there == 0:
@@ -544,9 +671,16 @@ class FileOrganizer:
     (#69); None when everything was filed.
     """
 
-    def __init__(self, settings: Settings, refresher: LibraryRefresher):
+    def __init__(
+        self,
+        settings: Settings,
+        refresher: LibraryRefresher,
+        movie_lookup: MovieLookup | None = None,
+    ):
         self.settings = settings
         self.refresher = refresher
+        # TMDb for a film in a series pack whose name has no year (#161); None = file name only.
+        self.movie_lookup = movie_lookup
 
     def __call__(self, job: Job, torrent: Torrent) -> str | None:
         try:
@@ -576,7 +710,14 @@ class FileOrganizer:
                 plan_movie_package(root, library) if meta.paket else plan_movie(meta, root, library)
             )
         elif isinstance(meta, SeriesMetadata):
-            plan = plan_series(meta, root, library)
+            movie_library = self.settings.library_path("movies")
+            plan = plan_series(
+                meta,
+                root,
+                library,
+                movie_library=movie_library if movie_library.is_dir() else None,
+                movie_lookup=self.movie_lookup,
+            )
         elif isinstance(meta, AudiobookMetadata):
             plan = plan_audio(meta.author, meta.title, root, library)
         elif isinstance(meta, MusicMetadata):
@@ -602,4 +743,9 @@ class FileOrganizer:
         self.refresher.request_refresh(
             unicodedata.normalize("NFC", library_name), immediate=job.priority > 0
         )
+        if result.movies:  # a film from a series pack: the movie library needs its scan too (#161)
+            self.refresher.request_refresh(
+                unicodedata.normalize("NFC", self.settings.library_dirs["movies"]),
+                immediate=job.priority > 0,
+            )
         return result_note(result)

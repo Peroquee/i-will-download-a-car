@@ -297,3 +297,57 @@ def test_an_unusable_token_is_refused_at_construction():
         TmdbResolver("", FakeFetcher())
     with pytest.raises(ValueError, match="token"):
         TmdbResolver("has a space", FakeFetcher())
+
+
+# --- lookup_movie: a film name from a series pack (#161) ---------------------------------------
+
+
+class JsonFetcher:
+    def __init__(self, payload=None, *, error: FetchError | None = None):
+        self.body = json.dumps(payload).encode()
+        self.error = error
+        self.calls: list[str] = []
+
+    def fetch_bytes(self, url, **options):
+        self.calls.append(url)
+        if self.error is not None:
+            raise self.error
+        return Fetched(url, "application/json", self.body, len(self.body))
+
+
+def _film(title, date, popularity=1.0):
+    return {"title": title, "release_date": date, "popularity": popularity}
+
+
+def test_lookup_movie_returns_the_exact_title_and_its_year():
+    fetcher = JsonFetcher(
+        {"results": [_film("The Movie Sequel", "2021-05-01", 90), _film("The Movie", "2019-03-02")]}
+    )
+    assert resolver(fetcher).lookup_movie("The Movie") == ("The Movie", 2019)
+    assert "/search/movie" in fetcher.calls[0]
+
+
+def test_lookup_movie_with_a_year_accepts_a_neighbouring_year_only():
+    results = {"results": [_film("The Movie", "2019-03-02")]}
+    assert resolver(JsonFetcher(results)).lookup_movie("The Movie", 2020) == ("The Movie", 2019)
+    assert resolver(JsonFetcher(results)).lookup_movie("The Movie", 2022) is None
+
+
+def test_lookup_movie_without_a_year_refuses_a_remake_instead_of_guessing():
+    fetcher = JsonFetcher(
+        {"results": [_film("Dune", "1984-12-14"), _film("Dune", "2021-09-15", 500)]}
+    )
+    assert resolver(fetcher).lookup_movie("Dune") is None
+
+
+def test_lookup_movie_without_a_year_needs_an_exact_title():
+    fetcher = JsonFetcher({"results": [_film("Frozen II", "2019-11-20")]})
+    assert resolver(fetcher).lookup_movie("Frozen") is None
+
+
+def test_lookup_movie_no_hit_and_errors_are_none():
+    assert resolver(JsonFetcher({"results": []})).lookup_movie("Nothing") is None
+    assert (
+        resolver(JsonFetcher(error=FetchError("network", "down"))).lookup_movie("The Movie") is None
+    )
+    assert resolver(JsonFetcher({"results": []})).lookup_movie("   ") is None

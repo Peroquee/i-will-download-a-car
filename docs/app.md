@@ -268,6 +268,13 @@ debounced refresh of that library (`request_refresh(<folder>)`, #11).
   `Season N`/`Staffel N` folder, else from the metadata. A season in the file name wins over the
   metadata (it describes the content). Two files for one episode: the larger is kept. Files
   without an episode number are skipped (with a note in the log); a pack with none at all fails.
+- **A film in a series pack (#161):** a video without an episode number that is no sample or
+  extra and looks like a film (a year or `movie`/`film` in the name, or at least 1.5 times the
+  median episode size) is filed as `Filme/Title (Year)/Title (Year).ext` (subtitles come along)
+  instead of failing a multi-season pack or being skipped. Name: the file name; without a year
+  TMDb is asked (exact title, one film only, no remake guess) when `TMDB_READ_TOKEN` is set, else
+  the cleaned file name. An existing target is never overwritten. The job note says
+  `1 movie filed to Filme/...`. Anything else without an episode number behaves as before.
 - **Movies:** the largest video file; further videos are treated as extras and not linked.
 - **Movie packages (`"paket": true`, #84):** every remaining video file is filed on its own as
   `Filme/Title (Year)/Title (Year).ext`. The title and year come from the file name (the last
