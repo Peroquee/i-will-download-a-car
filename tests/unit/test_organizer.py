@@ -836,3 +836,131 @@ def test_a_finished_download_goes_all_the_way_from_qbittorrent_to_the_library(tm
             assert client.app.state.jellyfin.pending is False, "no Jellyfin configured: a no-op"
     finally:
         fake.stop()
+
+
+# --- a film inside a series pack (#161) -------------------------------------------------------
+
+SERIES_2 = {"type": "series", "title": "Tatort", "seasons": [1, 2]}
+SERIES_1 = {"type": "series", "title": "Tatort", "season": 1}
+
+
+def _pack_with_episodes(world, *, size=1000):
+    world.make("pack/Tatort.S01E01.mkv", size)
+    world.make("pack/Tatort.S02E01.mkv", size)
+
+
+def test_a_multi_season_pack_files_its_movie_into_the_movie_library(world):
+    _pack_with_episodes(world)
+    world.make("pack/Tatort.The.Movie.2019.1080p.mkv", 3000)
+    world.make("pack/Tatort.The.Movie.2019.1080p.de.srt", 10)
+    note = world.run(SERIES_2, "pack")
+    assert world.tree("Serien") == [
+        "Tatort/Season 01/Tatort - S01E01.mkv",
+        "Tatort/Season 02/Tatort - S02E01.mkv",
+    ]
+    assert world.tree("Filme") == [
+        "Tatort The Movie (2019)/Tatort The Movie (2019).de.srt",
+        "Tatort The Movie (2019)/Tatort The Movie (2019).mkv",
+    ]
+    assert note == "1 movie filed to Filme/Tatort The Movie (2019)"
+    assert world.refresher.requested == ["Serien", "Filme"]
+
+
+def test_a_single_season_pack_files_its_movie_too(world):
+    world.make("pack/Tatort.S01E01.mkv", 1000)
+    world.make("pack/Tatort.The.Movie.2019.mkv", 3000)
+    world.run(SERIES_1, "pack")
+    assert world.tree("Filme") == ["Tatort The Movie (2019)/Tatort The Movie (2019).mkv"]
+    assert world.tree("Serien") == ["Tatort/Season 01/Tatort - S01E01.mkv"]
+
+
+def test_a_big_unnamed_file_counts_as_a_film_a_small_one_does_not(world):
+    _pack_with_episodes(world)
+    world.make("pack/Der Film.mkv", 2500)  # 2.5x an episode
+    world.run(SERIES_2, "pack")
+    assert world.tree("Filme") == ["Der Film/Der Film.mkv"]
+    small = world.make("pack2/Other.S01E01.mkv", 1000).parent
+    world.make("pack2/Bonus.mkv", 1100)
+    world.run({"type": "series", "title": "Other", "season": 1}, small.name)  # skipped as before
+    assert world.tree("Filme") == ["Der Film/Der Film.mkv"]
+
+
+def test_a_sample_or_featurette_in_a_pack_is_still_skipped(world):
+    world.make("pack/Tatort.S01E01.mkv", 1000)
+    world.make("pack/Sample/Tatort.The.Movie.2019-sample.mkv", 3000)
+    world.make("pack/Tatort.Featurette.2019.mkv", 3000)
+    note = world.run(SERIES_1, "pack")
+    assert world.tree("Filme") == []
+    assert note is not None
+    assert "skipped" in note
+
+
+def test_an_unnamed_small_file_in_a_multi_season_pack_is_still_the_clear_error(world):
+    _pack_with_episodes(world)
+    world.make("pack/Bonus.mkv", 1100)
+    with pytest.raises(OrganizeError, match=r"Bonus\.mkv"):
+        world.run(SERIES_2, "pack")
+    assert world.tree("Filme") == []
+
+
+def test_an_existing_movie_target_is_not_overwritten(world):
+    _pack_with_episodes(world)
+    world.make("pack/Tatort.The.Movie.2019.mkv", 3000)
+    old = world.data / "Filme" / "Tatort The Movie (2019)" / "Tatort The Movie (2019).mkv"
+    old.parent.mkdir(parents=True)
+    old.write_bytes(b"other")
+    note = world.run(SERIES_2, "pack")
+    assert old.read_bytes() == b"other"
+    assert note is not None
+    assert "Filme/Tatort The Movie (2019)/Tatort The Movie (2019).mkv" in note
+
+
+def test_a_weak_film_name_is_looked_up_at_tmdb(world):
+    _pack_with_episodes(world)
+    world.make("pack/Tatort Der Film.mkv", 3000)
+    asked: list[tuple[str, int | None]] = []
+
+    def lookup(title, year):
+        asked.append((title, year))
+        return ("Tatort Der Film", 2018)
+
+    world.organizer.movie_lookup = lookup
+    note = world.run(SERIES_2, "pack")
+    assert asked == [("Tatort Der Film", None)]
+    assert world.tree("Filme") == ["Tatort Der Film (2018)/Tatort Der Film (2018).mkv"]
+    assert note == "1 movie filed to Filme/Tatort Der Film (2018)"
+
+
+def test_a_name_with_a_year_is_not_looked_up(world):
+    _pack_with_episodes(world)
+    world.make("pack/Tatort.The.Movie.2019.mkv", 3000)
+
+    def lookup(title, year):
+        raise AssertionError("TMDb must not be asked for a name with a year")
+
+    world.organizer.movie_lookup = lookup
+    world.run(SERIES_2, "pack")
+    assert world.tree("Filme") == ["Tatort The Movie (2019)/Tatort The Movie (2019).mkv"]
+
+
+@pytest.mark.parametrize("answer", ["none", "error"])
+def test_no_tmdb_hit_or_an_error_falls_back_to_the_cleaned_file_name(world, answer):
+    _pack_with_episodes(world)
+    world.make("pack/Der.Film.mkv", 3000)
+
+    def lookup(title, year):
+        if answer == "error":
+            raise RuntimeError("boom")
+        return None
+
+    world.organizer.movie_lookup = lookup
+    world.run(SERIES_2, "pack")
+    assert world.tree("Filme") == ["Der Film/Der Film.mkv"]
+
+
+def test_a_pack_without_a_movie_library_keeps_todays_behaviour(world):
+    (world.data / "Filme").rmdir()
+    _pack_with_episodes(world)
+    world.make("pack/Tatort.The.Movie.2019.mkv", 3000)
+    with pytest.raises(OrganizeError, match=r"The\.Movie"):
+        world.run(SERIES_2, "pack")

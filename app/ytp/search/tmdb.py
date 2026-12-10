@@ -142,6 +142,48 @@ class TmdbResolver:
         event.set()
         return url or ""
 
+    def lookup_movie(
+        self, title: str, year: int | None = None, timeout: float = 10.0
+    ) -> tuple[str, int] | None:
+        """TMDb's `(title, year)` for a film name, or None without a confident match (#161).
+
+        Confident means the title equals TMDb's (or only has a suffix/country marker) and, with a
+        year given, TMDb's release year is within one year. Any failure is None: the caller then
+        keeps the cleaned file name.
+        """
+        wanted = _normalise(title)
+        if not wanted:
+            return None
+        ref = ThumbnailRef(PROVIDER, "movie", title=title, year=year)
+        params = {"query": title, "include_adult": "false"}
+        if year is not None:
+            params["year"] = str(year)
+        try:
+            payload = self._api("/search/movie", params, self._clock() + timeout)
+        except _Transient:
+            return None
+        except Exception:
+            logger.warning("tmdb lookup failed", extra={"provider": PROVIDER}, exc_info=True)
+            return None
+        candidates: list[tuple[tuple[int, int, float], tuple[str, int]]] = []
+        for item in self._items(payload, "results"):
+            name, date = item.get("title"), item.get("release_date")
+            if not isinstance(name, str) or not isinstance(date, str) or not date[:4].isdigit():
+                continue
+            title_score = self._title_score(item, ref, wanted)
+            if not title_score or (year is not None and not self._year_score(item, ref)):
+                continue
+            if year is None and title_score < 3:
+                continue  # without a year only an exact title is safe
+            popularity = item.get("popularity")
+            if isinstance(popularity, bool) or not isinstance(popularity, (int, float)):
+                popularity = 0.0
+            score = (title_score, self._year_score(item, ref), float(popularity))
+            candidates.append((score, (name, int(date[:4]))))
+        if year is None and len({found for _, found in candidates}) > 1:
+            return None  # two films with this title (a remake): picking one would be a guess
+        return max(candidates)[1] if candidates else None
+
     def _resolve_uncached(self, ref: ThumbnailRef, deadline: float) -> str:
         if ref.imdb_id:
             payload = self._api(
