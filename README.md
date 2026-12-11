@@ -139,3 +139,17 @@ Host setup: [docs/host-setup.md](docs/host-setup.md). Testing: [docs/testing.md]
 ## Ground rules
 
 No traffic outside the VPN · LAN only, behind a login · never fail silently · recover cleanly.
+
+## License / Lizenz
+
+youtube-premium is free software under the **GNU Affero General Public License, version 3 or (at
+your option) any later version** (AGPL-3.0-or-later): see [LICENSE](LICENSE). Anyone who changes it
+and runs it as a service, or passes it on, has to publish the source of the changed version under
+the same license. The dependencies and the programs the Docker images run next to it, and what
+they are licensed under: [docs/licenses.md](docs/licenses.md).
+
+youtube-premium ist freie Software unter der **GNU Affero General Public License, Version 3 oder
+(nach Wahl) jeder späteren Version** (AGPL-3.0-or-later): siehe [LICENSE](LICENSE). Wer es ändert
+und als Dienst betreibt oder weitergibt, muss den Quelltext der geänderten Version unter derselben
+Lizenz veröffentlichen. Die Abhängigkeiten und die Programme, die die Docker-Images daneben
+ausführen, mit ihren Lizenzen: [docs/licenses.md](docs/licenses.md).
