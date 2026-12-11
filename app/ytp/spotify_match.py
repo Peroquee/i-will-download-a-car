@@ -97,7 +97,7 @@ def _unwanted_versions(track: Track, candidate: Candidate) -> bool:
     return any(_has_word(shown, word) and not _has_word(wanted, word) for word in _VERSION_WORDS)
 
 
-def _artist_channel(candidate: Candidate, artists: Sequence[str]) -> tuple[bool, bool]:
+def artist_channel(candidate: Candidate, artists: Sequence[str]) -> tuple[bool, bool]:
     """(is a Topic channel of an artist, the channel is an artist's own)."""
     channel = normalise(_TOPIC.sub("", candidate.channel))
     names = [normalise(name) for name in artists if normalise(name)]
@@ -116,7 +116,7 @@ def score(track: Track, candidate: Candidate, tolerance: float) -> tuple[int, fl
     if _unwanted_versions(track, candidate):
         return None
     title = normalise(candidate.title)
-    is_topic, own_channel = _artist_channel(candidate, track.artists)
+    is_topic, own_channel = artist_channel(candidate, track.artists)
     words = core_title(track.title).split()
     if not words or not all(_has_word(title, word) for word in words):
         return None

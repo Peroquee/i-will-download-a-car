@@ -18,7 +18,17 @@ from dataclasses import dataclass
 
 from fastapi import FastAPI, Response, status
 
-from . import __version__, accounts, api, auth, auth_api, jobs, subscriptions, youtube_cookies
+from . import (
+    __version__,
+    accounts,
+    api,
+    auth,
+    auth_api,
+    jobs,
+    spotify_api,
+    subscriptions,
+    youtube_cookies,
+)
 from .alerts import Alerter
 from .auth import AuthMiddleware, LoginLimiter
 from .backcatalog import TICK_SECONDS as BACKCATALOG_TICK_SECONDS
@@ -64,9 +74,12 @@ from .safefetch import SafeFetcher
 from .scheduler import AppScheduler
 from .search import REGISTRY as SEARCH_REGISTRY
 from .search import AdapterContext
+from .search.adapters.youtube import search_with_ytdlp
 from .search.service import SearchService
 from .search.tmdb import TmdbResolver
 from .server_defaults import ServerDefaults
+from .spotify import SpotifyReader
+from .spotify_import import SpotifyImporter
 from .storage import StorageSampler
 from .subscription_poller import POLL_JOB_ID, POLL_JOB_SECONDS, SubscriptionPoller
 from .thumbs import ThumbCache, ThumbService
@@ -127,6 +140,7 @@ class AppState:
     playlist_runs: PlaylistRuns | None = None  # paced downloads of big playlists (#156)
     playlist_sync: PlaylistSync | None = None  # their collections and playlists in Jellyfin (#156)
     playlist_poller: PlaylistPoller | None = None  # new videos of subscribed playlists (#156)
+    spotify: SpotifyImporter | None = None  # public Spotify playlists as music (#162)
     feed_cache: FeedCache | None = None
     youtube_worker: YoutubeWorker | None = None
     youtube_worker_thread: threading.Thread | None = None
@@ -263,6 +277,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # The optional TMDb poster lookup (#145): constructed only with the owner's read token, so
     # without it the Pirate Bay source keeps its compact rows and no TMDb call is made.
     tmdb = TmdbResolver(settings.tmdb_read_token, fetcher) if settings.tmdb_configured else None
+    # Public Spotify playlists as music (#162): read from Spotify's embed page, no login, no keys.
+    state.spotify = SpotifyImporter(
+        SpotifyReader(fetcher), search_with_ytdlp, proxy=settings.ytdlp_proxy
+    )
     if tmdb is not None:  # a film in a series pack with no year in its name (#161)
         app.state.organizer.movie_lookup = tmdb.lookup_movie
     # The search page (#86): the sources are fixed in code (ytp.search.REGISTRY).
@@ -688,6 +706,7 @@ def create_app(
         trusted_proxies=auth.TrustedProxies(resolved.trusted_proxy),
     )
     api.register(app)
+    spotify_api.register(app)
     auth_api.register(app)
     register_ui(app)
     # The last middleware added is the outermost: the same-origin check and the security headers

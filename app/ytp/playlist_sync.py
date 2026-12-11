@@ -44,6 +44,7 @@ from .db import Database
 from .playlist_files import PlaylistFile
 from .playlist_store import Playlist
 from .targets import LIBRARY_KEYS
+from .youtube_jobs import is_spotify_playlist_key
 
 logger = logging.getLogger(__name__)
 
@@ -178,7 +179,9 @@ class PlaylistSync:
 
     def _in_order(self, playlist: Playlist, found: list[_Found]) -> list[_Found]:
         """The playlist's own order where YouTube can be asked, else the order they were filed."""
-        order = self._runs.order(playlist.playlist_id) if self._runs is not None else None
+        # a Spotify playlist (#162) has no YouTube listing: its tracks were queued in its order
+        asked = self._runs is not None and not is_spotify_playlist_key(playlist.playlist_id)
+        order = self._runs.order(playlist.playlist_id) if asked else None
         if not order:
             return sorted(found, key=lambda item: item.file.job_id)
         return sorted(
