@@ -52,10 +52,18 @@ from .playlist_subs import PlaylistSubscription, TooManyPlaylistSubscriptions
 from .playlists_api import checked_playlist_id, listing_error, tile_page
 from .subscription_poller import PollBusy
 from .youtube import ProbeError
+from .youtube_jobs import is_spotify_playlist_key
 
 logger = logging.getLogger(__name__)
 
-FEED_STATUS = {"network": 502, "not_found": 404, "private": 404, "temporary": 503, "bot_check": 502}
+FEED_STATUS = {
+    "network": 502,
+    "not_found": 404,
+    "private": 404,
+    "temporary": 503,
+    "bot_check": 502,
+    "bad_feed": 502,
+}
 
 
 class SubscribeRequest(BaseModel):
@@ -92,7 +100,12 @@ async def _view(request: Request, sub: PlaylistSubscription) -> dict:
         "id": sub.id,
         "title": sub.title,
         "owner": sub.owner_name,
-        "playlist_url": f"https://www.youtube.com/playlist?list={sub.playlist_id}",
+        "source": "spotify" if is_spotify_playlist_key(sub.playlist_id) else "youtube",
+        "playlist_url": (
+            f"https://open.spotify.com/playlist/{sub.playlist_id.partition(':')[2]}"
+            if is_spotify_playlist_key(sub.playlist_id)
+            else f"https://www.youtube.com/playlist?list={sub.playlist_id}"
+        ),
         "target": sub.target,
         "audio_only": sub.audio_only,
         "max_height": sub.max_height,
@@ -107,6 +120,16 @@ async def _view(request: Request, sub: PlaylistSubscription) -> dict:
         "followers": followed_by if account.is_admin else None,
         "backcatalog": await asyncio.to_thread(backcatalog.view, db, run),
     }
+
+
+def _not_for_spotify(sub: PlaylistSubscription) -> JSONResponse | None:
+    """The YouTube-only routes (its videos, "load the whole playlist") of a Spotify subscription."""
+    if is_spotify_playlist_key(sub.playlist_id):
+        return JSONResponse(
+            {"detail": "this is a Spotify playlist: it has no YouTube listing", "kind": "spotify"},
+            status_code=409,
+        )
+    return None
 
 
 async def _subscription(request: Request, subscription_id: int):
@@ -195,6 +218,8 @@ async def subscription_videos(
     sub, failure = await _subscription(request, subscription_id)
     if failure is not None:
         return failure
+    if (refused := _not_for_spotify(sub)) is not None:
+        return refused
     page = await tile_page(request, sub.playlist_id, max(0, offset), max(1, min(limit, 48)))
     if isinstance(page, JSONResponse):
         return page
@@ -221,7 +246,8 @@ async def poll_now(subscription_id: int, request: Request) -> JSONResponse:
     sub, failure = await _subscription(request, subscription_id)
     if failure is not None:
         return failure
-    poller = getattr(request.app.state, "playlist_poller", None)
+    spotify = is_spotify_playlist_key(sub.playlist_id)
+    poller = getattr(request.app.state, "spotify_poller" if spotify else "playlist_poller", None)
     if poller is None:
         return problem(503, "The playlist check is not available; see /health.")
     try:
@@ -243,6 +269,8 @@ async def backcatalog_preview(subscription_id: int, request: Request) -> JSONRes
     sub, failure = await _subscription(request, subscription_id)
     if failure is not None:
         return failure
+    if (refused := _not_for_spotify(sub)) is not None:
+        return refused
     runs = _runs(request)
     try:
         found = await asyncio.to_thread(runs.preview, sub.playlist_id, "all", options_of(sub))
@@ -258,6 +286,8 @@ async def backcatalog_start(subscription_id: int, request: Request) -> JSONRespo
     sub, failure = await _subscription(request, subscription_id)
     if failure is not None:
         return failure
+    if (refused := _not_for_spotify(sub)) is not None:
+        return refused
     runs = _runs(request)
     try:
         run = await asyncio.to_thread(

@@ -36,7 +36,7 @@ from .poll_schedule import Schedule
 from .subscription_poller import SubscriptionPoller
 from .video_filter import skip_reason
 from .youtube import ProbeError
-from .youtube_jobs import JOB_TYPE, YoutubeJobMetadata, job_external_id
+from .youtube_jobs import JOB_TYPE, YoutubeJobMetadata, is_spotify_playlist_key, job_external_id
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +55,10 @@ class PlaylistPoller(SubscriptionPoller):
     # -- what differs from the channel poller ----------------------------------------------------
 
     def _all(self) -> list[playlist_subs.PlaylistSubscription]:  # type: ignore[override]
-        return playlist_subs.list_all(self.db)
+        # the Spotify playlists have their own poller (`ytp.spotify_poller`)
+        return [
+            s for s in playlist_subs.list_all(self.db) if not is_spotify_playlist_key(s.playlist_id)
+        ]
 
     def _key(self, sub) -> str:  # type: ignore[no-untyped-def,override]
         return f"playlist:{sub.id}"

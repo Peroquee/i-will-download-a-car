@@ -1087,7 +1087,13 @@ def test_migrations_only_add_in_one_release():
     sequence, `playlist_ref` is new (nullable) and the "exactly one owner" CHECK counts three
     owners instead of two. The previous release writes channel runs with `subscription_id` only
     and reads rows by name, so it runs on the new schema; a playlist run it meets has no channel
-    and is simply skipped by its manager."""
+    and is simply skipped by its manager.
+    0034 (#162) rebuilds playlist_files so that a video can belong to several playlists (the key
+    was the job id): the same columns in the same order plus `position` (nullable), every row
+    copied, the pending index made again, nothing references the table. The previous release
+    deletes and inserts rows by the names it knows (job_id is still there), marks them synced by
+    job id and reads them ordered by job id, so it runs on the new schema; it just never fills
+    `position`. The other two tables of 0034 are new."""
     allowed = {
         "0005_podcasts.sql",
         "0018_indexes_and_constraints.sql",
@@ -1096,6 +1102,7 @@ def test_migrations_only_add_in_one_release():
         "0023_job_types_in_code.sql",
         "0028_mediathek_subscriptions.sql",
         "0030_playlists.sql",
+        "0034_spotify_subscriptions.sql",
     }
     allowed_words = {
         "0013_job_dismissals.sql": {"DELETE FROM"},

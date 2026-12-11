@@ -431,3 +431,33 @@ def test_the_run_has_the_playlist_run_controls_under_its_key_for_its_starter_onl
     assert people.alice.post(path + "/pause").json()["run"]["status"] == "paused"
     assert people.alice.post(path + "/continue").json()["run"]["status"] == "running"
     assert people.alice.get("/api/playlists/spotify:short/run").status_code == 404
+
+
+def test_a_track_whose_video_is_known_still_joins_the_jellyfin_playlist(app_client, people):
+    from ytp import playlist_files
+
+    db = db_of(app_client)
+    meta = json.dumps(
+        {
+            "type": "youtube",
+            "video_id": "luckyTopic1",
+            "channel": "Daft Punk",
+            "title": "Get Lucky",
+            "target": "music",
+            "audio_only": True,
+            "album": "Random Access Memories",
+        }
+    )
+    job, _ = jobs.submit_job(db, JOB_TYPE, "luckyTopic1@music", meta)
+    playlist_files.note_filed(db, "luckyTopic1", "music", "Daft Punk/RAM/Get Lucky.m4a", job.id)
+    read(people.alice)
+    match_all(people.alice)
+    reply = people.alice.post("/api/spotify/import", json={"playlist": PLAYLIST})
+    assert reply.json() == {"queued": 1, "duplicates": 1, "playlist": "Road trip", "paced": False}
+    row = playlist_store.find(db, f"spotify:{PLAYLIST}")
+    (file,) = playlist_files.of_playlist(db, row.id, "music")
+    assert (file.video_id, file.relpath, file.position) == (
+        "luckyTopic1",
+        "Daft Punk/RAM/Get Lucky.m4a",
+        0,
+    )

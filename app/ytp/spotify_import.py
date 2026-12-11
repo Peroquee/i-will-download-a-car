@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from . import spotify_match
+from .metadata import sanitize_name
 from .playlists import SINGLES, artist_of
 from .spotify import SpotifyPlaylist, SpotifyReader, SpotifyTrack
 from .spotify_match import Candidate, Track
@@ -60,6 +61,7 @@ class TrackMatch:
 class Queued:
     track: SpotifyTrack
     match: TrackMatch
+    position: int = 0  # the track's place in the playlist
 
     @property
     def artist(self) -> str:
@@ -77,6 +79,22 @@ class _Entry:
     playlist: SpotifyPlaylist
     at: float
     matches: dict[str, TrackMatch]
+
+
+def job_payload(item: Queued, sponsorblock: str | None) -> dict[str, Any]:
+    """What a music job of this track is: the names are Spotify's (a paced run stores this)."""
+    assert item.match.video is not None
+    data: dict[str, Any] = {
+        "channel": sanitize_name(item.artist, "Unknown artist"),
+        "title": sanitize_name(item.track.title, item.match.video.video_id),
+        "target": "music",
+        "audio_only": True,
+        "album": sanitize_name(item.album, "Singles"),
+        "playlist_position": item.position,
+    }
+    if sponsorblock is not None:
+        data["sponsorblock"] = sponsorblock
+    return data
 
 
 def candidates_from(entries: list[dict[str, Any]]) -> list[Candidate]:
@@ -132,6 +150,14 @@ class SpotifyImporter:
 
     # ------------------------------------------------------------------ 1. the playlist
 
+    def read(self, playlist_id: str) -> SpotifyPlaylist:
+        """The playlist as Spotify shows it now, kept nowhere (the nightly poll)."""
+        return self._reader.playlist(playlist_id)
+
+    def match_track(self, track: SpotifyTrack) -> TrackMatch:
+        """The match of one track, asked afresh (the nightly poll)."""
+        return self._match_one(track)
+
     def load(self, playlist_id: str) -> SpotifyPlaylist:
         playlist = self._reader.playlist(playlist_id)
         with self._lock:
@@ -148,6 +174,10 @@ class SpotifyImporter:
                 self._kept.pop(playlist_id, None)
                 raise Expired
             return entry
+
+    def kept(self, playlist_id: str) -> SpotifyPlaylist:
+        """The playlist as `load` read it (for the subscription). Raises Expired."""
+        return self._entry(playlist_id).playlist
 
     # ------------------------------------------------------------------ 2. the matches
 
@@ -208,10 +238,10 @@ class SpotifyImporter:
         entry = self._entry(playlist_id)
         wanted = None if track_ids is None else set(track_ids)
         queued = []
-        for track in entry.playlist.tracks:
+        for position, track in enumerate(entry.playlist.tracks):
             found = entry.matches.get(track.track_id)
             if found is None or found.video is None:
                 continue
             if wanted is None or track.track_id in wanted:
-                queued.append(Queued(track, found))
+                queued.append(Queued(track, found, position))
         return entry.playlist, queued

@@ -597,8 +597,22 @@ network run (`tests/system/test_c162_live_spotify.py`) shows such a change in ni
 * **Jellyfin:** the playlist becomes a shared Jellyfin playlist in Spotify's order, exactly like a
   YouTube playlist ([jellyfin.md](jellyfin.md#collections-and-playlists-of-youtube-playlists-156)):
   its row in `playlists` has the key `spotify:<id>`.
-* **Not in this part:** subscribing to a Spotify playlist (new tracks every night). A track whose
-  video is already in the queue or library is not queued twice, and is then not added to the playlist.
+* **Following (part 2):** tick "Follow the playlist" in the dialog. Every day (`ytp.spotify_poller`,
+  also "check now" on the subscriptions page, where it shows as a playlist marked "Spotify") the
+  playlist is read again and every track that is new since subscribing is matched like in the import.
+  What the playlist held when it was followed is never loaded. New tracks follow the same rule as the
+  import: fewer than 50 are jobs, from 50 on a paced run. A track with no match is noted as "not
+  found" and not searched for again (nothing is guessed); a failed YouTube search is tried again
+  at the next look. Only the first 100 tracks can be seen, so a playlist of that size **cannot be
+  followed** (new tracks at the end would stay invisible); one that grows past 100 says so in the
+  subscription's error line. A track that leaves the Spotify playlist stays in the Jellyfin one.
+* **A known video still joins the playlist:** a track whose video is in the queue or the library
+  already (an earlier import, another playlist, a download by hand) makes no new job but is added
+  to this playlist's Jellyfin playlist: its file is known from `filed_files` (every download notes
+  where it was filed; an older one is found by its names), or, while its job is still going, the
+  playlist `want`s the video and the finished job adds it. One video can belong to any number of
+  playlists since migration 0034 (`playlist_files` is keyed by playlist, video and target). The
+  Jellyfin playlist follows the tracks' places in the Spotify playlist.
 
 API (any logged-in account): `POST /api/spotify/playlist {"link"}`, `POST /api/spotify/match
 {"playlist", "tracks"}` (at most 10 tracks per call, so the page can show progress),

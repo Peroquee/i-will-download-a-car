@@ -152,10 +152,10 @@ def invalid_playlist(error: InvalidPlaylistUrl) -> JSONResponse:
     return JSONResponse({"detail": str(error), "kind": error.kind}, status_code=422)
 
 
-def checked_playlist_id(value: str) -> str | JSONResponse:
+def checked_playlist_id(value: str, *, spotify: bool = False) -> str | JSONResponse:
     """The id of a route's path, or the answer: the pattern is the server's, never the browser's.
-    A Spotify playlist's key (`spotify:<id>`, #162) is the run's key of an imported playlist."""
-    if is_spotify_playlist_key(value):
+    `spotify`: a Spotify playlist's key (`spotify:<id>`, #162) is fine too (the run controls)."""
+    if spotify and is_spotify_playlist_key(value):
         return value
     try:
         return validate_playlist_id(value)
@@ -339,7 +339,7 @@ async def _own_run(request: Request, playlist_id: str):
     db = request.app.state.db
     if db is None or _runs(request) is None:
         return None, problem(503, "The back catalogue is not available; see /health.")
-    checked = checked_playlist_id(playlist_id)
+    checked = checked_playlist_id(playlist_id, spotify=True)
     if isinstance(checked, JSONResponse):
         return None, checked
     row = await asyncio.to_thread(playlist_store.find, db, checked)

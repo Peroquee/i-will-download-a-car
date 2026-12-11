@@ -213,3 +213,54 @@ def test_a_track_of_a_spotify_playlist_keeps_the_spotify_album_and_is_noted(worl
     row = playlist_store.find(world.db, SPOTIFY)
     (noted,) = playlist_files.of_playlist(world.db, row.id, "music")
     assert noted.relpath == "Daft Punk/Spotify Album/One More Time.m4a"
+
+
+# --- where a file was filed, and the playlists that wanted it (#162, part 2) -------------------
+
+
+def test_every_music_download_notes_where_it_was_filed(world, monkeypatch):
+    record_embed_calls(monkeypatch)
+    music(world)
+    world.worker(download=fake_download(("m4a", "jpg"), info=TOPIC)).run_one()
+    assert playlist_files.filed(world.db, ID, "music") == "Daft Punk/Discovery/One More Time.m4a"
+
+
+def test_a_playlist_that_wanted_the_video_gets_the_file_when_the_job_is_done(world, monkeypatch):
+    record_embed_calls(monkeypatch)
+    other = playlist_store.remember(world.db, SPOTIFY, "Road trip", "Me")
+    playlist_files.want(world.db, other.id, ID, "music", 7)
+    music(world)  # the job of the video, from a YouTube playlist
+    world.worker(download=fake_download(("m4a", "jpg"), info=TOPIC)).run_one()
+    (wanted,) = playlist_files.of_playlist(world.db, other.id, "music")
+    assert (wanted.relpath, wanted.position) == ("Daft Punk/Discovery/One More Time.m4a", 7)
+    assert playlist_files.take_wants(world.db, ID, "music") == []
+    # and the playlist the job came from has its own row for the same file
+    (own,) = rows(world, "music")
+    assert own.relpath == wanted.relpath
+
+
+def test_the_position_of_a_spotify_track_is_kept_with_its_file(world, monkeypatch):
+    record_embed_calls(monkeypatch)
+    meta = YoutubeJobMetadata(
+        video_id=ID,
+        target="music",
+        channel="Daft Punk",
+        title="One More Time",
+        album="Discovery",
+        audio_only=True,
+        playlist=SPOTIFY,
+        playlist_position=12,
+    )
+    jobs.submit_job(world.db, JOB_TYPE, job_external_id(ID, "music"), meta.to_json())
+    world.worker(download=fake_download(("m4a", "jpg"), info=TOPIC)).run_one()
+    row = playlist_store.find(world.db, SPOTIFY)
+    (noted,) = playlist_files.of_playlist(world.db, row.id, "music")
+    assert noted.position == 12
+
+
+@pytest.mark.parametrize("bad", [-1, 100_001, "x"])
+def test_a_position_must_be_a_small_whole_number(bad):
+    with pytest.raises(ValidationError):
+        YoutubeJobMetadata(
+            video_id=ID, channel="A", title="T", target="music", album="X", playlist_position=bad
+        )

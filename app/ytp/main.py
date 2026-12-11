@@ -80,6 +80,7 @@ from .search.tmdb import TmdbResolver
 from .server_defaults import ServerDefaults
 from .spotify import SpotifyReader
 from .spotify_import import SpotifyImporter
+from .spotify_poller import SpotifyPoller
 from .storage import StorageSampler
 from .subscription_poller import POLL_JOB_ID, POLL_JOB_SECONDS, SubscriptionPoller
 from .thumbs import ThumbCache, ThumbService
@@ -141,6 +142,7 @@ class AppState:
     playlist_sync: PlaylistSync | None = None  # their collections and playlists in Jellyfin (#156)
     playlist_poller: PlaylistPoller | None = None  # new videos of subscribed playlists (#156)
     spotify: SpotifyImporter | None = None  # public Spotify playlists as music (#162)
+    spotify_poller: SpotifyPoller | None = None  # new tracks of followed Spotify playlists (#162)
     feed_cache: FeedCache | None = None
     youtube_worker: YoutubeWorker | None = None
     youtube_worker_thread: threading.Thread | None = None
@@ -545,6 +547,20 @@ def _start_scheduler(state: AppState, settings: Settings) -> None:
     state.scheduler.add_interval_job(
         state.playlist_poller.run_once, job_id="playlist-poll", seconds=POLL_JOB_SECONDS
     )
+    # Followed Spotify playlists (#162): their new tracks, once a day.
+    if state.spotify is not None:
+        state.spotify_poller = SpotifyPoller(
+            state.db,
+            state.playlist_runs,
+            state.youtube_worker,
+            state.spotify,
+            settings.library_path("music"),
+            poll_minutes=24 * 60,
+            defaults=state.defaults,
+        )
+        state.scheduler.add_interval_job(
+            state.spotify_poller.run_once, job_id="spotify-poll", seconds=POLL_JOB_SECONDS
+        )
     # Notices what a person should know about and writes the alert log (#38).
     state.monitor = AlertMonitor(state.db, state.watchdog_status, settings.data_root)
     state.scheduler.add_interval_job(
