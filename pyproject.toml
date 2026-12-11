@@ -2,6 +2,8 @@
 name = "youtube-premium"
 version = "0.0.0"
 description = "Self-hosted downloader that files media into Jellyfin"
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 
 [tool.pytest.ini_options]
