@@ -426,6 +426,7 @@ _MEDIA_EXTRA = {"application/ogg"}
 _IMAGE_OK = {"image/jpeg", "image/jpg", "image/png", "image/webp"}
 _TORRENT_OK = {"application/x-bittorrent"}
 _JSON_OK = {"application/json", "text/json", "text/plain"}
+_PAGE_OK = {"text/html", "application/xhtml+xml"}
 # A JSON API may label its answer application/ld+json, application/problem+json, ...; every
 # `+json` suffix is accepted. The body is parsed as JSON by the caller, so a wrong label is
 # caught there (#92-#94).
@@ -449,6 +450,8 @@ def content_type_ok(kind: str, content_type: str) -> bool:
         return main in _TORRENT_OK or main in _GENERIC_BINARY
     if kind == "json":  # a search source's API (#92-#94)
         return main in _JSON_OK or main.endswith("+json") or main in _GENERIC_BINARY
+    if kind == "page":  # an HTML page read for its data (the Spotify embed page, #162)
+        return main in _PAGE_OK
     return False
 
 
@@ -727,8 +730,12 @@ class SafeFetcher:
         extra_headers: Mapping[str, str] | None = None,
         extra_headers_host: str | None = None,
         max_redirects: int = MAX_REDIRECTS,
+        truncate: bool = False,
     ) -> Fetched:
         """A small answer (feed, cover, JSON) in memory, within `deadline_seconds` altogether.
+
+        `truncate`: an answer longer than `max_bytes` is cut there instead of failing (the head of
+        an HTML page whose `<meta>` tags are all that is wanted, #162).
 
         `method`/`body`/`content_type` allow the safe POST that a JSON API like MediathekView
         needs; `user_agent` is the source's honest identification (#92-#94)."""
@@ -750,7 +757,8 @@ class SafeFetcher:
         size = 0
         too_slow = FetchError("network", f"{target.host} answered too slowly")
         try:
-            self._declared_size(response, max_bytes)
+            if not truncate:
+                self._declared_size(response, max_bytes)
             with _Deadline(sock, deadline_seconds) as deadline:
                 while True:
                     if deadline.expired.is_set() or self._clock() - started > deadline_seconds:
@@ -765,6 +773,10 @@ class SafeFetcher:
                         break
                     size += len(chunk)
                     if size > max_bytes:
+                        if truncate:
+                            chunks.append(chunk[: len(chunk) - (size - max_bytes)])
+                            size = max_bytes
+                            break
                         raise FetchError(
                             "too_large", f"the answer is larger than {_size_text(max_bytes)}"
                         )

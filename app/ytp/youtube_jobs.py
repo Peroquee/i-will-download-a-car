@@ -108,14 +108,15 @@ class YoutubeJobMetadata(BaseModel):
     # Together with the job's `backcatalog_run_id` (a hand-made retry keeps one of the two).
     backcatalog: bool = False
     # The YouTube playlist this video was downloaded from (#156): its id, checked against the
-    # playlist pattern. A finished file of such a job is told to Jellyfin (a collection of the
-    # playlist's videos, a shared playlist of its music).
+    # playlist pattern; or `spotify:<id>`, a Spotify playlist imported as music (#162). A finished
+    # file of such a job is told to Jellyfin (a collection of the playlist's videos, a shared
+    # playlist of its music).
     playlist: str | None = None
 
     @field_validator("playlist")
     @classmethod
     def _playlist(cls, value: str | None) -> str | None:
-        if value is not None:
+        if value is not None and not is_spotify_playlist_key(value):
             validate_playlist_id(value)  # raises an error that is a ValueError: a bad value fails
         return value
 
@@ -161,6 +162,18 @@ class YoutubeJobMetadata(BaseModel):
         if self.target != "music" and self.album is not None:
             raise ValueError("an album is for music only")
         return self
+
+
+_SPOTIFY_KEY = re.compile(r"spotify:[A-Za-z0-9]{22}")
+
+
+def spotify_playlist_key(playlist_id: str) -> str:
+    """The `playlists` row key of a Spotify playlist (#162): never a YouTube id."""
+    return f"spotify:{playlist_id}"
+
+
+def is_spotify_playlist_key(value: str) -> bool:
+    return bool(_SPOTIFY_KEY.fullmatch(value))
 
 
 def job_external_id(video_id: str, target: str = "video") -> str:

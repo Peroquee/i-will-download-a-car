@@ -504,3 +504,16 @@ def test_a_collection_that_is_not_there_is_not_made_for_videos_that_all_left(set
     playlist_files.mark_synced(setup.db, [1])  # told earlier; the collection was deleted since
     setup.sync.tick()
     assert setup.fake.collections == {}
+
+
+def test_a_spotify_playlist_is_never_asked_of_youtube_and_keeps_the_filing_order(db, fake):
+    runs = FakeRuns({vid(1): 5})
+    setup = Setup(db, fake, runs)
+    spotify = playlist_store.remember(db, "spotify:37i9dQZF1DXcBWIGoYBM5M", "Road trip", "Me")
+    paths = {n: setup.file(n, "music", ref=spotify.id) for n in (2, 1, 3)}  # filed in this order
+    setup.scan()
+    assert setup.sync.tick() == 3
+    _, playlist = music_playlist(setup)
+    assert playlist["name"] == "Road trip"
+    assert [i for i, _ in playlist["entries"]] == [item(fake, paths[n]) for n in (2, 1, 3)]
+    assert runs.asked == []

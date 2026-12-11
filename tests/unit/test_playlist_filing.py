@@ -181,3 +181,35 @@ def test_a_failed_download_notes_nothing(world):
     submit(world, channel="Blender", title="Big Buck Bunny")
     world.worker(download=fake_download(error=ProbeError("unavailable", "gone"))).run_one()
     assert world.db.query("SELECT * FROM playlist_files") == []
+
+
+# --- a Spotify playlist (#162) ---------------------------------------------------------------
+
+SPOTIFY = "spotify:37i9dQZF1DXcBWIGoYBM5M"
+
+
+@pytest.mark.parametrize(
+    "bad", ["spotify:short", "spotify:" + "a" * 23, "spotify:../../x", "Spotify:" + "a" * 22]
+)
+def test_a_spotify_playlist_key_must_be_the_22_character_id(bad):
+    with pytest.raises(ValidationError):
+        YoutubeJobMetadata(video_id=ID, channel="A", title="T", playlist=bad)
+
+
+def test_a_track_of_a_spotify_playlist_keeps_the_spotify_album_and_is_noted(world, monkeypatch):
+    record_embed_calls(monkeypatch)
+    meta = YoutubeJobMetadata(
+        video_id=ID,
+        target="music",
+        channel="Daft Punk",
+        title="One More Time",
+        album="Spotify Album",  # not "Singles": YouTube's own album name must not replace it
+        audio_only=True,
+        playlist=SPOTIFY,
+    )
+    job = jobs.submit_job(world.db, JOB_TYPE, job_external_id(ID, "music"), meta.to_json())[0]
+    world.worker(download=fake_download(("m4a", "jpg"), info=TOPIC)).run_one()
+    assert world.status(job.id) == ("done", None)
+    row = playlist_store.find(world.db, SPOTIFY)
+    (noted,) = playlist_files.of_playlist(world.db, row.id, "music")
+    assert noted.relpath == "Daft Punk/Spotify Album/One More Time.m4a"

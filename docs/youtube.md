@@ -558,6 +558,53 @@ Musik/<artist>/<album>/<title>.<ext>
 
 Real test: `YTP_NETWORK_TESTS=1 make test-system` runs `tests/system/test_c36_music.py` (Docker).
 
+## A Spotify playlist as music (issue #162)
+
+Paste the link of a **public** Spotify playlist (`https://open.spotify.com/playlist/...`) into the
+input field: a dialog reads the playlist, looks for the matching YouTube video of every track and,
+after "Download the found tracks", queues one **audio-only music** job per track (the music target of
+[above](#as-music-optionally-audio-only-issue-36), no video, no re-encode, tags and cover).
+
+**This is unofficial and can break.** Spotify's Web API gives the tracks of other people's playlists
+only to apps whose owner has Premium (February 2026), and there is no developer app here: no login,
+no key, no `SPOTIFY_*` setting. The playlist is read from the page Spotify serves for its embedded
+player (`/embed/playlist/<id>`, `ytp.spotify`). Spotify may change it at any time; then the dialog says
+"Spotify changed its page, the playlist could not be read" and nothing else is affected. The nightly
+network run (`tests/system/test_c162_live_spotify.py`) shows such a change in night-watch.
+
+* **At most 100 tracks** are shown (measured 2026-12-11 on a 500-track playlist). The dialog says
+  "Only the first 100 of 500 tracks could be read" (the real size comes from the playlist's own page)
+  and imports those; the rest is not guessed.
+* **Private, deleted and Spotify-made playlists** (Top Hits and the like) answer "not found": only a
+  user's public playlist works.
+* **The match** (`ytp.spotify_match`): a YouTube search of `Artist - Title` (flat, the same yt-dlp
+  options as the search source), the video's length within 10 seconds of the track's, every word of
+  the title in the video's title, the artist named by the channel or the title. Live, cover, karaoke,
+  sped-up, slowed, reverb, nightcore, 8D, instrumental and remix versions are out unless Spotify's
+  title says so. The artist's "- Topic" channel is preferred, then the artist's own channel, then an
+  "official" title. **No confident match is "not found"; nothing is guessed.** Not spotDL's matcher:
+  it works on YouTube Music, which this app does not use.
+* **The names are Spotify's:** `<Music>/<artist>/<album>/<title>.<ext>` with the track's Spotify
+  album (read from the track's page; `Singles`, or YouTube's own album, when Spotify gives none). The
+  artist is the Topic channel's artist where the match is one, else the first Spotify artist.
+* **Big imports are paced (the #156 rule):** fewer than 50 videos that the queue does not know yet
+  are queued at once; from 50 on the dialog first asks (how many, how big, how slowly: the same
+  question as a big YouTube playlist) and "Start" makes a paced run of the playlist machinery, key
+  `spotify:<id>`: a few at a time with `BACKCATALOG_RATE_LIMIT`, paused by a bot check or a full
+  disk, continued after a restart. Its controls are the playlist run routes with that key
+  (`/api/playlists/spotify:<id>/run`, `/pause`, `/continue`, `/cancel`), for the account that
+  started it (an admin: any).
+* **Jellyfin:** the playlist becomes a shared Jellyfin playlist in Spotify's order, exactly like a
+  YouTube playlist ([jellyfin.md](jellyfin.md#collections-and-playlists-of-youtube-playlists-156)):
+  its row in `playlists` has the key `spotify:<id>`.
+* **Not in this part:** subscribing to a Spotify playlist (new tracks every night). A track whose
+  video is already in the queue or library is not queued twice, and is then not added to the playlist.
+
+API (any logged-in account): `POST /api/spotify/playlist {"link"}`, `POST /api/spotify/match
+{"playlist", "tracks"}` (at most 10 tracks per call, so the page can show progress),
+`POST /api/spotify/import/preview` and `POST /api/spotify/import {"playlist", "tracks"?}`. The server keeps the playlist it read for 15
+minutes and queues only what it matched itself; the page never supplies a name.
+
 ## SponsorBlock: sponsor segments as chapters, or cut out (#152)
 
 [SponsorBlock](https://sponsor.ajay.app) is a community database of the segments of a YouTube video that

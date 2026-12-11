@@ -936,6 +936,27 @@
   </form>
 </dialog>
 
+<dialog id="sp-dialog" class="modal sp-dialog" aria-labelledby="sp-title">
+  <form id="sp-form" method="post" action="/reload-needed" autocomplete="off" novalidate>
+    <div class="modal-head">
+      <h2 id="sp-title" class="modal-title"></h2>
+      <button type="button" id="sp-close" class="ghost small modal-close" data-i18n-label="modal.close">&times;</button>
+    </div>
+    <div class="modal-body">
+      <p class="note" data-i18n="sp.note"></p>
+      <p id="sp-playlist" class="sp-playlist"></p>
+      <p id="sp-size" class="note" role="status"></p>
+      <p id="sp-status" class="note" role="status" aria-live="polite"></p>
+      <ul id="sp-tracks" class="sp-tracks"></ul>
+      <p id="sp-error" class="error" role="alert"></p>
+    </div>
+    <div class="modal-foot actions">
+      <button type="button" class="ghost" id="sp-cancel" data-i18n="btn.cancel"></button>
+      <button type="submit" class="primary" id="sp-submit" disabled></button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="sub-settings" class="modal sub-settings" aria-labelledby="sub-settings-title">
   <form id="sub-settings-form" method="post" action="/reload-needed" autocomplete="off" novalidate>
     <div class="modal-head">
@@ -1190,6 +1211,26 @@
     "err.playlist_personal": "Das ist eine persönliche Liste (Später ansehen, Videos, die ich mag, Favoriten). Dafür braucht YouTube ein Login; nur öffentliche und nicht gelistete Playlists gehen.",
     "err.playlist_invalid": "Dieser Playlist-Link ist nicht vollständig oder nicht gültig.",
     "err.link_unknown": "Damit kann die App nichts anfangen. Füge einen YouTube-Link (Video, Playlist oder Kanal), einen Magnet-Link oder die Adresse eines Podcast-Feeds ein.",
+    "err.spotify_other": "Das ist kein Link zu einer Spotify-Playlist. Füge den Link einer öffentlichen Playlist ein (open.spotify.com/playlist/…).",
+    "sp.title": "Spotify-Playlist als Musik laden",
+    "sp.note": "Inoffiziell: Die Playlist wird von der öffentlichen Spotify-Seite gelesen und kann jederzeit nicht mehr funktionieren. Es gehen nur öffentliche Playlists, höchstens 100 Titel. Geladen wird nur der Ton, von YouTube.",
+    "sp.reading": "Die Playlist wird gelesen …",
+    "sp.tracks": "{n} Titel",
+    "sp.cut": "Nur die ersten {n} von {total} Titeln konnten gelesen werden.",
+    "sp.limit": "Spotify zeigt höchstens {n} Titel; die Playlist hat vielleicht mehr.",
+    "sp.empty": "Die Playlist ist leer.",
+    "sp.matching": "Passende Videos werden gesucht … {done} von {total}",
+    "sp.waiting": "wartet",
+    "sp.not_found": "nicht gefunden",
+    "sp.search_failed": "YouTube-Suche fehlgeschlagen",
+    "sp.summary": "{found} von {total} Titeln gefunden, {missing} nicht gefunden.",
+    "sp.download": "Gefundene laden",
+    "sp.queued": "{n} Titel aus „{name}“ in die Warteschlange gelegt.",
+    "sp.queued_dup": "{n} Titel aus „{name}“ in die Warteschlange gelegt, {dup} waren schon da.",
+    "sp.read_failed": "Die Playlist konnte nicht gelesen werden.",
+    "sp.match_failed": "Die Suche wurde abgebrochen.",
+    "sp.import_failed": "Die Titel konnten nicht in die Warteschlange gelegt werden.",
+    "sp.expired": "Die Playlist ist nicht mehr im Speicher. Schließe das Fenster und füge den Link erneut ein.",
     "probe.looking": "YouTube wird abgefragt …",
     "probe.ok": "Gefunden. Kanal und Titel kannst du noch ändern.",
     "probe.manual": "Kanal und Titel kannst du selbst eintragen.",
@@ -2144,6 +2185,26 @@
     "err.playlist_personal": "This is a personal list (Watch later, Liked videos, favourites). YouTube needs a login for it; only public and unlisted playlists work.",
     "err.playlist_invalid": "This playlist link is incomplete or not valid.",
     "err.link_unknown": "The app cannot use this. Paste a YouTube link (video, playlist or channel), a magnet link or the address of a podcast feed.",
+    "err.spotify_other": "This is not a link to a Spotify playlist. Paste the link of a public playlist (open.spotify.com/playlist/…).",
+    "sp.title": "Load a Spotify playlist as music",
+    "sp.note": "Unofficial: the playlist is read from Spotify's public page and may stop working at any time. Only public playlists work, at most 100 tracks. Only the audio is downloaded, from YouTube.",
+    "sp.reading": "Reading the playlist …",
+    "sp.tracks": "{n} tracks",
+    "sp.cut": "Only the first {n} of {total} tracks could be read.",
+    "sp.limit": "Spotify shows at most {n} tracks; the playlist may have more.",
+    "sp.empty": "The playlist is empty.",
+    "sp.matching": "Looking for matching videos … {done} of {total}",
+    "sp.waiting": "waiting",
+    "sp.not_found": "not found",
+    "sp.search_failed": "YouTube search failed",
+    "sp.summary": "{found} of {total} tracks found, {missing} not found.",
+    "sp.download": "Download the found tracks",
+    "sp.queued": "{n} tracks of “{name}” queued.",
+    "sp.queued_dup": "{n} tracks of “{name}” queued, {dup} were already there.",
+    "sp.read_failed": "The playlist could not be read.",
+    "sp.match_failed": "The search was interrupted.",
+    "sp.import_failed": "The tracks could not be queued.",
+    "sp.expired": "The playlist is no longer in memory. Close this window and paste the link again.",
     "probe.looking": "Asking YouTube …",
     "probe.ok": "Found it. You can still change channel and title.",
     "probe.manual": "You can enter channel and title yourself.",
@@ -2976,6 +3037,7 @@
 <script src="/static/search_dialog.js"></script>
 <script src="/static/channel_popup.js"></script>
 <script src="/static/mediathek.js"></script>
+<script src="/static/spotify.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

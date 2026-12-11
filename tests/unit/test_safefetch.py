@@ -1420,3 +1420,27 @@ def test_the_redirect_limit_cannot_be_raised_above_the_global_one(world, server)
             "https://podcast.example/loop", kind="image", max_bytes=100, max_redirects=99
         )
     assert len(server.seen) == safefetch.MAX_REDIRECTS + 1
+
+
+# --- a page read for its data: kind "page" and truncate (#162) ---------------------------------
+
+
+def test_a_page_is_accepted_as_html_and_a_json_label_is_not(world, server):
+    server.routes["/p"] = (200, {"Content-Type": "text/html; charset=utf-8"}, b"<html/>")
+    server.routes["/j"] = (200, {"Content-Type": "application/json"}, b"{}")
+    fetcher = world.fetcher()
+    assert fetcher.fetch_bytes("https://podcast.example/p", kind="page", max_bytes=100).body
+    with pytest.raises(FetchError):
+        fetcher.fetch_bytes("https://podcast.example/j", kind="page", max_bytes=100)
+
+
+def test_truncate_cuts_a_long_page_instead_of_failing(world, server):
+    body = b"<html>" + b"x" * 5000
+    server.routes["/p"] = (200, {"Content-Type": "text/html"}, body)
+    fetcher = world.fetcher()
+    with pytest.raises(FetchError, match="larger"):
+        fetcher.fetch_bytes("https://podcast.example/p", kind="page", max_bytes=1000)
+    got = fetcher.fetch_bytes(
+        "https://podcast.example/p", kind="page", max_bytes=1000, truncate=True
+    )
+    assert got.body == body[:1000]

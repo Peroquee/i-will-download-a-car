@@ -25,6 +25,7 @@
   var auth = null;   // sign-in, account menu, accounts page (auth.js, #44)
   var searchPage = null;   // the search page (search.js, #95)
   var mediathek = null;    // the Mediathek subscription dialog (mediathek.js, #154)
+  var spotify = null;      // the Spotify playlist dialog (spotify.js, #162)
   var catalogue = null;       // what "all episodes" would do for the feed in the form (#45)
   var allConfirmed = false;   // the question "download N episodes?" has been shown
   var ytDefaultMaxHeight = null;   // the account's effective default resolution (#47, #65)
@@ -76,6 +77,7 @@
     if (dash) dash.render();
     if (auth) auth.render();
     if (mediathek) mediathek.refreshLanguage();
+    if (spotify) spotify.refreshLanguage();
     if (searchPage) searchPage.render();
   }
 
@@ -595,6 +597,12 @@
       return;
     }
     var link = $("link").value.trim();
+    /* A public Spotify playlist opens its own dialog: the tracks, their YouTube matches, "Download" (#162). */
+    if (found.kind === "spotify") {
+      if (!spotify) return;
+      spotify.open(link, $("submit"), function () { pollJobs(); });
+      return;
+    }
     /* A channel link or a podcast feed link opens the popup with all its videos / episodes directly
        (#150), "Subscribe" at the top; a video link keeps the dialog (with a switch to the popup). */
     if (searchPage && found.kind === "channel") { openChannelPopup(link, $("submit")); return; }
@@ -2653,6 +2661,9 @@
     try {
       mediathek = window.Mediathek ? window.Mediathek.create({ t: t, $: $, request: request }) : null;
     } catch (e) { mediathek = null; }
+    try {
+      spotify = window.Spotify ? window.Spotify.create({ t: t, $: $, lang: function () { return lang; }, request: request }) : null;
+    } catch (e) { spotify = null; }
     /* The short fixed choices are radio groups that behave like the selects they replaced (#160). */
     if (window.Segmented) { window.Segmented.upgradeAll(); window.Segmented.setTranslate(t); }
     applyLanguage();

@@ -1243,6 +1243,9 @@
      that carries a loadable list also says `playlist: <id>` (the dialog then offers "Whole
      playlist", #156). Nothing is asked of the network here; the server stays the judge of what a
      magnet link or a feed really is. */
+  var SPOTIFY_HOST = /^https?:\/\/(?:[^\s\/?#@]*\.)?(?:open\.)?spotify\.com(?:[\/?#:]|$)/i;
+  var SPOTIFY_PLAYLIST = /^https:\/\/open\.spotify\.com\/(?:intl-[a-z-]+\/)?(?:embed\/)?playlist\/[A-Za-z0-9]{22}\/?(?:[?#]|$)/;
+
   function classifyInput(text) {
     var value = String(text == null ? "" : text).trim();
     if (value === "") return { kind: "empty", reason: "err.required" };
@@ -1256,6 +1259,9 @@
       if (looksLikeVideoUrl(value)) return list && list.id ? { kind: "video", playlist: list.id } : { kind: "video" };
       if (YOUTUBE_CHANNEL.test(value)) return { kind: "channel" };
       return { kind: "invalid", reason: "err.youtube_other" };
+    }
+    if (SPOTIFY_HOST.test(value)) {   // #162: a public playlist, nothing else of Spotify
+      return SPOTIFY_PLAYLIST.test(value) ? { kind: "spotify" } : { kind: "invalid", reason: "err.spotify_other" };
     }
     if (/^https?:\/\/[^\s\/?#]+/i.test(value)) return { kind: "feed" };
     return { kind: "invalid", reason: "err.link_unknown" };
