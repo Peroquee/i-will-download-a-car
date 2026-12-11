@@ -223,7 +223,7 @@ def test_the_import_queues_audio_only_music_jobs_named_from_spotify(app_client, 
     match_all(people.alice)
     reply = people.alice.post("/api/spotify/import", json={"playlist": PLAYLIST})
     assert reply.status_code == 201, reply.text
-    assert reply.json() == {"queued": 2, "duplicates": 0, "playlist": "Road trip"}
+    assert reply.json() == {"queued": 2, "duplicates": 0, "playlist": "Road trip", "paced": False}
     by_key = dict(queued_jobs(app_client))
     lucky = by_key["luckyTopic1@music"]
     assert lucky["channel"] == "Daft Punk"  # the Topic channel's artist
@@ -256,7 +256,7 @@ def test_only_the_chosen_tracks_are_queued_and_a_second_import_is_all_duplicates
     one = people.alice.post("/api/spotify/import", json={"playlist": PLAYLIST, "tracks": [HALO]})
     assert one.json()["queued"] == 1
     both = people.alice.post("/api/spotify/import", json={"playlist": PLAYLIST})
-    assert both.json() == {"queued": 1, "duplicates": 1, "playlist": "Road trip"}
+    assert both.json() == {"queued": 1, "duplicates": 1, "playlist": "Road trip", "paced": False}
 
 
 def test_nothing_matched_is_a_409_not_an_empty_success(app_client, people):
@@ -280,3 +280,154 @@ def test_the_job_belongs_to_the_account_that_started_it(app_client, people):
     assert "Get Lucky" in people.bob.get("/api/jobs").text
     assert "Get Lucky" not in people.alice.get("/api/jobs").text
     assert JOB_TYPE == "youtube"
+
+
+# --- paced import from PACED_FROM videos on (#156 rule) ----------------------------------------
+
+
+def _many(n: int, known_ids: tuple[int, ...] = ()):
+    """A reader of n tracks whose search always finds exactly one video per track."""
+    tracks = tuple(
+        SpotifyTrack(f"{i:022d}", f"Song {i}", (f"Artist {i}",), 200.0) for i in range(n)
+    )
+
+    class Search:
+        def __call__(self, url, options, limit):
+            query = url.split(":", 1)[1]
+            number = int(query.split("Song ")[1].split(" ")[0].split(")")[0])
+            return [
+                {
+                    "id": f"vid{number:08d}",
+                    "title": f"Artist {number} - Song {number}",
+                    "channel": f"Artist {number}",
+                    "duration": 200,
+                }
+            ]
+
+    return tracks, Search()
+
+
+def _prepare(app_client, people, n, known=()):
+    tracks, search = _many(n)
+    app_client.reader.tracks = tracks
+    app_client.app.state.spotify = SpotifyImporter(app_client.reader, search)
+    for number in known:  # a video the queue knows already
+        meta = json.dumps(
+            {
+                "type": "youtube",
+                "video_id": f"vid{number:08d}",
+                "channel": "X",
+                "title": "T",
+                "target": "music",
+                "audio_only": True,
+                "album": "A",
+            }
+        )
+        jobs.submit_job(db_of(app_client), JOB_TYPE, f"vid{number:08d}@music", meta)
+    read(people.alice)
+    for start in range(0, n, 10):
+        reply = people.alice.post(
+            "/api/spotify/match",
+            json={"playlist": PLAYLIST, "tracks": [t.track_id for t in tracks[start : start + 10]]},
+        )
+        assert reply.status_code == 200, reply.text
+
+
+def _runs(app_client):
+    return app_client.app.state.playlist_runs
+
+
+def test_49_new_tracks_are_queued_at_once_without_a_run(app_client, people):
+    _prepare(app_client, people, 49)
+    reply = people.alice.post("/api/spotify/import", json={"playlist": PLAYLIST})
+    assert reply.status_code == 201, reply.text
+    assert reply.json() == {"queued": 49, "duplicates": 0, "playlist": "Road trip", "paced": False}
+    assert len(jobs.list_jobs(db_of(app_client))) == 49
+    row = playlist_store.find(db_of(app_client), f"spotify:{PLAYLIST}")
+    from ytp import backcatalog
+
+    assert backcatalog.get_playlist_run(db_of(app_client), row.id) is None
+
+
+def test_50_new_tracks_become_a_paced_run_and_no_job_is_made_at_once(app_client, people):
+    _prepare(app_client, people, 50)
+    reply = people.alice.post("/api/spotify/import", json={"playlist": PLAYLIST})
+    assert reply.status_code == 201, reply.text
+    data = reply.json()
+    assert (data["paced"], data["queued"], data["total"]) == (True, 0, 50)
+    assert data["run"]["status"] == "running"
+    assert data["run"]["total"] == 50
+    assert jobs.list_jobs(db_of(app_client)) == []  # the run queues them a few at a time later
+    from ytp import backcatalog
+
+    row = playlist_store.find(db_of(app_client), f"spotify:{PLAYLIST}")
+    assert (row.title, row.owner_name) == ("Road trip", "Some Person")
+    run = backcatalog.get_playlist_run(db_of(app_client), row.id)
+    assert run.total == 50
+    assert run.started_by == people.alice_id
+
+
+def test_a_run_queues_its_tracks_as_spotify_music_in_the_playlists_order(app_client, people):
+    _prepare(app_client, people, 50)
+    people.alice.post("/api/spotify/import", json={"playlist": PLAYLIST})
+    from ytp import backcatalog
+
+    db = db_of(app_client)
+    row = playlist_store.find(db, f"spotify:{PLAYLIST}")
+    run = backcatalog.get_playlist_run(db, row.id)
+    first = db.query(
+        "SELECT video_id, payload FROM backcatalog_videos WHERE run_id = ? ORDER BY position",
+        (run.id,),
+    )
+    assert [r["video_id"] for r in first][:3] == ["vid00000000", "vid00000001", "vid00000002"]
+    job_id = _runs(app_client).queue(
+        run, first[0]["video_id"], first[0]["payload"], [people.alice_id]
+    )
+    meta = jobs.get_job(db, job_id).metadata
+    meta = json.loads(meta) if isinstance(meta, str) else meta
+    assert meta["playlist"] == f"spotify:{PLAYLIST}"
+    assert (meta["target"], meta["audio_only"], meta["album"]) == ("music", True, "Singles")
+    assert meta["channel"] == "Artist 0"
+    assert meta["backcatalog"] is True
+
+
+def test_known_videos_do_not_count_toward_the_threshold(app_client, people):
+    _prepare(app_client, people, 60, known=range(11))  # 49 new ones
+    reply = people.alice.post("/api/spotify/import", json={"playlist": PLAYLIST})
+    assert reply.json()["paced"] is False
+    assert reply.json()["queued"] == 49
+    assert reply.json()["duplicates"] == 11
+
+
+def test_the_preview_is_the_confirmation_of_a_paced_import(app_client, people):
+    _prepare(app_client, people, 55, known=(0, 1))
+    reply = people.alice.post("/api/spotify/import/preview", json={"playlist": PLAYLIST})
+    assert reply.status_code == 200, reply.text
+    data = reply.json()
+    assert (data["count"], data["known"], data["listed"], data["paced_from"]) == (53, 2, 55, 50)
+    assert data["estimate_bytes"]
+    assert data["rate_limit"]
+    assert (
+        len(jobs.list_jobs(db_of(app_client))) == 2
+    )  # only the two known ones: looking queues nothing
+
+
+def test_a_second_run_of_the_same_playlist_is_refused_while_the_first_runs(app_client, people):
+    _prepare(app_client, people, 50)
+    assert people.alice.post("/api/spotify/import", json={"playlist": PLAYLIST}).status_code == 201
+    again = people.alice.post("/api/spotify/import", json={"playlist": PLAYLIST})
+    assert again.status_code == 409
+    assert again.json()["kind"] == "active"
+
+
+def test_the_run_has_the_playlist_run_controls_under_its_key_for_its_starter_only(
+    app_client, people
+):
+    _prepare(app_client, people, 50)
+    people.alice.post("/api/spotify/import", json={"playlist": PLAYLIST})
+    path = f"/api/playlists/spotify:{PLAYLIST}/run"
+    assert people.alice.get(path).json()["run"]["total"] == 50
+    assert people.bob.get(path).status_code == 404
+    assert people.alice.post(path + "/pause").json()["run"]["status"] == "paused"
+    assert people.alice.post(path + "/continue").json()["run"]["status"] == "running"
+    assert people.alice.get("/api/playlists/spotify:short/run").status_code == 404

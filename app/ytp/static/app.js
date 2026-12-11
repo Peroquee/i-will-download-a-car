@@ -2662,7 +2662,7 @@
       mediathek = window.Mediathek ? window.Mediathek.create({ t: t, $: $, request: request }) : null;
     } catch (e) { mediathek = null; }
     try {
-      spotify = window.Spotify ? window.Spotify.create({ t: t, $: $, request: request }) : null;
+      spotify = window.Spotify ? window.Spotify.create({ t: t, $: $, lang: function () { return lang; }, request: request }) : null;
     } catch (e) { spotify = null; }
     /* The short fixed choices are radio groups that behave like the selects they replaced (#160). */
     if (window.Segmented) { window.Segmented.upgradeAll(); window.Segmented.setTranslate(t); }

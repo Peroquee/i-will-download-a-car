@@ -21,6 +21,7 @@ PLAYLIST = {
     "name": "Road trip",
     "owner": "Some Person",
     "limit": 100,
+    "paced_from": 50,
     "total": None,
     "truncated": False,
     "tracks": [
@@ -208,3 +209,122 @@ def test_an_album_or_track_link_is_refused_under_the_field_and_nothing_is_asked(
     )
     assert "Spotify playlist" in out["reads"]["#link-error"]["text"]
     assert out["sent"] == [] or all("spotify" not in item["url"] for item in out["sent"])
+
+
+# --- from paced_from tracks on: the paced run's question (#156 rule) ---------------------
+
+
+def big(n):
+    tracks = [
+        {"id": f"{i:022d}", "title": f"Song {i}", "artists": [f"Artist {i}"], "duration": 200}
+        for i in range(n)
+    ]
+    matches = [
+        {
+            "track_id": t["id"],
+            "album": "",
+            "error": "",
+            "video": {"id": f"vid{i:08d}", "title": t["title"], "channel": "C", "duration": 200},
+        }
+        for i, t in enumerate(tracks)
+    ]
+    return {**PLAYLIST, "tracks": tracks}, {"matches": matches}
+
+
+PREVIEW = {
+    "count": 50,
+    "listed": 50,
+    "known": 0,
+    "skipped": {"live": 0, "premiere": 0, "short": 0},
+    "missing": 0,
+    "estimate_bytes": 400_000_000,
+    "estimate_partial": False,
+    "free_bytes": 100_000_000_000,
+    "rate_limit": 1_048_576,
+    "paced_from": 50,
+}
+RUN = {
+    "__status": 201,
+    "body": {"paced": True, "queued": 0, "duplicates": 0, "total": 50, "playlist": "Road trip"},
+}
+
+
+def run_big(n, steps, preview=PREVIEW, imported=RUN):
+    playlist, matches = big(n)
+    return run(
+        steps,
+        {
+            "POST /api/spotify/playlist": playlist,
+            "POST /api/spotify/match": matches,
+            "POST /api/spotify/import/preview": preview,
+            "POST /api/spotify/import": imported,
+        },
+    )
+
+
+@needs_node
+def test_below_the_threshold_the_tracks_are_queued_at_once_without_a_question():
+    out = run_big(49, [{"submit": "#sp-form"}, {"read": "#sp-dialog"}])
+    assert sent_bodies(out, "POST", "/api/spotify/import/preview") == []
+    assert sent_bodies(out, "POST", "/api/spotify/import") == [{"playlist": ID}]
+    assert out["reads"]["#sp-dialog"]["open"] is False
+
+
+@needs_node
+def test_from_the_threshold_on_download_asks_first_and_queues_nothing_before_start():
+    out = run_big(
+        50,
+        [
+            {"submit": "#sp-form"},
+            {"read": "#sp-status"},
+            {"read": "#sp-submit"},
+            {"read": "#sp-cancel"},
+            {"read": "#sp-dialog"},
+        ],
+    )
+    reads = out["reads"]
+    assert sent_bodies(out, "POST", "/api/spotify/import/preview") == [{"playlist": ID}]
+    assert sent_bodies(out, "POST", "/api/spotify/import") == []
+    assert "50" in reads["#sp-status"]["text"]
+    assert "MB" in reads["#sp-status"]["text"] or "GB" in reads["#sp-status"]["text"]
+    assert reads["#sp-submit"]["text"] == "Start"
+    assert reads["#sp-cancel"]["text"] == "Not now"
+    assert reads["#sp-dialog"]["open"] is True
+
+
+@needs_node
+def test_start_queues_the_paced_run_and_closes():
+    out = run_big(
+        50,
+        [{"submit": "#sp-form"}, {"submit": "#sp-form"}, {"read": "#sp-dialog"}],
+    )
+    assert sent_bodies(out, "POST", "/api/spotify/import") == [{"playlist": ID}]
+    assert out["reads"]["#sp-dialog"]["open"] is False
+
+
+@needs_node
+def test_when_most_tracks_are_known_already_there_is_no_question_and_they_go_at_once():
+    few = {**PREVIEW, "count": 3, "known": 47}
+    out = run_big(50, [{"submit": "#sp-form"}, {"read": "#sp-dialog"}], preview=few)
+    assert len(sent_bodies(out, "POST", "/api/spotify/import/preview")) == 1
+    assert sent_bodies(out, "POST", "/api/spotify/import") == [{"playlist": ID}]
+
+
+@needs_node
+def test_a_run_that_is_already_going_says_so_and_the_dialog_stays_open():
+    active = {
+        "__status": 409,
+        "body": {"detail": "this playlist is already being loaded", "kind": "active"},
+    }
+    out = run_big(
+        50,
+        [
+            {"submit": "#sp-form"},
+            {"submit": "#sp-form"},
+            {"read": "#sp-error"},
+            {"read": "#sp-dialog"},
+        ],
+        imported=active,
+    )
+    assert out["reads"]["#sp-error"]["text"] == "This playlist is already being loaded."
+    assert out["reads"]["#sp-dialog"]["open"] is True

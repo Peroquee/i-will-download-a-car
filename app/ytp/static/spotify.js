@@ -8,11 +8,16 @@
    music. A track with no confident match says "not found"; nothing is guessed.
 
    `create(options)` returns `{open, isOpen, refreshLanguage}`.
-   options: {t, $, request (method, path, body) -> Promise<{status, data}>}. */
+   From `paced_from` matched tracks on (the owner's #156 rule) the download is a paced run: the dialog
+   first asks the server what it would take (`/api/spotify/import/preview`: how many, how big, how
+   slowly) and only "Start" queues it; below that the tracks are queued at once.
+
+   options: {t, $, lang () -> "de"|"en", request (method, path, body) -> Promise<{status, data}>}. */
 (function (root) {
   "use strict";
 
   var Modal = root.Modal;
+  var L = root.Logic;
   var CHUNK = 5;   // tracks per match call (the server takes at most 10)
 
   function create(o) {
@@ -176,13 +181,14 @@
 
     function open(link, opener, done) {
       if (state || dialog.open) return;
-      state = { opener: opener, done: done, serial: 1, playlist: null, rows: [], found: 0, busy: true };
+      state = { opener: opener, done: done, serial: 1, playlist: null, rows: [], found: 0, busy: true, paced: false };
       var serial = state.serial;
       $("sp-title").textContent = t("sp.title");
       $("sp-playlist").textContent = "";
       $("sp-size").textContent = "";
       $("sp-tracks").textContent = "";
       $("sp-submit").textContent = t("sp.download");
+      $("sp-cancel").textContent = t("btn.cancel");
       setError("");
       setStatus(t("sp.reading"));
       setBusy(true);
@@ -215,23 +221,58 @@
       });
     }
 
+    function pacedFrom() { return (state.playlist && state.playlist.paced_from) || 50; }
+
+    /* The question of a big import: how many, how big, how slowly; Start / Not now. Nothing is queued
+       before Start. */
+    function askPaced() {
+      var current = state;
+      setError("");
+      setBusy(true);
+      o.request("POST", "/api/spotify/import/preview", { playlist: current.playlist.playlist }).then(function (reply) {
+        if (state !== current) return;
+        if (reply.status !== 200) {
+          setBusy(false);
+          setError(failure(reply, "sp.import_failed"));
+          return;
+        }
+        var data = reply.data || {};
+        if (data.count < (data.paced_from || pacedFrom())) { sendImport(current); return; }   // the rest is known already
+        setStatus(L.catalogueQuestion(data, t, o.lang()).join(" "));
+        current.paced = true;
+        $("sp-submit").textContent = t("subs.bc_start");
+        $("sp-cancel").textContent = t("subs.bc_not_now");
+        setBusy(false);
+      }).catch(function () {
+        if (state !== current) return;
+        setBusy(false);
+        setError(t("sp.import_failed") + " " + t("result.network"));
+      });
+    }
+
     function submit() {
       if (!state || state.busy || !state.found) return;
-      var current = state;
+      if (state.found >= pacedFrom() && !state.paced) { askPaced(); return; }
+      sendImport(state);
+    }
+
+    function sendImport(current) {
       setError("");
       setBusy(true);
       o.request("POST", "/api/spotify/import", { playlist: current.playlist.playlist }).then(function (reply) {
         if (state !== current) return;
         if (reply.status === 201) {
           var data = reply.data || {};
-          var text = t(data.duplicates ? "sp.queued_dup" : "sp.queued", { n: data.queued, dup: data.duplicates, name: data.playlist });
+          var text = data.paced ? t("playlist.run_queued")
+            : t(data.duplicates ? "sp.queued_dup" : "sp.queued", { n: data.queued, dup: data.duplicates, name: data.playlist });
           var done = current.done;
           close();
           if (done) done(text, true);
           return;
         }
         setBusy(false);
-        setError(failure(reply, "sp.import_failed"));
+        var kind = reply.data && reply.data.kind;
+        setError(kind === "active" ? t("playlist.run_active") : failure(reply, "sp.import_failed"));
       }).catch(function () {
         if (state !== current) return;
         setBusy(false);
@@ -253,7 +294,8 @@
       refreshLanguage: function () {
         if (!state) return;
         $("sp-title").textContent = t("sp.title");
-        $("sp-submit").textContent = t("sp.download");
+        $("sp-submit").textContent = t(state.paced ? "subs.bc_start" : "sp.download");
+        $("sp-cancel").textContent = t(state.paced ? "subs.bc_not_now" : "btn.cancel");
         if (state.playlist) {
           $("sp-playlist").textContent = playlistLine(state.playlist);
           $("sp-size").textContent = sizeNote(state.playlist);

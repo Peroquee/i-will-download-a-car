@@ -76,7 +76,7 @@ from .playlists import (
 from .search.base import SearchResult
 from .search.service import SearchService, UnknownSource
 from .youtube import VIDEO_ID, ProbeError
-from .youtube_jobs import JOB_TYPE, job_external_id
+from .youtube_jobs import JOB_TYPE, is_spotify_playlist_key, job_external_id
 
 logger = logging.getLogger(__name__)
 
@@ -153,7 +153,10 @@ def invalid_playlist(error: InvalidPlaylistUrl) -> JSONResponse:
 
 
 def checked_playlist_id(value: str) -> str | JSONResponse:
-    """The id of a route's path, or the answer: the pattern is the server's, never the browser's."""
+    """The id of a route's path, or the answer: the pattern is the server's, never the browser's.
+    A Spotify playlist's key (`spotify:<id>`, #162) is the run's key of an imported playlist."""
+    if is_spotify_playlist_key(value):
+        return value
     try:
         return validate_playlist_id(value)
     except InvalidPlaylistUrl as error:

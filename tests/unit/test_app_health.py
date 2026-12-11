@@ -108,6 +108,7 @@ def test_the_app_exposes_only_the_known_routes(tmp_path):
         "/api/spotify/playlist",  # a public Spotify playlist as music (#162)
         "/api/spotify/match",
         "/api/spotify/import",
+        "/api/spotify/import/preview",
         "/api/youtube/cookies",  # the admin's YouTube login cookies (#46)
         "/api/settings/notifications",  # the push messages' setting and test button (#153)
         "/api/mediathek/preview",  # Mediathek subscriptions (#154)

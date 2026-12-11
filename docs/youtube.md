@@ -587,6 +587,13 @@ network run (`tests/system/test_c162_live_spotify.py`) shows such a change in ni
 * **The names are Spotify's:** `<Music>/<artist>/<album>/<title>.<ext>` with the track's Spotify
   album (read from the track's page; `Singles`, or YouTube's own album, when Spotify gives none). The
   artist is the Topic channel's artist where the match is one, else the first Spotify artist.
+* **Big imports are paced (the #156 rule):** fewer than 50 videos that the queue does not know yet
+  are queued at once; from 50 on the dialog first asks (how many, how big, how slowly: the same
+  question as a big YouTube playlist) and "Start" makes a paced run of the playlist machinery, key
+  `spotify:<id>`: a few at a time with `BACKCATALOG_RATE_LIMIT`, paused by a bot check or a full
+  disk, continued after a restart. Its controls are the playlist run routes with that key
+  (`/api/playlists/spotify:<id>/run`, `/pause`, `/continue`, `/cancel`), for the account that
+  started it (an admin: any).
 * **Jellyfin:** the playlist becomes a shared Jellyfin playlist in Spotify's order, exactly like a
   YouTube playlist ([jellyfin.md](jellyfin.md#collections-and-playlists-of-youtube-playlists-156)):
   its row in `playlists` has the key `spotify:<id>`.
@@ -595,7 +602,7 @@ network run (`tests/system/test_c162_live_spotify.py`) shows such a change in ni
 
 API (any logged-in account): `POST /api/spotify/playlist {"link"}`, `POST /api/spotify/match
 {"playlist", "tracks"}` (at most 10 tracks per call, so the page can show progress),
-`POST /api/spotify/import {"playlist", "tracks"?}`. The server keeps the playlist it read for 15
+`POST /api/spotify/import/preview` and `POST /api/spotify/import {"playlist", "tracks"?}`. The server keeps the playlist it read for 15
 minutes and queues only what it matched itself; the page never supplies a name.
 
 ## SponsorBlock: sponsor segments as chapters, or cut out (#152)
