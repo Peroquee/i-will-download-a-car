@@ -80,6 +80,7 @@ POLICY: dict[tuple[str, str], str] = {
     ("POST", "/api/youtube/download"): USER,
     ("POST", "/api/spotify/playlist"): USER,
     ("POST", "/api/spotify/match"): USER,
+    ("POST", "/api/spotify/subscribe"): USER,
     ("POST", "/api/spotify/import/preview"): USER,
     ("POST", "/api/spotify/import"): USER,
     ("GET", "/api/jobs"): USER,

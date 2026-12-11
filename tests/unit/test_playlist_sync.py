@@ -378,7 +378,7 @@ def test_only_recent_files_are_looked_for_and_a_file_is_noted_once_per_video(db)
     assert playlist_files.pending_playlists(db) == [row.id]
     later = datetime.now(UTC) + timedelta(days=playlist_files.GIVE_UP_DAYS + 1)
     assert playlist_files.pending_playlists(db, later) == []
-    playlist_files.mark_synced(db, [2])
+    playlist_files.mark_synced(db, row.id, playlist_files.of_playlist(db, row.id, "video"))
     assert playlist_files.pending_playlists(db) == []
 
 
@@ -501,7 +501,9 @@ def test_a_collection_that_is_not_there_is_not_made_for_videos_that_all_left(set
     setup.scan()
     subscribed(setup, 1)
     leave(setup, 1)
-    playlist_files.mark_synced(setup.db, [1])  # told earlier; the collection was deleted since
+    playlist_files.mark_synced(
+        setup.db, setup.row.id, playlist_files.of_playlist(setup.db, setup.row.id, "video")
+    )  # told earlier; the collection was deleted since
     setup.sync.tick()
     assert setup.fake.collections == {}
 
@@ -517,3 +519,31 @@ def test_a_spotify_playlist_is_never_asked_of_youtube_and_keeps_the_filing_order
     assert playlist["name"] == "Road trip"
     assert [i for i, _ in playlist["entries"]] == [item(fake, paths[n]) for n in (2, 1, 3)]
     assert runs.asked == []
+
+
+def test_a_spotify_playlist_follows_the_track_positions_not_the_filing_order(db, fake):
+    setup = Setup(db, fake)
+    spotify = playlist_store.remember(db, "spotify:37i9dQZF1DXcBWIGoYBM5M", "Road trip", "Me")
+    paths = {}
+    for job_id, (n, position) in enumerate([(1, 2), (2, 0), (3, 1)], start=1):
+        rel = f"Artist/Singles/Track {n}.m4a"
+        fake.disk.append(f"{MU}/{rel}")
+        paths[n] = f"{MU}/{rel}"
+        playlist_files.record(db, job_id, spotify.id, vid(n), "music", rel, position)
+    setup.scan()
+    assert setup.sync.tick() == 3
+    _, playlist = music_playlist(setup)
+    assert [i for i, _ in playlist["entries"]] == [item(fake, paths[n]) for n in (2, 3, 1)]
+
+
+def test_a_video_in_two_playlists_reaches_both_jellyfin_playlists(db, fake):
+    setup = Setup(db, fake)
+    spotify = playlist_store.remember(db, "spotify:37i9dQZF1DXcBWIGoYBM5M", "Road trip", "Me")
+    path = setup.file(1, "music")  # the YouTube playlist's file
+    playlist_files.record(db, 1, spotify.id, vid(1), "music", "Artist/Singles/Track 1.m4a", 0)
+    setup.scan()
+    assert setup.sync.tick() == 2
+    names = sorted(p["name"] for p in fake.playlists.values())
+    assert names == ["Mix of 2026", "Road trip"]
+    for playlist in fake.playlists.values():
+        assert [i for i, _ in playlist["entries"]] == [item(fake, path)]

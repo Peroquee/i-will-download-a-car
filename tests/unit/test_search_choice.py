@@ -178,6 +178,8 @@ def test_0033_adds_a_nullable_column_and_leaves_the_accounts_alone(tmp_path):
     conn.execute(
         "INSERT INTO accounts (username, password_hash, role) VALUES ('alice', 'x', 'user')"
     )
-    assert dbmod.migrate(conn, migrations) == ["0033_search_source_choice.sql"]
+    assert dbmod.migrate(conn, [m for m in migrations if m.version <= 33]) == [
+        "0033_search_source_choice.sql"
+    ]
     row = conn.execute("SELECT username, search_sources FROM accounts").fetchone()
     assert (row["username"], row["search_sources"]) == ("alice", None)

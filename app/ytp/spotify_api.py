@@ -28,13 +28,21 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictStr
 
-from . import backcatalog, jobs, playlist_store
+from . import backcatalog, jobs, playlist_store, playlist_subs
 from .apiutil import job_options, problem
 from .backcatalog import Candidate, create_playlist_run, estimate_bytes
-from .metadata import sanitize_name
 from .playlist_runs import PACED_FROM
+from .playlist_subs import TooManyPlaylistSubscriptions
 from .spotify import EMBED_LIMIT, SpotifyError, parse_playlist_link
-from .spotify_import import MAX_CHUNK, Expired, Queued, SpotifyImporter, TrackMatch
+from .spotify_import import (
+    MAX_CHUNK,
+    Expired,
+    Queued,
+    SpotifyImporter,
+    TrackMatch,
+    job_payload,
+)
+from .spotify_members import add_known
 from .submit import queue_job
 from .youtube_jobs import JOB_TYPE, YoutubeJobMetadata, job_external_id, spotify_playlist_key
 
@@ -55,6 +63,12 @@ class MatchRequest(BaseModel):
 
     playlist: StrictStr = Field(min_length=22, max_length=22, pattern=r"^[A-Za-z0-9]{22}$")
     tracks: list[TrackId] = Field(min_length=1, max_length=MAX_CHUNK)
+
+
+class SubscribeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    playlist: StrictStr = Field(min_length=22, max_length=22, pattern=r"^[A-Za-z0-9]{22}$")
 
 
 class ImportRequest(BaseModel):
@@ -140,40 +154,37 @@ async def match(body: MatchRequest, request: Request) -> JSONResponse:
     return JSONResponse({"matches": [_match_view(m) for m in matches]})
 
 
-def _payload(item: Queued, sponsorblock: str | None) -> dict:
-    """What a music job of this track is: the names are Spotify's (a paced run stores this)."""
-    assert item.match.video is not None
-    data = {
-        "channel": sanitize_name(item.artist, "Unknown artist"),
-        "title": sanitize_name(item.track.title, item.match.video.video_id),
-        "target": "music",
-        "audio_only": True,
-        "album": sanitize_name(item.album, "Singles"),
-    }
-    if sponsorblock is not None:
-        data["sponsorblock"] = sponsorblock
-    return data
-
-
-def _plan(db, items: list[Queued], sponsorblock: str | None) -> tuple[list[Candidate], int]:
-    """(the videos the queue does not know yet, how many it knows): the paced run's candidates."""
+def _plan(
+    db, items: list[Queued], sponsorblock: str | None
+) -> tuple[list[tuple[Queued, Candidate]], list[Queued]]:
+    """(the new videos with their candidates, the tracks whose video the queue knows already):
+    only the new ones count for the paced run and make jobs."""
     known_ids = {
         row["external_id"]
         for row in db.query("SELECT external_id FROM jobs WHERE type = ?", (JOB_TYPE,))
     }
-    candidates, known = [], 0
+    new: list[tuple[Queued, Candidate]] = []
+    known: list[Queued] = []
     for item in items:
         video = item.match.video
         assert video is not None
         if job_external_id(video.video_id, "music") in known_ids:
-            known += 1
+            known.append(item)
             continue
         payload = json.dumps(
-            _payload(item, sponsorblock), ensure_ascii=False, separators=(",", ":")
+            job_payload(item, sponsorblock), ensure_ascii=False, separators=(",", ":")
         )
         duration = video.duration if video.duration is not None else item.track.duration
-        candidates.append(Candidate(video.video_id, item.track.title, int(duration or 0), payload))
-    return candidates, known
+        new.append((item, Candidate(video.video_id, item.track.title, int(duration or 0), payload)))
+    return new, known
+
+
+def join_known(request: Request, ref: int, known: list[Queued]) -> None:
+    """The tracks whose video exists already still belong to the Jellyfin playlist (#162)."""
+    library = request.app.state.settings.library_path("music")
+    for item in known:
+        assert item.match.video is not None
+        add_known(request.app.state.db, library, ref, item.match.video.video_id, item.position)
 
 
 async def import_preview(body: ImportRequest, request: Request) -> JSONResponse:
@@ -190,13 +201,14 @@ async def import_preview(body: ImportRequest, request: Request) -> JSONResponse:
         found, items = importer.chosen(body.playlist, body.tracks)
     except Expired:
         return _expired()
-    candidates, known = await asyncio.to_thread(_plan, db, items, options[1])
+    new, known = await asyncio.to_thread(_plan, db, items, options[1])
+    candidates = [candidate for _, candidate in new]
     size, partial = estimate_bytes([c.duration for c in candidates], 1080, True)
     return JSONResponse(
         {
             "count": len(candidates),
             "listed": len(found.tracks),
-            "known": known,
+            "known": len(known),
             "skipped": {"live": 0, "premiere": 0, "short": 0},
             "missing": 0,
             "estimate_bytes": size,
@@ -228,14 +240,19 @@ async def import_playlist(body: ImportRequest, request: Request) -> JSONResponse
         )
     account = request.state.account
     key = spotify_playlist_key(found.playlist_id)
-    candidates, known = await asyncio.to_thread(_plan, db, items, options[1])
-    if len(candidates) >= PACED_FROM:
-        return await _paced(request, found, key, candidates, known, account.id)
-    playlist_store.remember(db, key, found.name, found.owner)
-    queued = duplicates = 0
-    for item in items:
+    new, known = await asyncio.to_thread(_plan, db, items, options[1])
+    row = playlist_store.remember(db, key, found.name, found.owner)
+    await asyncio.to_thread(join_known, request, row.id, known)
+    if len(new) >= PACED_FROM:
+        return await _paced(request, found, row, [c for _, c in new], len(known), account.id)
+    queued = 0
+    for item, _ in new:
         metadata = YoutubeJobMetadata.model_validate(
-            {**_payload(item, options[1]), "video_id": item.match.video.video_id, "playlist": key}
+            {
+                **job_payload(item, options[1]),
+                "video_id": item.match.video.video_id,
+                "playlist": key,
+            }
         )
         _, outcome = await asyncio.to_thread(
             queue_job,
@@ -248,23 +265,19 @@ async def import_playlist(body: ImportRequest, request: Request) -> JSONResponse
             details={"video_id": metadata.video_id},
             wake=worker.wake,
         )
-        if outcome == "duplicate":
-            duplicates += 1
-        else:
-            queued += 1
+        queued += outcome != "duplicate"
     return JSONResponse(
-        {"queued": queued, "duplicates": duplicates, "playlist": found.name, "paced": False},
+        {"queued": queued, "duplicates": len(known), "playlist": found.name, "paced": False},
         status_code=201,
     )
 
 
-async def _paced(request, found, key, candidates, known, account_id) -> JSONResponse:
+async def _paced(request, found, row, candidates, known, account_id) -> JSONResponse:
     """From `PACED_FROM` videos on: a paced run of the playlist machinery (#156), never 100 jobs at
     once. The run queues the videos a few at a time with `BACKCATALOG_RATE_LIMIT`."""
     db = request.app.state.db
     if request.app.state.playlist_runs is None:
         return problem(503, "The back catalogue is not available; see /health.")
-    row = playlist_store.remember(db, key, found.name, found.owner)
     try:
         run = await asyncio.to_thread(
             create_playlist_run, db, row.id, tuple(candidates), account_id
@@ -291,7 +304,53 @@ async def _paced(request, found, key, candidates, known, account_id) -> JSONResp
     )
 
 
+async def subscribe(body: SubscribeRequest, request: Request) -> JSONResponse:
+    """Follow the playlist: every day its new tracks are matched and queued (`ytp.spotify_poller`).
+    What the playlist holds now is the baseline and is never loaded by a poll."""
+    importer = _importer(request)
+    db = request.app.state.db
+    if importer is None or db is None:
+        return problem(503, "The Spotify import is not available; see /health.")
+    options = job_options(request, None, None)
+    if isinstance(options, JSONResponse):
+        return options
+    try:
+        found = importer.kept(body.playlist)
+    except Expired:
+        return _expired()
+    if len(found.tracks) >= EMBED_LIMIT:
+        return JSONResponse(
+            {
+                "detail": "Spotify shows only the first 100 tracks of a playlist, so new tracks "
+                "after the 100th could never be seen: this playlist cannot be followed.",
+                "kind": "too_big",
+            },
+            status_code=409,
+        )
+    try:
+        sub, created = await asyncio.to_thread(
+            lambda: playlist_subs.subscribe(
+                db,
+                request.state.account.id,
+                spotify_playlist_key(found.playlist_id),
+                found.name,
+                found.owner,
+                [track.track_id for track in found.tracks],
+                target="music",
+                sponsorblock=options[1],
+            )
+        )
+    except TooManyPlaylistSubscriptions:
+        return JSONResponse(
+            {"detail": "too many playlist subscriptions", "kind": "too_many"}, status_code=409
+        )
+    return JSONResponse(
+        {"id": sub.id, "created": created, "title": sub.title}, status_code=201 if created else 200
+    )
+
+
 def register(app: FastAPI) -> None:
+    app.add_api_route("/api/spotify/subscribe", subscribe, methods=["POST"])
     app.add_api_route("/api/spotify/playlist", playlist, methods=["POST"])
     app.add_api_route("/api/spotify/match", match, methods=["POST"])
     app.add_api_route("/api/spotify/import/preview", import_preview, methods=["POST"])

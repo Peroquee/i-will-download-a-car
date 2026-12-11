@@ -141,7 +141,7 @@ class PlaylistSync:
                 self._collection(client, playlist, present, gone)
             else:
                 self._playlist(client, playlist, present, gone)
-            playlist_files.mark_synced(self.db, [item.file.job_id for item in found])
+            playlist_files.mark_synced(self.db, ref, [item.file for item in found])
             added += sum(1 for item in present if item.file.synced_at is None)
         if look:
             playlist_subs.clear_dirty(self.db, ref)
@@ -178,10 +178,17 @@ class PlaylistSync:
         return library
 
     def _in_order(self, playlist: Playlist, found: list[_Found]) -> list[_Found]:
-        """The playlist's own order where YouTube can be asked, else the order they were filed."""
-        # a Spotify playlist (#162) has no YouTube listing: its tracks were queued in its order
-        asked = self._runs is not None and not is_spotify_playlist_key(playlist.playlist_id)
-        order = self._runs.order(playlist.playlist_id) if asked else None
+        """The playlist's own order where it is known: YouTube's listing, or a Spotify playlist's
+        track positions (#162); else the order they were filed."""
+        if is_spotify_playlist_key(playlist.playlist_id):
+            return sorted(
+                found,
+                key=lambda item: (
+                    item.file.position if item.file.position is not None else AFTER_THE_END,
+                    item.file.job_id,
+                ),
+            )
+        order = self._runs.order(playlist.playlist_id) if self._runs is not None else None
         if not order:
             return sorted(found, key=lambda item: item.file.job_id)
         return sorted(

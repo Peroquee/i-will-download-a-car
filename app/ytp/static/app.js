@@ -1768,6 +1768,7 @@
      video subscription, what the poller has seen. */
   function playlistMeta(sub, checked) {
     var parts = [t(sub.target === "music" ? "subs.target_playlist_music" : "subs.target_playlist_video"), checked];
+    if (sub.source === "spotify") parts.unshift(t("subs.spotify"));
     if (sub.target !== "music") parts.push(t("subs.resolution_meta", { value: resolutionLabel(sub.max_height) }));
     var counts = sub.counts || {};
     var seen = t("subs.playlist_counts", { known: counts.known || 0, queued: counts.queued || 0 });
@@ -1864,7 +1865,7 @@
     settings.textContent = t("subs.settings");
     settings.addEventListener("click", function () { openSettings(sub, settings.id); });
     buttons.appendChild(poll);
-    if (searchPage && sub.kind !== "mediathek") {
+    if (searchPage && sub.kind !== "mediathek" && sub.source !== "spotify") {
       var all = document.createElement("button");
       all.type = "button";
       all.id = "subs-all-" + sub.kind + "-" + sub.id;
@@ -1875,7 +1876,7 @@
       all.addEventListener("click", function () { openSubscriptionPopup(sub, all); });
       buttons.appendChild(all);
     }
-    if (sub.kind !== "podcast") {
+    if (sub.kind !== "podcast" && sub.source !== "spotify") {   // a Spotify playlist has no YouTube listing (#162)
       catalogueButtons(sub, rowKey, busy).forEach(function (button) { buttons.appendChild(button); });
     }
     if (sub.kind !== "playlist") buttons.appendChild(settings);   // a playlist has none: remove and subscribe again (#156)

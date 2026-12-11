@@ -186,6 +186,9 @@
       $("sp-title").textContent = t("sp.title");
       $("sp-playlist").textContent = "";
       $("sp-size").textContent = "";
+      $("sp-subscribe").checked = false;
+      $("sp-subscribe-row").hidden = true;
+      $("sp-subscribe-note").textContent = "";
       $("sp-tracks").textContent = "";
       $("sp-submit").textContent = t("sp.download");
       $("sp-cancel").textContent = t("btn.cancel");
@@ -206,6 +209,9 @@
         state.playlist = reply.data;
         $("sp-playlist").textContent = playlistLine(reply.data);
         $("sp-size").textContent = sizeNote(reply.data);
+        var canFollow = reply.data.tracks.length < reply.data.limit;
+        $("sp-subscribe-row").hidden = !canFollow;
+        $("sp-subscribe-note").textContent = canFollow ? "" : t("sp.subscribe_big");
         buildList(reply.data);
         if (!reply.data.tracks.length) {
           setStatus(t("sp.empty"));
@@ -265,9 +271,17 @@
           var data = reply.data || {};
           var text = data.paced ? t("playlist.run_queued")
             : t(data.duplicates ? "sp.queued_dup" : "sp.queued", { n: data.queued, dup: data.duplicates, name: data.playlist });
+          var follow = !$("sp-subscribe-row").hidden && $("sp-subscribe").checked;
           var done = current.done;
-          close();
-          if (done) done(text, true);
+          if (!follow) { close(); if (done) done(text, true); return; }
+          o.request("POST", "/api/spotify/subscribe", { playlist: current.playlist.playlist }).then(function (followed) {
+            var ok = followed.status === 200 || followed.status === 201;
+            if (state === current) close();
+            if (done) done(text + " " + t(ok ? "sp.subscribed" : "sp.subscribe_failed"), ok);
+          }).catch(function () {
+            if (state === current) close();
+            if (done) done(text + " " + t("sp.subscribe_failed"), false);
+          });
           return;
         }
         setBusy(false);
@@ -297,6 +311,7 @@
         $("sp-submit").textContent = t(state.paced ? "subs.bc_start" : "sp.download");
         $("sp-cancel").textContent = t(state.paced ? "subs.bc_not_now" : "btn.cancel");
         if (state.playlist) {
+          $("sp-subscribe-note").textContent = $("sp-subscribe-row").hidden ? t("sp.subscribe_big") : "";
           $("sp-playlist").textContent = playlistLine(state.playlist);
           $("sp-size").textContent = sizeNote(state.playlist);
           state.rows.forEach(renderRow);

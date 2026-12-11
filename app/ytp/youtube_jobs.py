@@ -43,7 +43,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, ValidationError, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from . import jobs
 from .audiotags import Tags, embed_tags
@@ -55,6 +55,7 @@ from .job_worker import QueueWorker
 from .jobs import Job
 from .metadata import Name
 from .music import names_from_info, place_track
+from .playlist_files import note_filed, take_wants
 from .playlist_files import record as record_playlist_file
 from .playlist_store import find as find_playlist
 from .playlist_store import remember as remember_playlist
@@ -112,6 +113,8 @@ class YoutubeJobMetadata(BaseModel):
     # file of such a job is told to Jellyfin (a collection of the playlist's videos, a shared
     # playlist of its music).
     playlist: str | None = None
+    # The track's place in a Spotify playlist (#162): Jellyfin's playlist follows it.
+    playlist_position: int | None = Field(default=None, ge=0, le=100_000)
 
     @field_validator("playlist")
     @classmethod
@@ -286,6 +289,7 @@ class YoutubeWorker(QueueWorker):
             return
         if jobs.transition(self.db, job.id, "done", expected=("organizing",)):
             logger.info("job done", extra={"job_id": job.id, "video_id": ref.video_id})
+            self._note_filed(job, ref, meta, filed, library)
             self._note_playlist_file(job, ref, meta, filed, library)
             self.refresher.request_refresh(
                 self.settings.library_dirs[LIBRARY_KEYS[meta.target]],
@@ -295,6 +299,23 @@ class YoutubeWorker(QueueWorker):
                 self._request_channel_images(meta, downloaded)
             if self._on_done is not None:
                 self._on_done()
+
+    def _note_filed(
+        self, job: Job, ref: VideoRef, meta: YoutubeJobMetadata, filed: Path | None, library: Path
+    ) -> None:
+        """Remember where a video or a track was filed, and give the file to every playlist that
+        asked for this video while it was downloading (#162). Never fails the job."""
+        if filed is None or meta.target not in ("video", "music"):
+            return
+        try:
+            relpath = filed.relative_to(library).as_posix()
+            note_filed(self.db, ref.video_id, meta.target, relpath, job.id)
+            for playlist_ref, position in take_wants(self.db, ref.video_id, meta.target):
+                record_playlist_file(
+                    self.db, job.id, playlist_ref, ref.video_id, meta.target, relpath, position
+                )
+        except Exception:
+            logger.warning("filed file not noted", exc_info=True)
 
     def _note_playlist_file(
         self, job: Job, ref: VideoRef, meta: YoutubeJobMetadata, filed: Path | None, library: Path
@@ -314,6 +335,7 @@ class YoutubeWorker(QueueWorker):
                 ref.video_id,
                 meta.target,
                 filed.relative_to(library).as_posix(),
+                meta.playlist_position,
             )
         except Exception:
             logger.warning("playlist file not noted", exc_info=True)

@@ -322,6 +322,7 @@ def test_the_scheduler_runs_with_the_app_and_stops_with_it(tmp_path):
                 "mediathek-poll",  # #154
                 "playlist-poll",  # #156
                 "playlist-sync",
+                "spotify-poll",  # #162
             ]
         )
         assert client.get("/health").json()["checks"]["scheduler"] == "ok"

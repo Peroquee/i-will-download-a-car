@@ -328,3 +328,42 @@ def test_a_run_that_is_already_going_says_so_and_the_dialog_stays_open():
     )
     assert out["reads"]["#sp-error"]["text"] == "This playlist is already being loaded."
     assert out["reads"]["#sp-dialog"]["open"] is True
+
+
+# --- following the playlist (#162, part 2) ------------------------------------------------------
+
+FOLLOWED = {"__status": 201, "body": {"id": 3, "created": True, "title": "Road trip"}}
+
+
+@needs_node
+def test_following_is_offered_and_sent_after_the_import():
+    out = run(
+        [
+            {"read": "#sp-subscribe-row"},
+            {"check": "#sp-subscribe", "value": True},
+            {"submit": "#sp-form"},
+            {"read": "#sp-dialog"},
+        ],
+        {"POST /api/spotify/subscribe": FOLLOWED},
+    )
+    assert out["reads"]["#sp-subscribe-row"]["hidden"] is False
+    assert sent_bodies(out, "POST", "/api/spotify/import") == [{"playlist": ID}]
+    assert sent_bodies(out, "POST", "/api/spotify/subscribe") == [{"playlist": ID}]
+    assert out["reads"]["#sp-dialog"]["open"] is False
+
+
+@needs_node
+def test_without_the_tick_nothing_is_followed():
+    out = run([{"submit": "#sp-form"}])
+    assert sent_bodies(out, "POST", "/api/spotify/subscribe") == []
+
+
+@needs_node
+def test_a_playlist_at_the_limit_cannot_be_followed_and_says_why():
+    full = {**big(100)[0], "limit": 100}
+    out = run(
+        [{"read": "#sp-subscribe-row"}, {"read": "#sp-subscribe-note"}],
+        {"POST /api/spotify/playlist": full, "POST /api/spotify/match": big(100)[1]},
+    )
+    assert out["reads"]["#sp-subscribe-row"]["hidden"] is True
+    assert "at most 100 tracks" in out["reads"]["#sp-subscribe-note"]["text"]
