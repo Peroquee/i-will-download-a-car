@@ -1132,6 +1132,16 @@ dialog.channel-popup { width: min(1000px, 90vw); }
   .vpn-indicator { width: 44px; height: 44px; }
 }
 
+/* The Spotify playlist dialog (#162): the playlist's name, then one line per track with the video found. */
+dialog.sp-dialog { width: min(640px, calc(100% - 32px)); }
+.sp-playlist { margin: 0 0 4px; font-weight: 600; overflow-wrap: anywhere; }
+.sp-tracks { list-style: none; margin: 8px 0 0; padding: 0; max-height: 50vh; overflow-y: auto; }
+.sp-track { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.sp-track:first-child { border-top: 0; }
+.sp-status { color: var(--muted); font-size: 14px; }
+.sp-status.sp-found { color: var(--good); }
+.sp-status.sp-missing { color: var(--warn); }
+
 /* The Mediathek subscription dialog (#154): the programme, the broadcaster and the mode as plain
    lines (no frames), the filters in a disclosure like the skipped list. */
 dialog.mt-dialog { width: min(560px, calc(100% - 32px)); }
